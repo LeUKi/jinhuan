@@ -56,7 +56,7 @@ import { normalizeAnimationFile } from '/animation-loop.js?v=472f7fbf'
 import {avatarImage,refreshAvatar} from '/avatar-view.js?v=472f7fbf'
 import { stickerPreviews } from '/sticker-preview.js?v=472f7fbf'
 import { onRemoval, windowContent, wakeWindowContent, observeResourceDocument } from '/resource-memory.js?v=472f7fbf'
-import {focusChatBottom,focusChatMessage,captureChatScroll} from '/chat-scroll-anchor.js?v=472f7fbf'
+import {focusChatBottom,focusChatMessage,focusChatRow,captureChatScroll} from '/chat-scroll-anchor.js?v=472f7fbf'
 import {refreshMessageReference} from '/message-reference.js?v=472f7fbf'
 import { socialCards } from '/social-preview.js?v=472f7fbf'
 import { socialLink,socialLinks,socialMessageText,canSocialPost,isOfficialEmbed } from '/social-links.js?v=472f7fbf'
@@ -1416,8 +1416,8 @@ function setUnblur(m, on) {
 }
 // 模糊 / 打码的图点一下怎么办：peek = 原地揭开、再点盖回；view = 不揭开，直接打开大图看（防止点一下当场社死）
 const maskTap = () => localStorage.getItem('maskTap') === 'view' ? 'view' : 'peek'
-// 离开期间的消息提醒：on 开关、sec 多少秒后自己消失（0 = 不消失）
-const awayPrefs = () => { try { return { on: true, sec: 0, ...JSON.parse(localStorage.getItem('chatAway') || '{}') } } catch { return { on: true, sec: 0 } } }
+// 离开期间的统计写在「以下是新消息」分隔线上：on 开关
+const awayPrefs = () => { try { return { on: true, ...JSON.parse(localStorage.getItem('chatAway') || '{}') } } catch { return { on: true } } }
 const nsfwParam = () => (S.content === 'hide' ? { nsfw: '0' } : S.content === 'only' ? { nsfw: 'only' } : {})
 Object.defineProperty(S, 'nsfw', { get: () => S.content !== 'hide' })
 
@@ -8730,7 +8730,9 @@ function packetAffectsBagBadge(message) {
 }
 // 一个群的消息区 + 输入框：站内群聊页、飞书伪装、LINUX DO 聊天抽屉共用，外观由各自的 CSS 决定
 function chatPane(g, { onHead, targetDocument = document } = {}) {
-  const st = { first: 0, last: 0, more: true, busy: false, olderFailed: false, since: 0, items: [], unreadAt: null, sentRead: 0, stick: true, done: false }
+  const st = { first: 0, last: 0, more: true, busy: false, olderFailed: false, since: 0, items: [], unreadAt: null, sentRead: 0, stick: true, done: false,
+    // 未读导航：total 最新楼层；readFloor / seenUpto 已看到的楼层和消息；markAfter 之后是「以下是新消息」；back 跳转来源；mentions 未看的 @我 / 回复我
+    total: 0, readFloor: 0, seenUpto: 0, markAfter: null, markFloor: 0, markAt: 0, markReached: true, back: [], mentions: [], mentionsMore: false }
   let historySince = 0, historyFloor = 0
   const positionKey = `${S.me?.id || 0}:${g.id}`
   let positionTimer = 0
@@ -8774,16 +8776,6 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   const mainView = { box: list, scrollRoot: scroller, get items() { return st.items }, rows, pane: null, unreadAt: () => st.unreadAt, find: (id) => st.items.find((x) => x.id === id) }
   VIEWS.set(list, mainView)
   const pendingSlot = () => scroller.append(pending)
-  // 新消息提示：有「以下是新消息」分隔线且还没看到就先跳到分隔线，否则到底部
-  const pill = h('button', { class: 'cm-pill', type: 'button', hidden: true, onclick: () => {
-    closeHist()
-    const mark = list.querySelector('.cm-unread')
-    if (mark && mark.offsetTop - 40 > scroller.scrollTop + 4) {
-      scroller.scrollTo({ top: mark.offsetTop - 40, behavior: REDUCED.matches ? 'auto' : 'smooth' })
-      pill.hidden = true
-      st.newN = 0
-    } else requestBottom()
-  } })
   const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80
   const exactBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 3
   function savePosition() {
@@ -8796,7 +8788,9 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const r = children[lo], id = Number(r?.dataset.row)
     if (!Number.isSafeInteger(id) || id <= 0) return
     CHAT_POS.set(positionKey, { id, offset: r.offsetTop - top, height: r.offsetHeight, width: scroller.clientWidth,
-      tail: st.items.at(-1).id, bottom: !st.after && exactBottom(), at: Date.now() })
+      tail: st.items.at(-1).id, bottom: !st.after && exactBottom(), at: Date.now(),
+      // 跳到最新前没看完的位置：服务端已读已经推到最新，下次进群 ↑ 仍能回来接着看
+      mark: st.markAfter != null && !st.markReached ? { after: st.markAfter, floor: st.markFloor, at: st.markAt } : null })
   }
   const queuePosition = () => { clearTimeout(positionTimer); positionTimer = setTimeout(savePosition, 400) }
   const pauseFollow = () => {
@@ -8828,31 +8822,227 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   })
   scroller.addEventListener('pointerup', () => { draggingScrollbar = false })
   scroller.addEventListener('pointercancel', () => { draggingScrollbar = false })
-  // 「N 条新消息」：记住是哪几条，往下滑看到一条就减一条，全看到了就收起
-  st.newIds = []
-  const recount = () => {
-    if (!st.newIds.length) { pill.hidden = true; st.newN = 0; drawDown(); return }
-    const edge = scroller.scrollTop + scroller.clientHeight
-    const live = new Set(st.items.filter((m) => !m.deleted).map((m) => m.id))
-    st.newIds = [...new Set(st.newIds)].filter((id) => { const r = rows.get(id); return live.has(id) && r?.isConnected && r.offsetTop + Math.min(r.offsetHeight, 40) > edge })
-    st.newN = st.newIds.length
-    pill.hidden = !st.newN || !!st.after
-    if (st.newN) pill.textContent = `${st.newN} 条待阅读 ↓`
+  // 右下角跳转按钮（主列表、历史层、/chat、抽屉、小窗、飞书 / LD 皮肤共用这一个 pane），从上到下：
+  // ↑ 回到「以下是新消息」（在上方、这次还没看到时）；@ 下一条没看的 @我 / 回复我；↓ 最新（刚跳走过就先回跳转前的位置）
+  // 滚动跟随：只有「页面看得见、没失焦、没开历史层、贴着底部」时来新消息才跟着滚；否则只记数
+  const fmtN = (n) => n > 99 ? '99+' : String(n)
+  const fabBtn = (cls, onclick, ...kids) => h('button', { class: 'cm-fab-btn ' + cls, type: 'button', hidden: true, onclick }, ...kids)
+  const markN = h('i', { class: 'cm-fab-n' }), markTip = h('span', { class: 'cm-fab-tip' })
+  const markBtn = fabBtn('cm-fab-mark', () => goMark(), icon('chevU', 'i'), markTip, markN)
+  const atN = h('i', { class: 'cm-fab-n' })
+  const atBtn = fabBtn('cm-fab-at', () => nextMention(), h('b', { 'aria-hidden': 'true' }, '@'), atN)
+  const downN = h('i', { class: 'cm-fab-n' })
+  const downBtn = fabBtn('cm-fab-down', () => goDown(), icon('chevD', 'i'), downN)
+  stage.append(h('div', { class: 'cm-fab' }, markBtn, atBtn, downBtn))
+  const setN = (el, n, more = false) => { el.hidden = !(n > 0); el.textContent = n > 0 ? fmtN(n) + (more && n <= 99 ? '+' : '') : '' }
+  const label = (btn, text) => { btn.title = text; btn.setAttribute('aria-label', text) }
+  const rowTop = (r) => r.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+  const floorOf = (id) => st.items.find((m) => m.id === id)?.floor || 0
+  // 视口里第一条和最后一条（露出 24px 以上）消息的 id；二分查找，不逐条测量
+  function visibleRange() {
+    const kids = list.children, box = scroller.getBoundingClientRect()
+    if (!kids.length || !box.height) return [0, 0]
+    let lo = 0, hi = kids.length - 1, first = -1, last = -1
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (kids[mid].getBoundingClientRect().bottom > box.top + 24) { first = mid; hi = mid - 1 } else lo = mid + 1 }
+    lo = 0; hi = kids.length - 1
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (kids[mid].getBoundingClientRect().top < box.bottom - 24) { last = mid; lo = mid + 1 } else hi = mid - 1 }
+    return [Number(kids[first]?.dataset.row) || 0, Number(kids[last]?.dataset.row) || 0]
+  }
+  // 离加载边界还剩多远就预加载下一页：至少 600px 或一屏半
+  function ahead() { return Math.max(600, scroller.clientHeight * 1.5) }
+  // 没看的条数按楼层算：跳转窗口外、还没加载的也算进去
+  const unreadBelow = () => Math.max(0, st.total - st.readFloor)
+  function drawDown() {
+    if (st.gliding) return
+    const atLatest = !st.after && nearBottom() && !st.followPaused
+    const back = backTarget()
+    const n = atLatest && !histEl ? 0 : unreadBelow()
+    // 历史层开着时只在有新消息时出（点了回到当前聊天的最新）
+    downBtn.hidden = histEl ? !n : atLatest && !back
+    setN(downN, n)
+    label(downBtn, back ? '回到跳转前的位置' : n ? `回到最新，${fmtN(n)} 条未读` : '回到最新')
+    downBtn.classList.toggle('back', !!back)
+    drawMark()
+    drawAt()
+  }
+  // 「以下是新消息」画在 markAfter 之后第一条别人的消息上；起点不在当前这段里就先不画
+  function placeMark() {
+    const old = st.unreadAt, a = st.markAfter
+    let id = -1
+    if (a != null && st.items.length && (st.items[0].id <= a || !st.more)) id = st.items.find((m) => m.id > a && !m.mine)?.id ?? -1
+    if (id > 0) { const m = st.items.find((x) => x.id === id); st.markFloor = m.floor || st.markFloor; st.markAt = m.created_at }
+    if (id === old) return
+    st.unreadAt = id
+    for (const x of [old, id]) { const i = x > 0 ? st.items.findIndex((m) => m.id === x) : -1; if (i >= 0) redraw(i) }
+  }
+  function setMark(after, at = 0) {
+    const next = st.items.find((m) => m.id > after && !m.mine)
+    Object.assign(st, { markAfter: after, markReached: false, markTipShown: false,
+      markFloor: next?.floor || (floorOf(after) ? floorOf(after) + 1 : 0), markAt: next?.created_at || at })
+    placeMark()
+  }
+  function markPos() {
+    if (st.markAfter == null || st.markReached || !st.items.length) return null
+    const r = st.unreadAt > 0 && rows.get(st.unreadAt)
+    if (!r?.isConnected) return st.markAfter < st.items[0].id && st.more ? 'above' : null
+    const a = r.getBoundingClientRect(), box = scroller.getBoundingClientRect()
+    return a.bottom <= box.top + 8 ? 'above' : a.top >= box.bottom - 8 ? 'below' : 'visible'
+  }
+  // ↑ 第一次出现先展开成带文字的胶囊，3 秒后收成圆按钮
+  let tipTimer = 0
+  function drawMark() {
+    const pos = histEl || !st.done ? null : markPos()
+    if (pos === 'visible') { st.markReached = true; queuePosition() }
+    const show = pos === 'above'
+    const n = st.markFloor > 0 ? Math.max(0, st.total - st.markFloor + 1) : 0
+    const when = st.markAt ? clock(st.markAt) : ''
+    setN(markN, n)
+    markTip.textContent = (n ? `${n.toLocaleString('zh-CN')} 条未读` : '回到未读') + (when ? ` · ${when} 起` : '')
+    label(markBtn, `回到未读起点${when ? `（${when} 起${n ? `，${fmtN(n)} 条` : ''}）` : ''}`)
+    if (show && markBtn.hidden && !st.markTipShown) {
+      st.markTipShown = true
+      markBtn.classList.add('open')
+      clearTimeout(tipTimer)
+      tipTimer = setTimeout(() => markBtn.classList.remove('open'), 3000)
+    }
+    markBtn.hidden = !show
+  }
+  function drawAt() {
+    const n = histEl ? 0 : st.mentions.length
+    atBtn.hidden = !n
+    setN(atN, n, st.mentionsMore)
+    if (n) label(atBtn, `下一条${st.mentions[0].kind === 'reply' ? '回复我' : ' @我'}的消息（还有 ${fmtN(n)}${st.mentionsMore ? '+' : ''} 条）`)
+  }
+  // 跳转来源：点引用 / ↑ / @ 跳走前记下视口第一条，↓ 先回到这里；往下看到或越过它就作废
+  function pushBack() {
+    if (!st.after && nearBottom()) return // 在最新处跳走的，↓ 本来就回最新
+    const [id] = visibleRange(), r = rows.get(id)
+    if (!(id > 0)) return
+    const offset = r ? r.getBoundingClientRect().top - scroller.getBoundingClientRect().top : 0
+    st.back = [...st.back.filter((x) => x.id !== id), { id, offset }].slice(-10)
+  }
+  function backTarget() {
+    if (!st.back.length) return null
+    const [, last] = visibleRange()
+    if (last > 0) st.back = st.back.filter((x) => x.id > last)
+    return st.back.at(-1) || null
+  }
+  // 看到哪条读到哪条（不必滑到最底）：按视口里最后一条推进已读，顺带划掉看过的 @
+  let seenFrame = 0, readTimer = 0
+  const seenSoon = () => { if (!seenFrame) seenFrame = requestAnimationFrame(() => { seenFrame = 0; trackSeen() }) }
+  function trackSeen() {
+    if (st.gliding || !st.done || st.restoring || st.destroyed || histEl || doc.hidden || st.blur || !scroller.clientHeight || !scroller.isConnected) return
+    const [first, last] = visibleRange()
+    if (!(last > 0)) return
+    const prev = st.seenUpto
+    if (last > prev) {
+      st.seenUpto = last
+      st.readFloor = Math.max(st.readFloor, floorOf(last))
+      clearTimeout(readTimer)
+      readTimer = setTimeout(markRead, 600)
+    }
+    if (st.mentions.length) {
+      const left = st.mentions.filter((x) => !(rows.has(x.id) && x.id <= last && (x.id >= first || x.id > prev)))
+      if (left.length !== st.mentions.length) { st.mentions = left; drawAt() }
+    }
+  }
+  // 远距离跳转：瞬间换到目标后让内容从目标方向滑入一小段（像 Telegram），不用滚过几千像素；系统减少动态效果时不播
+  function glide(dir) {
+    if (!dir || REDUCED.matches || !list.animate) return
+    const d = Math.round(Math.min(scroller.clientHeight * 0.3, 200)) * Math.sign(dir)
+    // 位移期间 translateY 会撑大可滚动区域，「是否在最新处」要等动画结束再判断
+    st.gliding = true
+    list.animate([{ transform: `translateY(${d}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.7,.2,1)' })
+      .finished.catch(() => {}).finally(() => { st.gliding = false; if (!st.destroyed) onScroll() })
+  }
+  // 把某行放进视口：at 为离顶部的距离，不给就居中；近的平滑滚过去，远的瞬移再滑入
+  function reveal(row, at, dir = 0) {
+    const offset = at ?? Math.max(0, (scroller.clientHeight - row.offsetHeight) / 2)
+    const delta = rowTop(row) - offset - scroller.scrollTop
+    if (!dir && Math.abs(delta) < scroller.clientHeight * 1.5 && !REDUCED.matches) return scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: 'smooth' })
+    focusChatRow(scroller, row, offset)
+    glide(dir || Math.sign(delta))
+  }
+  // 在主列表里定位到某条：已加载的滚过去，没加载的换成它附近一段（↑、@、↓ 回跳转前都走这里）
+  async function goTo(id, { at = null, flash = true } = {}) {
+    closeHist()
+    while (st.busy && !st.destroyed) await new Promise((r) => setTimeout(r, 60))
+    if (st.destroyed) return false
+    let dir = 0
+    if (!rows.has(id)) {
+      dir = st.items.length && id < st.items[0].id ? -1 : 1
+      await openWindow(id)
+    }
+    const row = rows.get(id) || rows.get(st.items.find((m) => m.id >= id)?.id)
+    if (!row) return false
+    pauseFollow()
+    wakeWindowContent(row)
+    reveal(row, at, dir)
+    const el = flash && row.querySelector('.cm-msg')
+    if (el) flashMsg(el, st.items.find((m) => m.id === id))
+    seenSoon()
+    drawDown()
+    return true
+  }
+  async function goMark() {
+    if (st.markAfter == null) return
+    pushBack()
+    st.markReached = true
+    if (st.unreadAt > 0 && rows.has(st.unreadAt)) return goTo(st.unreadAt, { at: 40, flash: false })
+    closeHist()
+    while (st.busy && !st.destroyed) await new Promise((r) => setTimeout(r, 60))
+    await openWindow(Math.max(1, st.markAfter))
+    const row = st.unreadAt > 0 && rows.get(st.unreadAt)
+    if (row) { pauseFollow(); reveal(row, 40, -1); seenSoon() }
     drawDown()
   }
-  // 滚动跟随（主列表、历史层、/chat、抽屉、小窗、飞书 / LD 皮肤共用这一个 pane）：
-  // 只有「页面看得见、没失焦、没开历史层、贴着底部」时来新消息才跟着滚；否则只记数，右下角给「回到底部」
-  const downN = h('i', { class: 'cm-down-n', hidden: true })
-  const downBtn = h('button', { class: 'cm-down', type: 'button', hidden: true, title: '回到底部', 'aria-label': '回到底部',
-    onclick: requestBottom }, icon('chevD', 'i tiny'), h('span', null, '回到底部'), downN)
-  stage.append(downBtn)
-  function drawDown() {
-    const n = st.newIds.length
-    // 跳转窗口（下面还有没加载的）用「回到最新消息」；历史层里有新消息才出（点了回到当前聊天的底部）
-    downBtn.hidden = st.after || (histEl ? !n : nearBottom() && !st.followPaused)
-    downN.hidden = !n
-    downN.textContent = n > 99 ? '99+' : n
-    downBtn.setAttribute('aria-label', n ? `回到底部，${n} 条新消息` : '回到底部')
+  // @：从最早一条没看的开始，跳过去就算看过
+  async function nextMention() {
+    const x = st.mentions[0]
+    if (!x) return
+    pushBack()
+    st.mentions = st.mentions.slice(1)
+    drawAt()
+    if (!await goTo(x.id)) toast('这条消息找不到了')
+    if (st.mentions.length < 3 && st.mentionsMore) loadMentions(x.id)
+  }
+  async function loadMentions(after) {
+    if (!S.me || st.loadingMentions) return
+    st.loadingMentions = true
+    try {
+      const d = await api(`/chat/groups/${g.id}/mentions?after=${Math.max(0, after)}`)
+      if (st.destroyed) return
+      const have = new Set(st.mentions.map((x) => x.id))
+      st.mentions = [...st.mentions, ...d.items.filter((x) => !have.has(x.id))].sort((a, b) => a.id - b.id)
+      st.mentionsMore = !!d.more
+      trackSeen() // 已经在视口里的直接划掉
+      drawAt()
+    } catch {} finally { st.loadingMentions = false }
+  }
+  const repliesMe = (m) => !!m.reply_to && (m.reply_to.me ?? m.reply_to.username === S.me?.username)
+  const mentionsMe = (m) => !!S.me && !m.mine && !m.deleted && !m.system_kind && (repliesMe(m) || m.at_me || !!meRe()?.test(stripQuotes(m.body || '')))
+  function noteMentions(items) {
+    const fresh = items.filter((m) => m.id > st.seenUpto && mentionsMe(m) && !st.mentions.some((x) => x.id === m.id))
+    if (!fresh.length) return
+    st.mentions.push(...fresh.map((m) => ({ id: m.id, at: m.created_at, kind: repliesMe(m) ? 'reply' : 'at' })))
+    drawAt()
+  }
+  // ↓：刚跳走过就先回跳转前的位置，否则一次到最新
+  function goDown() {
+    const back = backTarget()
+    if (back) { st.back = st.back.filter((x) => x !== back); return goTo(back.id, { at: back.offset, flash: false }) }
+    keepResume()
+    requestBottom()
+  }
+  // 跳到最新前：这次有未读、而且现在看到的地方离最新还有不少（超过约一屏），
+  // 就把「以下是新消息」挪到视口最后一条之后，↑ 能回来接着看；只是在翻旧记录（没有未读起点）就不记
+  function keepResume() {
+    if (st.markAfter == null || (!st.after && nearBottom())) return
+    const [, last] = visibleRange()
+    const f = floorOf(last)
+    if (!last || !f || st.total - f <= 20) return
+    if (last <= st.markAfter) { st.markReached = false; return } // 还没往下读到原起点，保持不动
+    setMark(last, st.items.find((m) => m.id === last)?.created_at)
   }
   function requestBottom() {
     if (st.destroyed) return
@@ -8860,7 +9050,9 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     // 翻页完成后再跳到最新，避免正在加载时丢掉点击。
     if (st.busy) { st.bottomRequested = true; return }
     if (st.after) return backToLatest()
-    toBottom()
+    const far = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > scroller.clientHeight * 1.5
+    toBottom(!far)
+    if (far) glide(1)
   }
   function finishChatPage() {
     st.busy = false
@@ -8868,12 +9060,10 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     st.bottomRequested = false
     queueMicrotask(requestBottom)
   }
-  const toBottom = () => {
+  const toBottom = (smooth = false) => {
     if (st.after) return requestBottom()
-    focusChatBottom(scroller)
-    pill.hidden = true
-    st.newN = 0
-    st.newIds = []
+    if (smooth === true && !REDUCED.matches) scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
+    else focusChatBottom(scroller)
     st.followPaused = false
     st.stick = true
     drawDown()
@@ -8893,6 +9083,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     st.backAt = Date.now()
     st.awayEnd = st.backAt / 1000
     if (st.backAt - st.hiddenAt > 60000) setTimeout(showAway, 1500) // 等切回来那次轮询拉完
+    seenSoon()
   }
   const onVis = () => {
     if (doc.hidden) { savePosition(); if (!st.blur) { st.hiddenAt = Date.now(); st.awayEnd = 0; dropAway(); st.awayDismissed = false } return }
@@ -8908,40 +9099,36 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   win?.addEventListener('blur', onBlur)
   win?.addEventListener('focus', onFocus)
   doc.defaultView?.addEventListener('pagehide', savePosition)
-  // 「你离开的 x 分钟里有 N 条新消息」：速览 / 从第一条看 / 导出
+  // 「离开 x 分钟」的统计：写进「以下是新消息」分隔线，附速览和 AI 摘要，不再盖在消息上
   st.awayIds = []
-  let awayEl = null
+  let awayNote = null
   const awayMsgs = () => { const ids = new Set(st.awayIds); return st.items.filter((m) => ids.has(m.id) && !m.deleted) }
-  const dropAway = () => { awayEl?.remove(); awayEl = null; st.awayIds = []; st.awayMark = false; st.awayDismissed = true }
+  const redrawMarkRow = () => { const i = st.unreadAt > 0 ? st.items.findIndex((m) => m.id === st.unreadAt) : -1; if (i >= 0) redraw(i) }
+  const dropAway = () => { const had = !!awayNote; awayNote = null; st.awayIds = []; st.awayMark = false; st.awayDismissed = true; if (had) redrawMarkRow() }
   const meRe = () => S.me && new RegExp('@' + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.-])', 'i')
-  let awayT = 0
+  // @ 和回复分开数：回复里带 @ 只算回复
+  const awaySplit = (ms) => {
+    const re = meRe()
+    const repMe = ms.filter(repliesMe)
+    return { repMe, atMe: ms.filter((m) => !repMe.includes(m) && re && re.test(stripQuotes(m.body || ''))) }
+  }
   function showAway() {
     const ms = awayMsgs()
-    const ap = awayPrefs()
-    if (!ap.on) return
-    if (ms.length < 3) { awayEl?.remove(); awayEl = null; return }
+    if (!awayPrefs().on || ms.length < 3) { if (awayNote) { awayNote = null; redrawMarkRow() } return }
     if (doc.hidden || !scroller.isConnected) return
-    clearTimeout(awayT)
-    if (ap.sec > 0) awayT = setTimeout(() => { awayEl?.remove(); awayEl = null }, ap.sec * 1000)
     const mins = Math.max(1, Math.round(((st.awayEnd ? st.awayEnd * 1000 : Date.now()) - (st.awayStart || st.hiddenAt)) / 60000))
-    const people = new Set(ms.filter((m) => !m.system_kind).map((m) => m.user.id)).size
-    const pics = ms.reduce((n, m) => n + (m.media?.length || (m.image ? 1 : 0)), 0)
-    const re = meRe()
-    // @ 和回复分开数：回复里带 @ 只算回复
-    const repMe = ms.filter((m) => S.me && m.reply_to && (m.reply_to.me ?? m.reply_to.username === S.me.username))
-    const atMe = ms.filter((m) => !repMe.includes(m) && re && re.test(stripQuotes(m.body || '')))
-    awayEl?.remove()
-    awayEl = h('div', { class: 'cm-away', role: 'status' },
-      h('span', { class: 'cm-away-t' }, `离开 ${mins} 分钟 · 已加载 `, h('strong', null, ms.length), ' 条期间消息',
-        h('span', { class: 'muted' }, ` · ${people} 人说话${pics ? ` · ${pics} 张图` : ''}`),
-        atMe.length > 0 && h('span', { class: 'cm-away-at' }, ` · @你 ${atMe.length} 次`),
-        repMe.length > 0 && h('span', { class: 'cm-away-at' }, ` · 回复你 ${repMe.length} 次`)),
-      h('span', { class: 'cm-away-acts' },
-        h('button', { class: 'btn btn-ghost sm', type: 'button', onclick: (e) => openAi(e.currentTarget, 'summary', 'away') }, 'AI 摘要'),
-        h('button', { class: 'btn btn-primary sm', type: 'button', onclick: () => digest(ms, atMe, repMe, `离开的 ${mins} 分钟`, true) }, '速览'),
-        h('button', { class: 'btn btn-ghost sm', type: 'button', onclick: () => { jumpTo(ms[0].id); dropAway() } }, '从已加载首条看'),
-        h('button', { class: 'cm-x', type: 'button', 'aria-label': '知道了', onclick: dropAway }, icon('close', 'i tiny'))))
-    el.append(awayEl)
+    const { atMe, repMe } = awaySplit(ms)
+    awayNote = { mins, n: ms.length, people: new Set(ms.filter((m) => !m.system_kind).map((m) => m.user.id)).size,
+      pics: ms.reduce((n, m) => n + (m.media?.length || (m.image ? 1 : 0)), 0), at: atMe.length, rep: repMe.length }
+    redrawMarkRow()
+  }
+  const awayLine = () => {
+    const a = awayNote
+    const quick = () => { const ms = awayMsgs(), { atMe, repMe } = awaySplit(ms); if (ms.length) digest(ms, atMe, repMe, `离开的 ${a.mins} 分钟`, true) }
+    return [h('span', { class: 'cm-unread-away' }, ` · 离开 ${a.mins} 分钟 · ${a.n} 条 · ${a.people} 人说话${a.pics ? ` · ${a.pics} 张图` : ''}`,
+      a.at > 0 && h('b', null, ` · @你 ${a.at} 次`), a.rep > 0 && h('b', null, ` · 回复你 ${a.rep} 次`)),
+    h('button', { class: 'btn-text sm', type: 'button', onclick: quick }, '速览'),
+    h('button', { class: 'btn-text sm', type: 'button', onclick: (e) => openAi(e.currentTarget, 'summary', 'away') }, 'AI 摘要')]
   }
   // 速览：谁说得多、哪几条最热、@我的、有图的；点一条跳过去。也能复制成文本 / 导出 JSON 拿去让 AI 总结
   function digest(ms, atMe, repMe, title, fromAway) {
@@ -9053,7 +9240,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       const lb = dayLabel(dayOf(m.created_at))
       kids.push(h('div', { class: 'cm-sep' }, h('span', null, `${lb.main} ${lb.sub}`)))
     }
-    if (view.unreadAt?.() === m.id) kids.push(h('div', { class: 'cm-unread' }, h('span', null, '以下是新消息')))
+    if (view.unreadAt?.() === m.id) kids.push(h('div', { class: 'cm-unread' + (view === mainView && awayNote ? ' away' : '') },
+      h('span', null, '以下是新消息', view === mainView && awayNote ? awayLine() : null)))
     kids.push(chatMsg(m, { cont, pane: view.pane }))
     return kids
   }
@@ -9120,6 +9308,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     }
     st.first = st.items[0].id
     if (where !== 'live') st.last = Math.max(st.last, st.items[st.items.length - 1].id)
+    for (const m of items) if (m.floor > st.total) st.total = m.floor
+    if (st.markAfter != null && !(st.unreadAt > 0 && rows.has(st.unreadAt))) placeMark()
     // 新到的回复（轮询 / 自己刚发的）：已加载的原消息「N 条回复」跟着 +1；历史批次服务端已经算好，不用加
     // 同一批里的原消息、或这次轮询刚从服务端刷新过的原消息，回复数已经包含这条，跳过
     const counted = where === 'live' ? new Set([...items.map((x) => x.id), ...(fresh || [])]) : null
@@ -9153,7 +9343,6 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const top = scroller.scrollTop, height = scroller.scrollHeight
     const removed = direction === 'older' ? st.items.splice(-n) : st.items.splice(0, n)
     removed.forEach((m) => { rows.get(m.id)?.remove(); rows.delete(m.id) })
-    st.newIds = st.newIds.filter((id) => rows.has(id))
     st.awayIds = st.awayIds.filter((id) => rows.has(id))
     if (direction === 'older') {
       st.after = st.items.at(-1).id
@@ -9164,7 +9353,6 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       redraw(0)
       scroller.scrollTop = Math.max(0, top - (height - scroller.scrollHeight))
     }
-    drawLatest()
     drawDown()
   }
   function updateReferences(view, source) {
@@ -9218,8 +9406,17 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         st.since = d.now
         const lr = d.last_read || 0
         st.sentRead = lr
-        st.unreadAt = d.items.find((m) => m.id > lr && !m.mine)?.id ?? -1
-        st.newIds = d.items.filter(m => m.id > lr && !m.mine && !m.deleted).map(m => m.id)
+        st.total = Math.max(st.total, d.total || 0)
+        st.readFloor = Math.max(st.readFloor, d.items.findLast((m) => m.id <= lr)?.floor ?? Math.max(0, (d.items[0]?.floor || 1) - 1))
+        if (!st.forceLatest) {
+          // 上次跳到最新前没看完的位置优先（那时服务端已读已推到最新），其次是服务端已读位置；回到最新时保留原起点，↑ 还能回去
+          const kept = saved?.mark && saved.mark.after < lr ? saved.mark : null
+          const after = kept ? kept.after : lr
+          const unread = kept || d.more_after || d.items.some((m) => m.id > lr && !m.mine)
+          if (unread && after < Math.max(currentGroup.latest?.id || 0, d.items.at(-1)?.id || 0)) {
+            Object.assign(st, { markAfter: after, markReached: false, markTipShown: false, markFloor: kept?.floor || 0, markAt: kept?.at || 0 })
+          } else st.markAfter = null
+        }
         st.after = d.more_after ? d.items.at(-1)?.id || 0 : 0
         if (st.after) st.last = Math.max(st.last, currentGroup.latest?.id || 0)
       }
@@ -9231,13 +9428,16 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         // 导航插入 pane、手机紧凑头部和同步占位尺寸完成后再恢复，期间不标已读。
         await new Promise(resolve => requestAnimationFrame(resolve))
         if (st.destroyed || !scroller.isConnected) return
-        const mark = list.querySelector('.cm-unread')
+        // 按行定位分隔线：分隔线所在的行可能已被离屏收起，querySelector('.cm-unread') 会找不到
+        const mark = () => st.unreadAt > 0 ? rows.get(st.unreadAt) : null
         const target = resume && (rows.get(resume.id) || rows.get(d.items.find(m => m.id >= resume.id)?.id) || rows.get(d.items.at(-1)?.id))
+        const fromLatest = st.forceLatest
+        // 经 focusChatRow 定位：滚动锚点控制器在列表还空时记的是「在底部」，不登记的话下一次尺寸变化会把视口拽回这一段的底部
         const place = () => { if (st.userScrollIntent) return; if (target) {
           const offset = Math.abs((resume.width || 0) - scroller.clientWidth) > 20 && resume.height > 0
             ? Math.min(0, resume.offset / resume.height) * target.offsetHeight : resume.offset
-          scroller.scrollTop = target.offsetTop - offset
-        } else if (!st.forceLatest && mark) scroller.scrollTop = Math.max(0, mark.offsetTop - 40)
+          focusChatRow(scroller, target, offset)
+        } else if (!fromLatest && mark()) focusChatRow(scroller, mark(), 40)
         else if (!st.after) toBottom() }
         place()
         // 离屏占位首轮测量可能修正上方行高；在恢复阶段完成一次校准，之后不抢用户滚动。
@@ -9248,9 +9448,11 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         st.restoring = false
         st.forceLatest = false
         st.lastHeadScroll = scroller.scrollTop
-        recount()
-        drawLatest()
+        trackSeen()
+        drawDown()
         if (st.stick && !st.followPaused) markRead()
+        // 有未读时取一次从起点往后的 @我 / 回复我，之后靠轮询补
+        if (!fromLatest && st.markAfter != null) loadMentions(st.markAfter)
         queuePosition()
         refreshReads()
         onHead?.(d.group, d.total)
@@ -9266,7 +9468,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     } finally {
       finishChatPage()
     }
-    if (loaded && st.more && scroller.scrollTop < 300 && scroller.isConnected && scroller.clientHeight) requestAnimationFrame(() => older())
+    if (loaded && st.more && scroller.scrollTop < ahead() && scroller.isConnected && scroller.clientHeight) requestAnimationFrame(() => older())
   }
 
   const membershipChanged = (group) => historySince !== group.history_since || historyFloor !== (group.history_floor || 0)
@@ -9299,7 +9501,10 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       guessPanel?.signal(d.items)
       const wasFollowing = st.stick && !st.followPaused
       d.changed.forEach(update)
-      if (st.after) { more = false; return } // 在跳转窗口里，最新的消息等回到底部再拉
+      for (const m of d.items) if (m.floor > st.total) st.total = m.floor
+      noteMentions(d.items)
+      // 在跳转窗口里，最新的消息等往下翻到或回到最新时再画；这里只更新计数和 @
+      if (st.after) { more = false; if (d.items.length) { st.last = Math.max(st.last, d.items.at(-1).id); drawDown() } return }
       if (d.items.length) {
         if (d.items.some(packetAffectsBagBadge)) refreshBagBadge(true)
         const others = d.items.filter((m) => !m.mine && !m.deleted && !rows.has(m.id))
@@ -9320,8 +9525,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         const stick = !!scroller.clientHeight && !gone && !histEl && !st.followPaused && (ap === 'always' ? true : ap === 'off' ? false : wasFollowing)
         // 人不在：从第一条没看的开始画「以下是新消息」（这次离开期间已经画过就不挪）
         if (gone && !st.awayMark) {
-          list.querySelectorAll('.cm-unread').forEach((el) => el.remove())
-          st.unreadAt = others[0].id
+          setMark(others[0].id - 1, others[0].created_at)
           st.awayMark = true
           st.awayStart = st.hiddenAt || Date.now()
         }
@@ -9333,14 +9537,13 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         if (stick && !st.followPaused) toBottom()
         else {
           st.stick = false // 图片晚加载也别把人拽到底
-          // 往上翻着看的时候来了新消息：一样出按钮（以前只在离开时才出）
-          st.newIds.push(...others.map((m) => m.id))
+          // 往上翻着看的时候来了新消息：↓ 上的数字跟着涨
           trimHistory('older')
-          recount()
+          drawDown()
         }
       }
-      if (d.changed.length) recount()
-      if ((d.items.length || d.changed.length) && !doc.hidden && (awayEl || st.backAt - st.hiddenAt > 60000)) showAway()
+      if (d.changed.length) drawDown()
+      if ((d.items.length || d.changed.length) && !doc.hidden && (awayNote || st.backAt - st.hiddenAt > 60000)) showAway()
       if (!more) break
       }
     } catch (e) { more = false; if (e.status === 403) lost(e) } finally {
@@ -9373,9 +9576,14 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       const el = row.querySelector('.cm-msg')
       if (!el) return false
       if (view !== histView) closeHist()
+      // 主列表里跳：记下跳转来源给 ↓，远的瞬移后滑入
+      const delta = view === mainView ? rowTop(row) - scroller.scrollTop : 0
+      if (view === mainView) pushBack()
       pauseFollow()
       settleChatFocus(view.scrollRoot,el)
+      if (Math.abs(delta) > scroller.clientHeight * 1.5) glide(Math.sign(delta))
       flashMsg(el, view.find(id))
+      drawDown()
       return true
     }
     const hit = () => hitIn(histView) || hitIn(mainView)
@@ -9473,34 +9681,36 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     } catch (e) { if (histView === hv) close(); toast(e.message, 'err') }
   }
   // 跳转窗口：清空列表，只放 id 前后各 25 条
-  const resetList = () => { listRevision++; rows.clear(); list.replaceChildren(); st.items = []; st.first = 0; st.last = 0; st.olderFailed = false; st.newIds = []; pill.hidden = true; st.unreadAt = -1 }
+  const resetList = () => { listRevision++; rows.clear(); list.replaceChildren(); st.items = []; st.first = 0; st.last = 0; st.olderFailed = false; st.unreadAt = -1 }
   async function openWindow(id) {
     st.busy = true
     try {
       const d = await api(`/chat/groups/${g.id}/messages?around=${id}`)
+      // 轮询游标保留已知的最新一条，跳转窗口里不必重复拉窗口之后的消息
+      const last = st.last
       resetList()
       st.more = d.more
       st.after = d.more_after ? d.items[d.items.length - 1]?.id || 0 : 0
-      st.last = Math.max(st.last, d.items[d.items.length - 1]?.id || 0)
+      st.last = Math.max(last, d.items[d.items.length - 1]?.id || 0)
       add(d.items, 'bottom')
       topSpin.replaceChildren(st.more ? h('div', { class: 'spinner' }) : h('div', { class: 'cm-begin' }, `这是「${g.name}」你入群后可见的最早消息`))
-      drawLatest()
+      drawDown()
     } catch (e) { toast(e.message, 'err') } finally { finishChatPage() }
   }
-  // 跳转窗口里往下翻：接着要后面的
+  // 跳转窗口里往下翻：一次接 100 条（以前按 around 每次只有 25 条）
   async function newer() {
     if (!st.after || st.busy) return
     st.busy = true
     try {
-      const d = await api(`/chat/groups/${g.id}/messages?around=${st.after}`)
-      if (st.destroyed || !scroller.isConnected) return
-      const items = d.items.filter((m) => m.id > st.after)
+      const from = st.after
+      const d = await api(`/chat/groups/${g.id}/messages?after=${from}&include_total=0`)
+      if (st.destroyed || !scroller.isConnected || st.after !== from) return
+      const items = d.items.filter((m) => m.id > from)
       add(items, 'bottom')
-      st.newIds.push(...items.filter(m => m.id > st.sentRead && !m.mine && !m.deleted).map(m => m.id))
-      st.after = d.more_after ? items[items.length - 1]?.id || 0 : 0
+      st.after = d.more && items.length ? items[items.length - 1].id : 0
       trimHistory('newer')
-      drawLatest()
-      recount()
+      drawDown()
+      seenSoon()
     } catch {} finally { finishChatPage() }
   }
   async function backToLatest() {
@@ -9508,36 +9718,27 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     st.after = 0
     st.more = true
     resetList()
-    drawLatest()
+    drawDown()
     st.done = false
     st.userScrollIntent = false
     st.forceLatest = true
     await older()
+    glide(1)
   }
   async function latestAfterSend() {
     const deadline=Date.now()+5000
     while(st.busy&&!st.destroyed&&Date.now()<deadline)await new Promise(r=>setTimeout(r,50))
     if(st.destroyed)return
-    if(st.busy){drawLatest();return}
+    if(st.busy){drawDown();return}
     await backToLatest()
     if(st.done&&!st.destroyed)toBottom()
   }
   function keepHistoricalReply(message, text = '回复已发送') {
     if (st.destroyed) return
-    if (!st.after) {
-      add([message], 'live', false)
-      if (!histEl) { st.newIds.push(message.id); recount() }
-      else drawDown()
-    } else drawLatest()
+    if (!st.after) add([message], 'live', false)
+    drawDown()
     toast(text, 'ok')
   }
-  const latestBtn = h('button', { class: 'cm-pill cm-latest', type: 'button', hidden: true, onclick: requestBottom }, '回到最新消息 ↓')
-  const drawLatest = () => {
-    latestBtn.hidden = !st.after
-    const unread = (findGroup(g.id) || g).unread || 0
-    latestBtn.textContent = (unread ? `${unread > 99 ? '99+' : unread} 条未读 · ` : '') + '回到最新消息 ↓'
-  }
-  const offUnread = onChat(drawLatest)
   // 看大图：整个群已加载的图串成一组，左右键能一直翻（历史层传它那一段）
   function gallery(m, i) { return galleryOf(st.items, m, i) }
   function galleryOf(items, m, i) {
@@ -9589,27 +9790,36 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const nk = NICKS.get(b.dataset.at)
     if (nk && b.textContent.startsWith('@')) b.textContent = `${nk}(${b.textContent})`
   })).catch(() => {})
+  // 渐进已读：贴着最新时读到最后一条，否则读到看过的最后一条（不必滑到底）；服务端 last_read 只增不减
   async function markRead() {
-    if (!S.me || !st.done || st.restoring || st.destroyed || st.followPaused || st.blur || scroller.ownerDocument.hidden || !scroller.offsetParent || histEl || st.after || !exactBottom() || st.reading) return
-    const upto = st.items.at(-1)?.id || 0
+    if (!S.me || !st.done || st.restoring || st.destroyed || st.blur || scroller.ownerDocument.hidden || !scroller.offsetParent || histEl || st.reading) return
+    const upto = !st.after && !st.followPaused && exactBottom() ? st.items.at(-1)?.id || 0 : st.seenUpto
     if (upto <= st.sentRead) return
     st.reading = true
+    let sent = false
     try {
       await api(`/chat/groups/${g.id}/read`, { method: 'POST', body: { id: upto } })
+      sent = true
       st.sentRead = upto
+      if (upto > st.seenUpto) st.seenUpto = upto
+      st.readFloor = Math.max(st.readFloor, floorOf(upto))
       const gg = findGroup(g.id)
       if (gg) {
-        const left = st.items.filter((m) => !m.mine && !m.deleted && m.id > upto)
         gg.last_read = Math.max(gg.last_read || 0, upto)
-        gg.unread = left.length
-        gg.at_me = left.filter((m) => m.at_me || meRe()?.test(stripQuotes(m.body || ''))).length
+        gg.unread = Math.min(100, unreadBelow())
+        gg.at_me = Math.min(20, st.mentions.filter((x) => x.kind === 'at' && x.id > upto).length)
         CHAT.subs.forEach((fn) => fn())
       }
       chatNotifSeen(g.id, upto)
-    } catch {} finally { st.reading = false }
+      drawDown()
+    } catch {} finally {
+      st.reading = false
+      // 请求途中又往下看了：接着补一次
+      if (sent && st.seenUpto > st.sentRead) { clearTimeout(readTimer); readTimer = setTimeout(markRead, 600) }
+    }
   }
-  scroller.addEventListener('scroll', () => {
-    if (!st.done || st.restoring || st.destroyed || !scroller.clientHeight) return
+  function onScroll() {
+    if (st.gliding || !st.done || st.restoring || st.destroyed || !scroller.clientHeight) return
     const delta=scroller.scrollTop-(st.lastHeadScroll ?? scroller.scrollTop)
     const header=scroller.closest('.chat-body')?.querySelector('.chat-head')
     if(header && innerWidth<=640) {
@@ -9620,13 +9830,14 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (st.followPaused && delta > 0 && exactBottom()) st.followPaused = false
     st.lastHeadScroll=scroller.scrollTop
     st.stick = !st.followPaused && nearBottom() && !st.after
-    if (st.stick) { pill.hidden = true; st.newN = 0; st.newIds = []; if (!awayEl) st.awayMark = false; markRead() }
-    else if (st.newIds.length) recount()
-    if (st.after && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 300) newer()
-    if (scroller.scrollTop < 300) older()
+    if (st.stick) { if (!awayNote) st.awayMark = false; markRead() }
+    seenSoon()
+    if (st.after && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < ahead()) newer()
+    if (scroller.scrollTop < ahead()) older()
     drawDown()
     queuePosition()
-  }, { passive: true })
+  }
+  scroller.addEventListener('scroll', onScroll, { passive: true })
   // 图片或离屏行的尺寸变化时，继续贴底。用户上滑阅读时保留其位置。
   const bottomResize = new doc.defaultView.ResizeObserver(() => {
     if (!st.destroyed && scroller.isConnected && scroller.clientHeight && st.done && !st.restoring && st.stick && !st.followPaused && !histEl && !st.after && !exactBottom()) {
@@ -9956,7 +10167,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     input.focus()
     if (q0) { input.value = q0; run() }
   }
-  function destroy() { drawLifetime.abort(); savePosition(); st.destroyed = true; bottomResize.disconnect(); bubbleMotion.destroy(); histMotion?.destroy(); histMotion = null; aiPanel?.destroy(); guessPanel?.destroy(); huancaiPanel?.destroy(); gamePanel?.destroy(); vipPanel?.destroy(); st.done = false; CHAT.panes.delete(api_); clearTimeout(positionTimer); clearTimeout(awayT); clearTimeout(st.catchupT); st.stopOwnPoll?.(); clearInterval(st.readT); clearInterval(bagTimer); doc.removeEventListener('visibilitychange', onVis); doc.defaultView?.removeEventListener('pagehide', savePosition); win?.removeEventListener('blur', onBlur); win?.removeEventListener('focus', onFocus); doc.defaultView?.removeEventListener('title-raffle-update', refreshTitleRaffles); offNotice(); offUnread() }
+  function destroy() { drawLifetime.abort(); savePosition(); st.destroyed = true; bottomResize.disconnect(); bubbleMotion.destroy(); histMotion?.destroy(); histMotion = null; aiPanel?.destroy(); guessPanel?.destroy(); huancaiPanel?.destroy(); gamePanel?.destroy(); vipPanel?.destroy(); st.done = false; CHAT.panes.delete(api_); clearTimeout(positionTimer); clearTimeout(tipTimer); clearTimeout(readTimer); clearTimeout(st.catchupT); st.stopOwnPoll?.(); clearInterval(st.readT); clearInterval(bagTimer); doc.removeEventListener('visibilitychange', onVis); doc.defaultView?.removeEventListener('pagehide', savePosition); win?.removeEventListener('blur', onBlur); win?.removeEventListener('focus', onFocus); doc.defaultView?.removeEventListener('title-raffle-update', refreshTitleRaffles); offNotice(); offUnread() }
 
   // 群公告：顶上一条，点 × 收起（记住这一版），右上角留个小「公告」随时再打开；公告改了会重新弹出来
   const noticeEl = h('div', { class: 'cm-notice-wrap' })
@@ -10010,7 +10221,6 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   }
 
   pendingSlot()
-  stage.append(pill, latestBtn)
   const guessOpen = h('button', { type:'button', class:'cm-guess-open', title:'猜词专区 / 分屏', 'aria-label':'猜词专区 / 分屏', 'aria-expanded':'false', onclick:()=>openGuess() }, h('img',{src:'/ai-avatar.svg',class:'cm-guess-icon',alt:'',width:24,height:24}), h('span',{class:'cm-guess-label'},'猜词'), h('span',{'aria-hidden':'true'},'↗'))
   const bagOpen = h('button', {type:'button',class:'cm-bag-open',title:'群红包袋','aria-label':'群红包袋',onclick:e=>redpackDialog(e.currentTarget,{archiveGroup:g,onUpdate:update,onClose:()=>refreshBagBadge(true)})},
     icon('packetBag','i tiny'),h('span',null,'群红包袋'),h('span',{class:'cm-bag-alert','aria-hidden':'true'},'还有红包'))
@@ -13966,23 +14176,14 @@ function chatAutoSettings() {
   const draw = (v) => box.replaceChildren(...opts.map(([k, l]) => h('button', { class: 'seg' + (k === v ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(k === v),
     onclick: () => { localStorage.setItem('chatAuto', k); draw(k) } }, l)))
   draw(chatAuto())
-  return field('群聊来新消息时', box, '「总是」= 往上翻着看也会被拉到最新；「不自动滚」= 只出「N 条新消息」按钮')
+  return field('群聊来新消息时', box, '「总是」= 往上翻着看也会被拉到最新；「不自动滚」= 只在右下角 ↓ 上显示新消息数')
 }
-// 群聊「你离开的 x 分钟里有 N 条新消息」横条：开关 + 几秒后自动收起。设置页和群设置里共用
+// 群聊离开一会儿回来：「以下是新消息」分隔线上带不带离开期间的统计（速览 / AI 摘要）。设置页和群设置里共用
 function awaySettings() {
-  const p = awayPrefs()
-  const on = h('input', { type: 'checkbox', checked: p.on })
-  const sec = h('input', { class: 'input sm-num', type: 'number', min: 0, max: 600, step: 5, value: p.sec || 0, 'aria-label': '几秒后消失' })
-  const save = () => {
-    localStorage.setItem('chatAway', JSON.stringify({ on: on.checked, sec: Math.max(0, Math.min(600, Number(sec.value) || 0)) }))
-    sec.disabled = !on.checked
-  }
-  sec.disabled = !p.on
-  on.addEventListener('change', save)
-  sec.addEventListener('change', save)
+  const on = h('input', { type: 'checkbox', checked: awayPrefs().on })
+  on.addEventListener('change', () => localStorage.setItem('chatAway', JSON.stringify({ on: on.checked })))
   return h('div', { class: 'away-set' },
-    h('label', { class: 'set-check' }, on, '群聊离开一会儿回来，显示「离开期间有 N 条新消息」'),
-    h('label', { class: 'set-check sub' }, '显示', sec, '秒后自动收起', h('span', { class: 'muted sm' }, '（0 = 一直留着，自己点 × 关）')))
+    h('label', { class: 'set-check' }, on, '群聊离开一会儿回来，在「以下是新消息」上显示离开了多久、几人说话和速览'))
 }
 
 // 新手引导：第一次登录弹一次，设置里能再看

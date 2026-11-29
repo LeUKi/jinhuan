@@ -49,6 +49,11 @@ export const observeChatScroll=root=>{const c=controller(root);return()=>c.dispo
 export function focusChatMessage(root,el){
   controller(root).position(()=>{const r=el.getBoundingClientRect(),top=root.getBoundingClientRect().top;root.scrollTop+=r.top-top-Math.max(0,(root.clientHeight-r.height)/2)})
 }
+// Place a row `offset` px below the top (the unread divider, a restored reading position). Without this the
+// controller may restore a snapshot taken while the list was still empty ("at bottom") on the next resize.
+export function focusChatRow(root,el,offset=0){
+  controller(root).position(()=>{root.scrollTop+=el.getBoundingClientRect().top-root.getBoundingClientRect().top-offset})
+}
 export function focusChatBottom(root){
   controller(root).position(()=>root.scrollTo({top:root.scrollHeight,behavior:'instant'}))
 }

@@ -80,6 +80,7 @@ import { isleLegacyLimit, isleRoutes } from '../routes/isle'
 import { instantCards } from '../routes/instant-cards'
 import { chatBots } from '../routes/chat-bots'
 import { chatGroupPin } from '../routes/chat-group-pin'
+import { chatMentions } from '../routes/chat-mentions'
 import { circleTagMiddleware, seesCircle } from '../services/circle-tag'
 import { bottles } from '../routes/bottles'
 import { createBottleMini } from '../routes/bottle-mini'
@@ -14400,6 +14401,7 @@ app.route("/", aiChat);
 app.route("/", nativeLdc);
 app.route("/", chatBots);
 app.route("/", chatGroupPin);
+app.route("/", chatMentions);
 app.route("/", fishFunding);
 app.route("/", dm);
 var chatRetentionRoutes = (() => {

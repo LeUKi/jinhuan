@@ -402,19 +402,34 @@ html[data-theme="dark"] .cm-blur-group-note { color: #ff9c9e; }
 .cm-tool:hover { background: var(--surface-2); color: var(--primary); }
 .cm-tool .i { width: 16px; height: 16px; }
 
-/* 回到底部：不在底部时右下角常驻，带新消息数；盖在历史层上面（有新消息时历史层里也出） */
-.cm-down {
-  position: absolute; right: 16px; bottom: 14px; z-index: 7; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px 0 9px;
-  border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 600; box-shadow: var(--shadow-pop); cursor: pointer;
+/* 右下角跳转按钮（从上到下）：↑ 回未读起点、@ 下一条 @我 / 回复我、↓ 最新；盖在历史层上面（有新消息时历史层里也出） */
+.cm-fab { position: absolute; right: 14px; bottom: 14px; z-index: 7; display: flex; flex-direction: column; align-items: flex-end; gap: 14px; pointer-events: none; }
+.cm-fab-btn {
+  pointer-events: auto; position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; height: 40px; padding: 0;
+  border-radius: 20px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); box-shadow: var(--shadow-pop); cursor: pointer;
+  font-size: 13px; font-weight: 600; animation: cm-fab-in .18s ease-out; transition: color .15s, border-color .15s;
 }
-.cm-down:hover { color: var(--primary); border-color: var(--primary); }
-.cm-down[hidden] { display: none; }
-.cm-down-n { font-style: normal; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--primary-ink); font-size: 11px; line-height: 18px; text-align: center; }
-.cm-down-n[hidden] { display: none; }
-.cm-pill {
-  position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 7; padding: 6px 14px; border-radius: 999px;
-  background: var(--primary); color: var(--primary-ink); font-size: 13px; font-weight: 600; box-shadow: var(--shadow-pop); white-space: nowrap; max-width: calc(100% - 24px);
+.cm-fab-btn[hidden] { display: none; }
+.cm-fab-btn:hover, .cm-fab-btn:focus-visible { color: var(--primary); border-color: var(--primary); }
+.cm-fab-btn > .i { width: 20px; height: 20px; flex: none; }
+.cm-fab-btn > b { font-size: 17px; line-height: 1; }
+.cm-fab-n {
+  position: absolute; top: -6px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--primary-ink);
+  font-style: normal; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--surface);
 }
+.cm-fab-n[hidden] { display: none; }
+.cm-fab-at { color: var(--primary); }
+/* ↑ 与「以下是新消息」同色；第一次出现展开成带文字的胶囊，3 秒后收起 */
+.cm-fab-mark { color: var(--like); }
+.cm-fab-mark .cm-fab-n { background: var(--like); color: #fff; }
+.cm-fab-tip { display: none; white-space: nowrap; }
+.cm-fab-mark.open { padding: 0 14px 0 10px; border-color: color-mix(in srgb, var(--like) 45%, var(--line)); }
+.cm-fab-mark.open .cm-fab-tip { display: inline; }
+.cm-fab-mark.open .cm-fab-n { display: none; }
+/* ↓ 这一下是回到跳转前的位置（再点才到最新） */
+.cm-fab-down.back { color: var(--primary); border-color: var(--primary); }
+@keyframes cm-fab-in { from { opacity: 0; transform: translateY(6px) scale(.92); } }
+@media (prefers-reduced-motion: reduce) { .cm-fab-btn { animation: none; transition: none; } }
 
 /* 输入框 */
 .cm-compose { margin: 0 14px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); flex: none; }
@@ -1094,11 +1109,11 @@ body.lock .chat-dock { visibility: hidden; }
 
 .veil .veil-why { font-size: 12px; opacity: .85; }
 
-/* 离开期间的新消息 */
-.cm-away { position: absolute; left: 12px; right: 12px; top: 10px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-  padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop); font-size: 13px; }
-.cm-away-t { flex: 1 1 200px; min-width: 0; }
-.cm-away-acts { display: flex; align-items: center; gap: 6px; }
+/* 离开期间的统计：写在「以下是新消息」分隔线上 */
+.cm-unread.away > span { flex: 0 1 auto; text-align: center; line-height: 1.8; }
+.cm-unread-away { color: var(--text-3); }
+.cm-unread-away b { color: var(--like); font-weight: 600; }
+.cm-unread .btn-text { margin-left: 8px; font-size: 12px; color: var(--primary); }
 .cm-away-at { color: var(--like); font-weight: 600; }
 .cm-digest .notif-tabs { padding: 6px 10px 0; }
 .cmd-who { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; }
