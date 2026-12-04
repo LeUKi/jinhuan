@@ -772,12 +772,12 @@ export async function mountDraw(main, ctx) {
     const lvs = (catalog.legend_claim_levels || [5, 10, 15, 20]).join(' / ')
     openModal('概率、市场与卡包共创规则', h('div', { style: 'font-size:13px;line-height:1.75' },
       h('p', { style: 'margin-top:0' }, `当前 ${home.player.level} 级基础掉率：N ${r.N}% · R ${r.R}% · SR ${r.SR}% · SSR ${r.SSR}% · UR ${r.UR}%（升级永久提升高稀有度掉率）。`),
-      h('p', null, `全明星基础包（定时免费领 / 200 D币直购）：大混池收录官方全主题、外群实名群友以及所有社区共创卡牌！每 ${Math.round(catalog.refill_seconds / 60)} 分钟自动恢复 1 包（上限 ${catalog.free_cap} 包）。`),
+      h('p', null, `全明星基础包（定时免费领 / 200 D币直购）：大混池收录官方全主题与尽欢卡池群友！每 ${Math.round(catalog.refill_seconds / 60)} 分钟自动恢复 1 包（上限 ${catalog.free_cap} 包）。`),
       h('p', null, `随机 6 包集市：每 ${mMin} 分钟自动轮换 6 款预制与社区共创卡包，每槽位每轮限购 1 次；也可花 ${mCost} D币立即换新货架。`),
       h('p', null, `传说棱镜包（保底 SSR+，UR ${l.UR}%+）：达到 Lv ${lvs} 时可在「市场」免费领取！璀璨鎏金包保底 SR+（SSR ${g.SSR}%+）。`),
       h('p', null, `防重抽机制：每次抽到对应稀有度时，优先必出尚未拥有的新卡（同包多连优先不重复），直到该卡包当前稀有度的图鉴全部集齐为止。`),
       h('p', null, `全池共享 ${catalog.pity_ssr_limit} 抽小保底（当前 ${home.player.pity_ssr}/${catalog.pity_ssr_limit}）；卡包张数（如 1 / 3 / 5 / 10 张）由卡包自身属性决定。`),
-      h('p', null, `尽欢群像与卡包工坊：外群成员与站长默认加入群像卡池（不影响 1 群匿名聊天），随时可以一键退出；退出后已抽出的旧卡也会隐藏你的名字和头像。前往「创意工坊」可配置自己的 N~UR 卡面、新建/复制二创卡包。`),
+      h('p', null, `尽欢卡池与创意工坊：尽欢群友与站长默认加入尽欢卡池（不影响群聊匿名），随时可以一键退出；退出后已抽出的旧卡也会隐藏你的名字和头像。前往「创意工坊」可配置自己的 N~UR 卡面、新建/复制二创卡包。`),
       h('div', { style: 'margin-top:12px;padding-top:12px;border-top:1px solid #e6decb;display:flex;align-items:center;justify-content:space-between;gap:10px' },
         h('span', { style: 'font-size:12px;color:#7a7080' }, home.player.opt_out ? '你当前已退出尽欢群像卡池' : '你当前在尽欢群像卡池中'),
         h('button', {
@@ -1383,7 +1383,7 @@ export async function mountDraw(main, ctx) {
           h('div', { class: 'dr-mkt-hero-top' },
             h('strong', null, basicP.name),
             h('span', { class: 'dr-mkt-chip is-mix' }, '大混池 · 社区共创全收录')),
-          h('p', { class: 'dr-mkt-hero-desc' }, '官方全主题 + 外群实名群友 + 全站所有社区投稿卡牌均可抽出！'),
+          h('p', { class: 'dr-mkt-hero-desc' }, '官方全主题 + 尽欢卡池群友全收录，定时免费领或直购！'),
           h('div', { class: 'dr-mkt-hero-meta' },
             h('span', null, `背包已有 ×${basicOwned}`),
             h('span', null, freeCnt >= home.player.free_cap ? '定时免费包已满' : `下次免费 +1：${fmtCountdown(refillLeft)}`)),
@@ -1782,8 +1782,8 @@ export async function mountDraw(main, ctx) {
         const poolStatus = data.me.opt_out
           ? '已退出尽欢群像卡池（其他人不会再抽到你）'
           : data.me.in_outer_pool
-            ? (data.me.is_owner ? '站长 / 群主 · 已在群像卡池中' : '已在群像卡池中（默认加入，不影响外群匿名聊天）')
-            : '暂未进池（需先加入默认外群）'
+            ? (data.me.is_owner ? '站长 / 群主 · 已在尽欢卡池中' : '已在尽欢卡池中（默认加入，不影响群聊匿名）')
+            : '暂未进池（需先加入尽欢主群）'
 
         const optBtn = h('button', {
           type: 'button',
@@ -2260,7 +2260,7 @@ export async function mountDraw(main, ctx) {
             oninput: (e) => { draft.name = e.currentTarget.value; refreshPackPreview() },
           })
           const badgeIn = h('input', {
-            class: 'dr-mine-input', maxlength: 14, value: draft.badge, placeholder: '例如：外群限定 / 二创狂欢（14字内）',
+            class: 'dr-mine-input', maxlength: 14, value: draft.badge, placeholder: '例如：尽欢限定 / 二创狂欢（14字内）',
             oninput: (e) => { draft.badge = e.currentTarget.value; refreshPackPreview() },
           })
           const verbIn = h('input', {
@@ -2334,7 +2334,7 @@ export async function mountDraw(main, ctx) {
           const poolChecks = h('div', { class: 'dr-ws-checks' },
             h('label', { class: 'dr-ws-chk' },
               h('input', { type: 'checkbox', checked: draft.include_jinhuan, onchange: (e) => { draft.include_jinhuan = e.currentTarget.checked } }),
-              h('span', null, '包含外群实名群友池')),
+              h('span', null, '尽欢卡池')),
             ...staticThemeOpts.map((th) => h('label', { class: 'dr-ws-chk' },
               h('input', {
                 type: 'checkbox', checked: draft.base_themes.includes(th.key),
@@ -2537,7 +2537,7 @@ export async function mountDraw(main, ctx) {
 
           const cNameIn = h('input', { class: 'dr-mine-input', maxlength: 20, value: cDraft.name, placeholder: '角色 / 卡牌名称（20字内）', oninput: (e) => { cDraft.name = e.currentTarget.value; refreshCardPreview() } })
           const cTitleIn = h('input', { class: 'dr-mine-input', maxlength: 18, value: cDraft.title, placeholder: '称号 / 形态（18字内）', oninput: (e) => { cDraft.title = e.currentTarget.value; refreshCardPreview() } })
-          const cEraIn = h('input', { class: 'dr-mine-input', maxlength: 28, value: cDraft.era, placeholder: '出处 / 时代（如：外群名场面 / 赛博纪元）', oninput: (e) => { cDraft.era = e.currentTarget.value; refreshCardPreview() } })
+          const cEraIn = h('input', { class: 'dr-mine-input', maxlength: 28, value: cDraft.era, placeholder: '出处 / 时代（如：尽欢名场面 / 赛博纪元）', oninput: (e) => { cDraft.era = e.currentTarget.value; refreshCardPreview() } })
           const cQuoteIn = h('input', { class: 'dr-mine-input', maxlength: 80, value: cDraft.quote, placeholder: '招牌台词 / 名梗语录（选填，80字内）', oninput: (e) => { cDraft.quote = e.currentTarget.value; refreshCardPreview() } })
           const cBlurbIn = h('input', { class: 'dr-mine-input', maxlength: 80, value: cDraft.blurb, placeholder: '角色简介（80字内）', oninput: (e) => { cDraft.blurb = e.currentTarget.value; refreshCardPreview() } })
           const cBgIn = h('input', { class: 'dr-mine-input', maxlength: 400, value: cDraft.custom_bg, placeholder: '自定义背景图（选填，只支持站内图片地址 /img/...）', oninput: (e) => { cDraft.custom_bg = e.currentTarget.value; refreshCardPreview() } })
@@ -2655,7 +2655,7 @@ export async function mountDraw(main, ctx) {
           class: 'dr-mine-input', value: mineQuery,
           placeholder: '搜索已加入群像卡池的群友昵称或用户名…',
         })
-        const listBox = h('div', { class: 'dr-mine-members' }, h('span', { class: 'dr-mine-hint' }, '正在读取外群实名群友…'))
+        const listBox = h('div', { class: 'dr-mine-members' }, h('span', { class: 'dr-mine-hint' }, '正在读取尽欢卡池群友…'))
         const formBox = h('div', { class: 'dr-mine-subform' })
 
         const renderSubForm = () => {
@@ -2781,7 +2781,7 @@ export async function mountDraw(main, ctx) {
             if (left || tab !== 'mine' || mineTab !== 'submit') return
             const list = res.members || []
             if (!list.length) {
-              listBox.replaceChildren(h('span', { class: 'dr-mine-hint' }, '没有搜到匹配的外群实名群友'))
+              listBox.replaceChildren(h('span', { class: 'dr-mine-hint' }, '没有搜到匹配的群友'))
               return
             }
             listBox.replaceChildren(...list.map((m) =>
