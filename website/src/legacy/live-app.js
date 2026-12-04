@@ -97,6 +97,7 @@ import { chatRollcalls } from '../routes/chat-rollcalls'
 import { allowAutumnAsset, autumnInlineRequest, autumnMediaHeaders, autumnVisibleSql, hidesAutumnPost, privateAutumnResponse, seesAutumn, setPrivateAutumnResponse } from '../services/autumn-access'
 import { autumnTagListSql, hasAutumnParent, settleAutumnTags, validateAutumnTags } from '../services/autumn-tags'
 import { dou } from '../routes/dou'
+import { draw } from '../routes/draw'
 import { runDouAuto } from '../services/dou'
 import { botCommandInsert, deliverBotEvent, pruneBotEvents, runBotDeliveries } from '../services/chat-bots'
 import { claimNative, handleNativeGameMessage, nativeLdc, settleCompensationAwards, settlePacketDraws, settlePendingEscalationAwards } from '../routes/native-ldc'
@@ -10021,6 +10022,7 @@ var devKeyOk = async (c, key) => (c.env.DEV_LOGIN_KEY ?? "").length >= 16 && awa
 var devId = async (name) => -(Number.parseInt((await sha256("dev:" + name.toLowerCase())).slice(0, 12), 16) % 0xe8d4a51000) - 1;
 app.get("/auth/dev", (c) => {
 	if ((c.env.DEV_LOGIN_KEY ?? "").length < 16) return c.notFound();
+	c.header("referrer-policy", "same-origin");
 	const next = safeNext(c.req.query("next"));
 	return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>测试登录</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:360px;margin:12vh auto;padding:0 16px}
@@ -14653,6 +14655,7 @@ app.route("/", autumn);
 app.route("/", chatPolls);
 app.route("/", chatRollcalls);
 app.route("/", dou);
+app.route("/", draw);
 app.route("/", resources);
 app.route("/", platform);
 app.route("/", aiAdmin);

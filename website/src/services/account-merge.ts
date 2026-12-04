@@ -50,6 +50,11 @@ export async function completeAccountMerge(db:D1Database,input:MergeInput){
  // 清除空账号初始化记录，沿用目标账号资产，不叠加两份新手赠币。
  for(const table of ['coin52_ledger','farm_migrations','coin52_wallets','farm_saves'])
   add(`DELETE FROM ${table} WHERE user_id=? AND ${gate}`,[b])
+ // 抽卡的「清除」关联：卡池开关、卡面配置、集市货架随源账号删除；别人抽到的源账号卡改为隐藏卡面；投稿两头都删
+ for(const table of ['draw_opt_out','draw_opt_in','draw_member_profiles','draw_market_state'])
+  add(`DELETE FROM ${table} WHERE user_id=? AND ${gate}`,[b])
+ add(`DELETE FROM draw_member_submissions WHERE (author_user_id=? OR target_user_id=?) AND ${gate}`,[b,b])
+ add(`UPDATE draw_cards SET target_user_id=NULL WHERE target_user_id=? AND ${gate}`,[b])
  for(const table of ['chat_members','chat_join_reqs','chat_poll_recipients','anchors','fav_folders','views','view_days','daily_post_views','badge_log','user_badges','login_fails'])
   add(`DELETE FROM ${table} WHERE user_id=? AND ${gate}`,[b])
  add(`DELETE FROM notif_reads WHERE (user_id=? OR actor_id=?) AND ${gate}`,[b,b])
