@@ -497,12 +497,23 @@ export async function mountDraw(main, ctx) {
   const root = h('section', { class: 'dr-stage-root' })
   root.style.setProperty('--dr-paper-tex', `url("${getPaperGrainDataUrl()}")`)
   const syncViewport = () => {
-    const top = document.querySelector('header.topbar')?.getBoundingClientRect().height || 56
+    const headerH = document.querySelector('header.topbar')?.getBoundingClientRect().height || 56
+    const rootTop = root.isConnected ? Math.round(root.getBoundingClientRect().top + window.scrollY) : headerH
+    const top = Math.max(headerH, rootTop)
     const mob = document.querySelector('.mobile-nav')
     const bot = mob && getComputedStyle(mob).display !== 'none' ? mob.getBoundingClientRect().height : 0
     root.style.setProperty('--dr-top', Math.round(top) + 'px')
     root.style.setProperty('--dr-bottom', Math.round(bot) + 'px')
   }
+  let syncRaf = 0
+  const scheduleSync = () => {
+    if (syncRaf || left) return
+    syncRaf = requestAnimationFrame(() => { syncRaf = 0; if (!left) syncViewport() })
+  }
+  const layoutObs = typeof MutationObserver === 'function'
+    ? new MutationObserver(scheduleSync)
+    : null
+  layoutObs?.observe(document.body, { childList: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] })
   let refitTimer = 0
   const onResize = () => {
     syncViewport()
@@ -514,6 +525,8 @@ export async function mountDraw(main, ctx) {
   onLeave(() => {
     left = true
     clearInterval(timer)
+    layoutObs?.disconnect()
+    if (syncRaf) cancelAnimationFrame(syncRaf)
     destroyPack3D()
     fx?.destroy()
     window.removeEventListener('resize', onResize)
