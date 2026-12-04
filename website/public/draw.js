@@ -1160,14 +1160,7 @@ export async function mountDraw(main, ctx) {
 
       const acts = h('div', { class: 'dr-card-acts dr-ref' + (doFlip && batchIdx === 0 ? ' waiting' : '') }, cta)
 
-      const strip = batchCards.length > 1 && h('div', { class: 'dr-batch-strip' }, ...batchCards.map((c, idx) =>
-        h('button', {
-          type: 'button',
-          class: `dr-mini-slot r-${c.rarity}${idx === batchIdx ? ' is-cur' : ''}`,
-          onclick: () => { batchIdx = idx; shouldFlipCard = true; fx.clear(); render() },
-        }, h('span', { class: `dr-rbadge r-${c.rarity}` }, c.rarity), h('strong', null, c.name), h('span', null, `${c.score}分`))))
-
-      center.replaceChildren(...[cardNode, acts, strip].filter(Boolean))
+      center.replaceChildren(cardNode, acts)
       bindCardSwipe(cardNode.querySelector('.dr-card'))
       return { tier, cardEl: cardNode.querySelector('.dr-card') }
     }
@@ -3163,7 +3156,7 @@ export async function mountDraw(main, ctx) {
 
     root.classList.toggle('is-result', tab === 'home' && !!(batchCards && batchCards.length))
     root.classList.toggle('is-revealing', tab === 'home' && !!(batchCards && batchCards.length))
-    root.classList.toggle('has-batch', tab === 'home' && !!(batchCards && batchCards.length > 1))
+    root.classList.remove('has-batch')
     root.classList.toggle('is-panel', tab !== 'home')
     root.replaceChildren(fx.layer, h('div', { class: 'dr-ref dr-home-chrome' }, hero, levelRow), center, h('footer', { class: 'dr-footer-stack' }, dock, subbar))
     syncViewport()
