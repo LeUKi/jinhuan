@@ -37,6 +37,42 @@ function isSafeLocalImgUrl(raw) {
   return false
 }
 
+// 解析多行批量粘贴的天赋：支持「天赋名」「天赋名 | 说明」「稀有度 | 天赋名 | 说明」（支持 | / ｜ / Tab 分隔）
+function parseBulkTalentsText(rawText, defaultRarity = 'R', allowAuto = false) {
+  const lines = String(rawText ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const out = []
+  const seen = new Set()
+  const isRarToken = (tok) => {
+    const up = tok.toUpperCase()
+    if (TIER_KEYS.includes(up)) return up
+    if (allowAuto && (up === 'AUTO' || tok === '跟随' || tok === '跟随原卡' || tok === '自动')) return 'auto'
+    return null
+  }
+  for (const line of lines) {
+    const parts = line.split(/\s*[|｜\t]\s*/).map((p) => p.trim())
+    let rarity = defaultRarity
+    let name = ''
+    let desc = ''
+    if (parts.length === 1) {
+      name = parts[0]
+    } else if (parts.length === 2) {
+      const rTok = isRarToken(parts[0])
+      if (rTok) { rarity = rTok; name = parts[1] }
+      else { name = parts[0]; desc = parts[1] }
+    } else {
+      const rTok = isRarToken(parts[0])
+      if (rTok) { rarity = rTok; name = parts[1]; desc = parts.slice(2).join(' | ') }
+      else { name = parts[0]; desc = parts.slice(1).join(' | ') }
+    }
+    name = name.slice(0, 16).trim()
+    desc = desc.slice(0, 80).trim()
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    out.push({ rarity, name, desc })
+  }
+  return out
+}
+
 // 轻量 WebAudio 合成音效（铝箔撕裂 + 分级稀有度和弦）
 function createAudio() {
   let ctx = null
@@ -481,7 +517,7 @@ export async function inspectDrawCardDialog(cardId, { api, h, toast }) {
     document.head.append(h('link', { id: 'draw-ref-styles', rel: 'stylesheet', href: '/draw-ref.css?v=20261203f' }))
   }
   if (!document.getElementById('draw-ref-bridge')) {
-    document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261204f' }))
+    document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261204g' }))
   }
   const d = h('dialog', { class: 'dr-dialog dr-card-sheet', 'aria-label': '卡牌详情' })
   const body = h('div', { class: 'dr-dialog-body' }, h('p', null, '正在取出卡面…'))
@@ -598,6 +634,9 @@ export async function mountDraw(main, ctx) {
   let wsEditPackId = ''
   let wsCardPackId = ''
   let wsEditCardId = ''
+  let wsBatchMode = false
+  let wsBatchIds = new Set()
+  let wsCardTemplate = null
 
   home.inventory = home.inventory || {}
   const allPacks = () => [...(catalog.packs || []), ...(catalog.custom_packs || [])]
@@ -1889,6 +1928,37 @@ export async function mountDraw(main, ctx) {
         return { el, input, setValue }
       }
 
+      const makeBulkPasteWidget = ({ defaultRarity, allowAuto = false, onAppend }) => {
+        const area = h('textarea', {
+          class: 'dr-mine-textarea', rows: 4,
+          placeholder: allowAuto
+            ? '每行一条天赋，支持三种写法（用 | 或 Tab 分隔）：\n熬夜冠军 | 凌晨四点依然在线\nSSR | 永不关机 | 连续 72 小时在线\n摸鱼大师（省略稀有度自动跟随每张卡）'
+            : '每行一条天赋，支持三种写法（用 | 或 Tab 分隔）：\n熬夜冠军 | 凌晨四点依然在线\nSSR | 永不关机 | 连续 72 小时在线\n摸鱼大师',
+        })
+        const box = h('div', { class: 'dr-bulk-paste', hidden: true },
+          area,
+          h('div', { class: 'dr-bulk-paste-acts' },
+            h('span', { class: 'dr-mine-hint' }, '自动按天赋名去重，不会覆盖已有天赋'),
+            h('div', { style: 'display:flex;gap:6px' },
+              h('button', { type: 'button', class: 'dr-mine-ghost-btn', onclick: () => { box.hidden = true } }, '收起'),
+              h('button', {
+                type: 'button', class: 'dr-mine-ok-btn',
+                onclick: () => {
+                  const parsed = parseBulkTalentsText(area.value, defaultRarity, allowAuto)
+                  if (!parsed.length) { toast('没有解析到有效天赋，请按每行一条填写', 'err'); return }
+                  const added = onAppend(parsed)
+                  area.value = ''
+                  box.hidden = true
+                  toast(added > 0 ? `已批量追加 ${added} 条天赋` : '这些天赋名称都已存在，未重复添加', added > 0 ? 'ok' : 'err')
+                },
+              }, '解析并追加'))))
+        const toggleBtn = h('button', {
+          type: 'button', class: 'dr-mine-ghost-btn',
+          onclick: () => { box.hidden = !box.hidden; if (!box.hidden) area.focus() },
+        }, '📋 多行批量粘贴')
+        return { toggleBtn, box }
+      }
+
       if (mineTab === 'profile') {
         const av = data.me.avatar
           ? avatarImage(h, data.me.avatar, data.me.name, 46, 'dr-mine-av')
@@ -2084,19 +2154,81 @@ export async function mountDraw(main, ctx) {
                 onclick: () => { f.palette_idx = idx; renderEditor(); renderRarityBar(); refreshPreview() },
               })))
 
-          const syncVisualBtn = h('button', {
+          const syncFormsBtn = h('button', {
             type: 'button', class: 'dr-mine-ghost-btn',
             onclick: () => {
-              for (const k of catalog.rarities) {
-                draftForms[k].bg_theme = f.bg_theme
-                draftForms[k].custom_bg = f.custom_bg
-                draftForms[k].custom_avatar = f.custom_avatar
-                draftForms[k].palette_idx = f.palette_idx
-              }
-              renderRarityBar()
-              toast('已把当前卡面场景、立绘与配色同步到 N~UR 全部形态（别忘了点保存）', 'ok')
+              const targetSet = new Set(catalog.rarities.filter((k) => k !== r))
+              let syncVisual = true
+              let syncTalents = true
+              let syncTexts = false
+              const d = h('dialog', { class: 'dr-dialog dr-info-sheet', 'aria-label': '同步到其他形态' })
+              const tierChecks = h('div', { class: 'dr-ws-checks' }, ...catalog.rarities.map((k) => {
+                const isSelf = k === r
+                const chk = h('input', {
+                  type: 'checkbox', checked: !isSelf, disabled: isSelf,
+                  onchange: (e) => {
+                    if (e.currentTarget.checked) targetSet.add(k)
+                    else targetSet.delete(k)
+                  },
+                })
+                return h('label', { class: 'dr-ws-chk' + (isSelf ? ' is-lock' : '') }, chk, isSelf ? `${k}（当前）` : k)
+              }))
+              const optVisual = h('input', { type: 'checkbox', checked: true, onchange: (e) => { syncVisual = e.currentTarget.checked } })
+              const optTal = h('input', { type: 'checkbox', checked: true, onchange: (e) => { syncTalents = e.currentTarget.checked } })
+              const optTxt = h('input', { type: 'checkbox', checked: false, onchange: (e) => { syncTexts = e.currentTarget.checked } })
+              d.append(
+                h('div', { class: 'dr-dialog-head' },
+                  h('h3', null, `从 ${r} 形态批量同步`),
+                  h('button', { type: 'button', class: 'dr-dialog-close', 'aria-label': '关闭', onclick: () => d.close() }, '×')),
+                h('div', { class: 'dr-dialog-body dr-sync-body' },
+                  h('div', { class: 'dr-mine-label' }, h('span', null, '同步到哪些形态'), tierChecks),
+                  h('div', { class: 'dr-mine-label' },
+                    h('span', null, '选择要同步的内容'),
+                    h('label', { class: 'dr-sync-opt' }, optVisual, h('span', null, '视觉配置（场景底图、自定义背景、头像、光环配色）')),
+                    h('label', { class: 'dr-sync-opt' }, optTal, h('span', null, `追加当前 ${f.talents.filter((t) => t.name.trim()).length} 条天赋（按名称去重，不覆盖目标原有天赋）`)),
+                    h('label', { class: 'dr-sync-opt' }, optTxt, h('span', null, '覆盖称号、招牌语录与卡面简介'))),
+                  h('div', { class: 'dr-sync-acts' },
+                    h('button', { type: 'button', class: 'dr-mine-ghost-btn', onclick: () => d.close() }, '取消'),
+                    h('button', {
+                      type: 'button', class: 'dr-mine-save-btn',
+                      onclick: () => {
+                        if (!targetSet.size) { toast('请至少勾选一个目标形态', 'err'); return }
+                        if (!syncVisual && !syncTalents && !syncTexts) { toast('请至少勾选一项要同步的内容', 'err'); return }
+                        const srcTalents = f.talents.filter((t) => String(t.name || '').trim())
+                        for (const k of targetSet) {
+                          if (syncVisual) {
+                            draftForms[k].bg_theme = f.bg_theme
+                            draftForms[k].custom_bg = f.custom_bg
+                            draftForms[k].custom_avatar = f.custom_avatar
+                            draftForms[k].palette_idx = f.palette_idx
+                          }
+                          if (syncTalents && srcTalents.length) {
+                            const seen = new Set(draftForms[k].talents.map((t) => String(t.name || '').trim()))
+                            for (const st of srcTalents) {
+                              const nm = st.name.trim()
+                              if (!seen.has(nm)) {
+                                seen.add(nm)
+                                draftForms[k].talents.push({ name: nm, desc: st.desc || '', rarity: st.rarity || k })
+                              }
+                            }
+                          }
+                          if (syncTexts) {
+                            draftForms[k].title = f.title
+                            draftForms[k].quote = f.quote
+                            draftForms[k].blurb = f.blurb
+                          }
+                        }
+                        renderRarityBar()
+                        d.close()
+                        toast(`已同步到 ${[...targetSet].join(' / ')} 形态（别忘了点保存生效）`, 'ok')
+                      },
+                    }, '确认同步到草稿'))))
+              d.addEventListener('close', () => d.remove())
+              d.addEventListener('click', (ev) => { if (ev.target === d) d.close() })
+              document.body.append(d)
+              d.showModal()
             },
-          }, '将视觉同步到全部 N~UR')
+          }, '同步到其他形态…')
 
           const talentsWrap = h('div', { class: 'dr-mine-talents' })
           const renderTalentEditors = () => {
@@ -2136,7 +2268,24 @@ export async function mountDraw(main, ctx) {
               type: 'button', class: 'dr-mine-add-btn',
               onclick: () => { f.talents.push({ name: '', desc: '', rarity: r }); renderTalentEditors(); refreshPreview() },
             }, `+ 添加 ${r} 形态天赋（已配 ${f.talents.length} 条，不限数量）`)
-            talentsWrap.replaceChildren(...rows, addBtn)
+            const pasteW = makeBulkPasteWidget({
+              defaultRarity: r,
+              onAppend: (items) => {
+                const seen = new Set(f.talents.map((x) => String(x.name || '').trim()).filter(Boolean))
+                // 移除末尾空白占位行，避免多出空行
+                if (f.talents.length === 1 && !String(f.talents[0].name || '').trim()) f.talents.pop()
+                let added = 0
+                for (const it of items) {
+                  if (seen.has(it.name)) continue
+                  seen.add(it.name)
+                  f.talents.push({ name: it.name, desc: it.desc, rarity: it.rarity })
+                  added++
+                }
+                if (added > 0) { renderTalentEditors(); renderRarityBar(); refreshPreview() }
+                return added
+              },
+            })
+            talentsWrap.replaceChildren(...rows, h('div', { class: 'dr-talent-act-row' }, addBtn, pasteW.toggleBtn), pasteW.box)
           }
           renderTalentEditors()
 
@@ -2144,12 +2293,13 @@ export async function mountDraw(main, ctx) {
             h('div', { class: 'dr-mine-card dr-mine-form' },
               h('div', { class: 'dr-mine-sec-head' },
                 h('span', { class: `dr-rbadge r-${r}` }, r),
-                h('strong', null, `${r} 形态内容配置`)),
+                h('strong', null, `${r} 形态内容配置`),
+                syncFormsBtn),
               h('label', { class: 'dr-mine-label' }, '形态称号', titleIn),
               h('label', { class: 'dr-mine-label' }, '招牌语录', quoteIn),
               h('label', { class: 'dr-mine-label' }, '卡面简介（无语录时展示）', blurbIn)),
             h('div', { class: 'dr-mine-card dr-mine-form' },
-              h('div', { class: 'dr-mine-sec-head' }, h('strong', null, '卡面视觉配置'), syncVisualBtn),
+              h('div', { class: 'dr-mine-sec-head' }, h('strong', null, '卡面视觉配置')),
               h('div', { class: 'dr-mine-label' }, h('span', null, '选择微缩像素场景底图'), bgGrid),
               h('div', { class: 'dr-mine-label' }, h('span', null, '卡面光环配色'), palRow),
               h('div', { class: 'dr-mine-label' }, h('span', null, '自定义背景图（可选）'), customBgField.el),
@@ -2556,6 +2706,11 @@ export async function mountDraw(main, ctx) {
           const packCardsRes = await api(`/draw/packs/${encodeURIComponent(wsCardPackId)}/cards`)
           if (left || tab !== 'mine' || mineTab !== 'workshop') return
           const packCards = packCardsRes.cards || []
+          const editableCards = packCards.filter((c) => c.creator_user_id === data.me.id || data.me.is_admin)
+          const editableIdSet = new Set(editableCards.map((c) => c.id))
+          for (const id of [...wsBatchIds]) if (!editableIdSet.has(id)) wsBatchIds.delete(id)
+          if (!editableCards.length) wsBatchMode = false
+
           const editingCard = packCards.find((c) => c.id === wsEditCardId) || null
           const canEditCurrent = !editingCard || editingCard.creator_user_id === data.me.id || data.me.is_admin
 
@@ -2563,6 +2718,7 @@ export async function mountDraw(main, ctx) {
             const b = { N: 54, R: 66, SR: 76, SSR: 86, UR: 94 }[rk] || 66
             return [b - 2, b + 3, b + 1, b, b - 1, b + 2]
           }
+          const tpl = !editingCard && wsCardTemplate && wsCardTemplate.pack_id === wsCardPackId ? wsCardTemplate : null
           const cDraft = editingCard && canEditCurrent
             ? {
                 id: editingCard.id,
@@ -2580,26 +2736,50 @@ export async function mountDraw(main, ctx) {
                 stats: [...(editingCard.stats || defStatsFor(editingCard.rarity))],
                 talents: (editingCard.talents || []).map((t) => ({ name: t.name || '', desc: t.desc || '', rarity: t.rarity || editingCard.rarity })),
               }
-            : {
-                id: '',
-                pack_id: wsCardPackId,
-                name: '',
-                rarity: 'SR',
-                title: '',
-                era: '社区共创',
-                blurb: '',
-                quote: '',
-                bg_theme: 'anime',
-                custom_bg: '',
-                custom_avatar: '',
-                palette_idx: -1,
-                stats: defStatsFor('SR'),
-                talents: [{ name: '', desc: '', rarity: 'SR' }],
-              }
+            : tpl
+              ? {
+                  id: '',
+                  pack_id: wsCardPackId,
+                  name: '',
+                  rarity: tpl.rarity,
+                  title: tpl.title || '',
+                  era: tpl.era || '社区共创',
+                  blurb: '',
+                  quote: '',
+                  bg_theme: tpl.bg_theme || 'anime',
+                  custom_bg: tpl.custom_bg || '',
+                  custom_avatar: '',
+                  palette_idx: tpl.palette_idx,
+                  stats: [...tpl.stats],
+                  talents: tpl.talents.map((t) => ({ ...t })),
+                }
+              : {
+                  id: '',
+                  pack_id: wsCardPackId,
+                  name: '',
+                  rarity: 'SR',
+                  title: '',
+                  era: '社区共创',
+                  blurb: '',
+                  quote: '',
+                  bg_theme: 'anime',
+                  custom_bg: '',
+                  custom_avatar: '',
+                  palette_idx: -1,
+                  stats: defStatsFor('SR'),
+                  talents: [{ name: '', desc: '', rarity: 'SR' }],
+                }
 
           const packSel = h('select', {
             class: 'dr-ws-sel',
-            onchange: (e) => { wsCardPackId = e.currentTarget.value; wsEditCardId = ''; render() },
+            onchange: (e) => {
+              wsCardPackId = e.currentTarget.value
+              wsEditCardId = ''
+              wsBatchMode = false
+              wsBatchIds = new Set()
+              wsCardTemplate = null
+              render()
+            },
           },
             myPacks.length ? h('optgroup', { label: '我创建的卡包' }, ...myPacks.map((p) => h('option', { value: p.id, selected: p.id === wsCardPackId }, `${p.name} (${p.count}张)`))) : null,
             ctx.user?.is_admin && allCommunity.filter((p) => p.creator_user_id !== data.me.id).length
@@ -2607,18 +2787,97 @@ export async function mountDraw(main, ctx) {
               : null,
             ctx.user?.is_admin ? h('optgroup', { label: '官方预制卡包（仅管理员）' }, ...(catalog.packs || []).map((p) => h('option', { value: p.id, selected: p.id === wsCardPackId }, p.name))) : null)
 
+          const batchQuickBar = wsBatchMode ? (() => {
+            const rarGroups = catalog.rarities
+              .map((rk) => [rk, editableCards.filter((c) => c.rarity === rk)])
+              .filter(([, arr]) => arr.length > 0)
+            const allPicked = editableCards.length > 0 && wsBatchIds.size === editableCards.length
+            return h('div', { class: 'dr-batch-qbar' },
+              h('span', { class: 'dr-batch-count' }, `已选 ${wsBatchIds.size} / ${editableCards.length} 张`),
+              h('button', {
+                type: 'button', class: 'dr-mine-ghost-btn',
+                onclick: () => {
+                  wsBatchIds = allPicked ? new Set() : new Set(editableCards.map((c) => c.id))
+                  render()
+                },
+              }, allPicked ? '取消全选' : `全选 (${editableCards.length})`),
+              ...rarGroups.map(([rk, arr]) => {
+                const groupAllOn = arr.every((c) => wsBatchIds.has(c.id))
+                return h('button', {
+                  type: 'button',
+                  class: 'dr-mine-ghost-btn' + (groupAllOn ? ' is-active' : ''),
+                  onclick: () => {
+                    if (groupAllOn) arr.forEach((c) => wsBatchIds.delete(c.id))
+                    else arr.forEach((c) => wsBatchIds.add(c.id))
+                    render()
+                  },
+                }, `${groupAllOn ? '✓ ' : ''}${rk} (${arr.length})`)
+              }),
+              wsBatchIds.size > 0 && h('button', {
+                type: 'button', class: 'dr-mine-ghost-btn',
+                onclick: () => { wsBatchIds = new Set(); render() },
+              }, '清空'))
+          })() : null
+
           const existingStrip = h('div', { class: 'dr-mine-card' },
             h('div', { class: 'dr-ws-topbar' },
               h('div', { class: 'dr-ws-fork-box' }, h('strong', { style: 'font-size:13px;white-space:nowrap' }, '目标卡包：'), packSel),
-              h('button', { type: 'button', class: 'dr-mine-ghost-btn', onclick: () => { wsEditCardId = ''; render() } }, '+ 新增一张卡牌')),
+              h('div', { class: 'dr-ws-head-acts' },
+                !wsBatchMode && editingCard && canEditCurrent && h('button', {
+                  type: 'button', class: 'dr-mine-ghost-btn',
+                  title: '保留当前卡牌的背景、配色、出处和天赋作为模板新建',
+                  onclick: () => {
+                    wsCardTemplate = {
+                      pack_id: wsCardPackId,
+                      rarity: cDraft.rarity,
+                      title: cDraft.title,
+                      era: cDraft.era,
+                      bg_theme: cDraft.bg_theme,
+                      custom_bg: cDraft.custom_bg,
+                      palette_idx: cDraft.palette_idx,
+                      stats: [...cDraft.stats],
+                      talents: cDraft.talents.map((t) => ({ ...t })),
+                    }
+                    wsEditCardId = ''
+                    toast(`已复制「${editingCard.name}」的视觉与天赋作为模板，填个新名字即可发布`, 'ok')
+                    render()
+                  },
+                }, '复制为新卡'),
+                h('button', {
+                  type: 'button', class: 'dr-mine-ghost-btn',
+                  onclick: () => { wsBatchMode = false; wsCardTemplate = null; wsEditCardId = ''; render() },
+                }, '+ 新增一张卡牌'),
+                editableCards.length > 0 && h('button', {
+                  type: 'button',
+                  class: wsBatchMode ? 'dr-mine-ok-btn' : 'dr-mine-ghost-btn',
+                  onclick: () => { wsBatchMode = !wsBatchMode; render() },
+                }, wsBatchMode ? '退出批量模式' : `批量编辑 (${editableCards.length})`))),
+            batchQuickBar,
             h('div', { class: 'dr-ws-card-chips' }, ...(packCards.length
               ? packCards.map((c) => {
                   const mine = c.creator_user_id === data.me.id || data.me.is_admin
+                  if (wsBatchMode) {
+                    const picked = wsBatchIds.has(c.id)
+                    return h('div', { class: 'dr-ws-cchip' + (picked ? ' is-picked' : '') + (!mine ? ' is-locked' : '') },
+                      h('button', {
+                        type: 'button', class: 'dr-ws-cchip-btn', disabled: !mine,
+                        onclick: () => {
+                          if (!mine) return
+                          if (wsBatchIds.has(c.id)) wsBatchIds.delete(c.id)
+                          else wsBatchIds.add(c.id)
+                          render()
+                        },
+                      },
+                        h('span', { class: 'dr-batch-chk' }, picked ? '✓' : ''),
+                        h('span', { class: `dr-rbadge r-${c.rarity}`, style: 'padding:1px 5px;font-size:10px' }, c.rarity),
+                        h('span', null, c.name)))
+                  }
                   return h('div', { class: 'dr-ws-cchip' + (wsEditCardId === c.id ? ' on' : '') },
                     h('button', {
                       type: 'button', class: 'dr-ws-cchip-btn',
                       onclick: () => {
                         if (!mine) { toast(`这张卡由 ${c.creator_name} 投稿，暂仅作者本人可编辑`, 'err'); return }
+                        wsCardTemplate = null
                         wsEditCardId = c.id; render()
                       },
                     }, h('span', { class: `dr-rbadge r-${c.rarity}`, style: 'padding:1px 5px;font-size:10px' }, c.rarity), h('span', null, c.name)),
@@ -2636,6 +2895,345 @@ export async function mountDraw(main, ctx) {
                 })
               : [h('span', { class: 'dr-mine-hint' }, '该卡包目前还没有社区共创卡牌，快来投稿第一张吧！')])))
 
+          if (wsBatchMode) {
+            const selectedCards = editableCards.filter((c) => wsBatchIds.has(c.id))
+            const existingTalentCounts = new Map()
+            for (const c of selectedCards) {
+              for (const t of (c.talents || [])) {
+                const nm = String(t.name || '').trim()
+                if (nm) existingTalentCounts.set(nm, (existingTalentCounts.get(nm) || 0) + 1)
+              }
+            }
+
+            const bState = {
+              enableTalents: true,
+              talentsMode: 'append', // append | remove | replace
+              talents: [{ name: '', desc: '', rarity: 'auto' }],
+              removeNames: new Set(),
+              removeManual: '',
+              setBg: false,
+              bg_theme: 'anime',
+              custom_bg: '',
+              setPalette: false,
+              palette_idx: -1,
+              setEra: false,
+              era: '',
+              setTitle: false,
+              title: '',
+              setRarity: false,
+              rarity: 'SR',
+              resetStatsOnRarity: false,
+            }
+
+            const summaryEl = h('p', { class: 'dr-batch-summary' })
+            const applyBtn = h('button', { type: 'button', class: 'dr-mine-save-btn' })
+            const delBatchBtn = h('button', { type: 'button', class: 'dr-batch-danger-btn' }, `批量删除已选 (${selectedCards.length})`)
+
+            const collectRemoveList = () => {
+              const set = new Set([...bState.removeNames])
+              for (const nm of String(bState.removeManual || '').split(/[\r\n,，|｜]+/).map((s) => s.trim()).filter(Boolean)) {
+                set.add(nm.slice(0, 16))
+              }
+              return [...set]
+            }
+
+            const updateBatchSummary = () => {
+              const actions = []
+              if (bState.enableTalents) {
+                if (bState.talentsMode === 'append') {
+                  const n = bState.talents.filter((t) => String(t.name || '').trim()).length
+                  actions.push(`追加 ${n} 条天赋（按名去重）`)
+                } else if (bState.talentsMode === 'remove') {
+                  const n = collectRemoveList().length
+                  actions.push(`移除 ${n} 个指定天赋`)
+                } else if (bState.talentsMode === 'replace') {
+                  const n = bState.talents.filter((t) => String(t.name || '').trim()).length
+                  actions.push(`覆盖替换为 ${n} 条天赋`)
+                }
+              }
+              if (bState.setBg) {
+                const bgLbl = bState.custom_bg.trim() ? '自定义背景图' : (BG_CHOICES.find(([k]) => k === bState.bg_theme)?.[1] || bState.bg_theme)
+                actions.push(`背景改为「${bgLbl}」`)
+              }
+              if (bState.setPalette) {
+                actions.push(bState.palette_idx < 0 ? '光环配色恢复默认' : `光环配色改为方案 ${bState.palette_idx + 1}`)
+              }
+              if (bState.setEra) actions.push(`出处改为「${bState.era.trim() || '社区共创'}」`)
+              if (bState.setTitle) actions.push(`称号改为「${bState.title.trim() || '按稀有度默认'}」`)
+              if (bState.setRarity) actions.push(`稀有度改为 ${bState.rarity}${bState.resetStatsOnRarity ? '（并重置六维）' : ''}`)
+
+              if (!selectedCards.length) {
+                summaryEl.textContent = '请先在上方点击卡牌或使用「全选 / 按稀有度快选」勾选要修改的卡牌。'
+              } else if (!actions.length) {
+                summaryEl.textContent = `已选 ${selectedCards.length} 张卡牌，请勾选下方至少一项要批量修改的内容。`
+              } else {
+                summaryEl.textContent = `将对已选 ${selectedCards.length} 张卡牌执行：${actions.join('、')}（未勾选的字段保持不变）。`
+              }
+              applyBtn.textContent = `应用批量修改 (${selectedCards.length} 张)`
+              applyBtn.disabled = !selectedCards.length || !actions.length
+              delBatchBtn.disabled = !selectedCards.length
+            }
+
+            // 1) 天赋批量区
+            const talModeBar = h('div', { class: 'dr-filters', style: 'margin:0' })
+            const talEditorBox = h('div', { class: 'dr-mine-talents' })
+            const talBody = h('div', { class: 'dr-batch-sec-body' }, talModeBar, talEditorBox)
+            const renderBatchTalents = () => {
+              talBody.hidden = !bState.enableTalents
+              talModeBar.replaceChildren(...[
+                ['append', '追加天赋（推荐）'],
+                ['remove', '移除指定天赋'],
+                ['replace', '覆盖替换全部天赋'],
+              ].map(([m, lbl]) => h('button', {
+                type: 'button', 'aria-pressed': String(bState.talentsMode === m),
+                onclick: () => { bState.talentsMode = m; renderBatchTalents(); updateBatchSummary() },
+              }, lbl)))
+
+              if (bState.talentsMode === 'remove') {
+                const chips = [...existingTalentCounts.entries()]
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([nm, cnt]) => {
+                    const on = bState.removeNames.has(nm)
+                    return h('button', {
+                      type: 'button',
+                      class: 'dr-mine-ghost-btn dr-batch-rm-chip' + (on ? ' is-rm' : ''),
+                      onclick: () => {
+                        if (on) bState.removeNames.delete(nm)
+                        else bState.removeNames.add(nm)
+                        renderBatchTalents()
+                        updateBatchSummary()
+                      },
+                    }, `${on ? '✕ ' : ''}${nm} (${cnt}张)`)
+                  })
+                const manualIn = h('input', {
+                  class: 'dr-mine-input', value: bState.removeManual,
+                  placeholder: '也可手动输入要移除的天赋名（多个用逗号或 | 分隔）',
+                  oninput: (e) => { bState.removeManual = e.currentTarget.value; updateBatchSummary() },
+                })
+                talEditorBox.replaceChildren(
+                  chips.length
+                    ? h('div', { class: 'dr-batch-rm-pool' }, ...chips)
+                    : h('span', { class: 'dr-mine-hint' }, selectedCards.length ? '已选卡牌目前都没有配置自定义天赋。' : '先在上方选择卡牌后，这里会自动列出它们现有的天赋供点选移除。'),
+                  manualIn)
+              } else {
+                const warn = bState.talentsMode === 'replace'
+                  ? h('small', { class: 'dr-img-err' }, '注意：「覆盖替换」会清空已选卡牌原有的全部天赋并用下面列表替换，提交时会再次确认。')
+                  : null
+                const rows = bState.talents.map((t, idx) => {
+                  const rSel = h('select', {
+                    class: `dr-mine-rsel r-${t.rarity === 'auto' ? 'N' : t.rarity}`,
+                    onchange: (e) => {
+                      bState.talents[idx].rarity = e.currentTarget.value
+                      e.currentTarget.className = `dr-mine-rsel r-${e.currentTarget.value === 'auto' ? 'N' : e.currentTarget.value}`
+                    },
+                  },
+                    h('option', { value: 'auto', selected: t.rarity === 'auto' }, '随卡'),
+                    ...catalog.rarities.map((rk) => h('option', { value: rk, selected: t.rarity === rk }, rk)))
+                  return h('div', { class: 'dr-mine-trow' },
+                    h('div', { class: 'dr-mine-trow-top' },
+                      rSel,
+                      h('input', {
+                        class: 'dr-mine-input', maxlength: 16, value: t.name || '',
+                        placeholder: '天赋名（16字内）',
+                        oninput: (e) => { bState.talents[idx].name = e.currentTarget.value; updateBatchSummary() },
+                      }),
+                      h('button', {
+                        type: 'button', class: 'dr-mine-del',
+                        onclick: () => { bState.talents.splice(idx, 1); renderBatchTalents(); updateBatchSummary() },
+                      }, '×')),
+                    h('input', {
+                      class: 'dr-mine-input', maxlength: 80, value: t.desc || '',
+                      placeholder: '天赋梗说明（80字内，选填）',
+                      oninput: (e) => { bState.talents[idx].desc = e.currentTarget.value },
+                    }))
+                })
+                const addBtn = h('button', {
+                  type: 'button', class: 'dr-mine-add-btn',
+                  onclick: () => { bState.talents.push({ name: '', desc: '', rarity: 'auto' }); renderBatchTalents(); updateBatchSummary() },
+                }, `+ 添加一条天赋（共 ${bState.talents.length} 条）`)
+                const pasteW = makeBulkPasteWidget({
+                  defaultRarity: 'auto',
+                  allowAuto: true,
+                  onAppend: (items) => {
+                    const seen = new Set(bState.talents.map((x) => String(x.name || '').trim()).filter(Boolean))
+                    if (bState.talents.length === 1 && !String(bState.talents[0].name || '').trim()) bState.talents.pop()
+                    let added = 0
+                    for (const it of items) {
+                      if (seen.has(it.name)) continue
+                      seen.add(it.name)
+                      bState.talents.push({ name: it.name, desc: it.desc, rarity: it.rarity })
+                      added++
+                    }
+                    if (added > 0) { renderBatchTalents(); updateBatchSummary() }
+                    return added
+                  },
+                })
+                talEditorBox.replaceChildren(...[warn, ...rows, h('div', { class: 'dr-talent-act-row' }, addBtn, pasteW.toggleBtn), pasteW.box].filter(Boolean))
+              }
+            }
+
+            // 2) 背景 & 配色区
+            const bBgGrid = h('div', { class: 'dr-mine-bg-grid' })
+            const bBgField = makeImgInputField({
+              value: bState.custom_bg,
+              label: '自定义背景图',
+              placeholder: '选填：上传本地图片，或粘贴本站图片地址（/img/...）',
+              onChange: (val) => {
+                bState.custom_bg = val
+                renderBatchBg()
+                updateBatchSummary()
+              },
+            })
+            const bBgBody = h('div', { class: 'dr-batch-sec-body', hidden: true },
+              bBgGrid,
+              h('div', { class: 'dr-mine-label' }, h('span', null, '或统一使用自定义背景图（选填）'), bBgField.el))
+            const renderBatchBg = () => {
+              bBgBody.hidden = !bState.setBg
+              bBgGrid.replaceChildren(...BG_CHOICES.map(([k, lbl]) => h('button', {
+                type: 'button',
+                class: 'dr-mine-bg-opt' + (bState.bg_theme === k && !bState.custom_bg.trim() ? ' on' : ''),
+                onclick: () => { bState.bg_theme = k; bState.custom_bg = ''; bBgField.setValue(''); renderBatchBg(); updateBatchSummary() },
+              }, h('img', { src: getThemeBackdropUrl(k), alt: lbl, loading: 'lazy' }), h('span', null, lbl))))
+            }
+
+            const bPalRow = h('div', { class: 'dr-mine-pals' })
+            const bPalBody = h('div', { class: 'dr-batch-sec-body', hidden: true }, bPalRow)
+            const renderBatchPal = () => {
+              bPalBody.hidden = !bState.setPalette
+              bPalRow.replaceChildren(
+                h('button', { type: 'button', class: 'dr-mine-pal-opt' + (bState.palette_idx < 0 ? ' on' : ''), onclick: () => { bState.palette_idx = -1; renderBatchPal(); updateBatchSummary() } }, '默认'),
+                ...PALETTES.map((pal, idx) => h('button', {
+                  type: 'button', class: 'dr-mine-pal-swatch' + (bState.palette_idx === idx ? ' on' : ''),
+                  style: `background:linear-gradient(135deg,${pal[0]},${pal[1]},${pal[2]})`,
+                  onclick: () => { bState.palette_idx = idx; renderBatchPal(); updateBatchSummary() },
+                })))
+            }
+
+            // 3) 出处 / 称号 / 稀有度区
+            const bEraIn = h('input', {
+              class: 'dr-mine-input', maxlength: 28, placeholder: '例如：尽欢 S2 赛季 / 二次元周年庆（28字内）',
+              oninput: (e) => { bState.era = e.currentTarget.value; updateBatchSummary() },
+            })
+            const bEraBody = h('div', { class: 'dr-batch-sec-body', hidden: true }, bEraIn)
+
+            const bTitleIn = h('input', {
+              class: 'dr-mine-input', maxlength: 18, placeholder: '留空则按每张卡稀有度自动生成默认称号（18字内）',
+              oninput: (e) => { bState.title = e.currentTarget.value; updateBatchSummary() },
+            })
+            const bTitleBody = h('div', { class: 'dr-batch-sec-body', hidden: true }, bTitleIn)
+
+            const bRarWrap = h('div', { class: 'dr-filters', style: 'margin:0' })
+            const bResetStatsChk = h('input', {
+              type: 'checkbox',
+              onchange: (e) => { bState.resetStatsOnRarity = e.currentTarget.checked; updateBatchSummary() },
+            })
+            const bRarBody = h('div', { class: 'dr-batch-sec-body', hidden: true },
+              bRarWrap,
+              h('label', { class: 'dr-sync-opt' }, bResetStatsChk, h('span', null, '同步按新稀有度重置六维推荐值')))
+            const renderBatchRar = () => {
+              bRarBody.hidden = !bState.setRarity
+              bRarWrap.replaceChildren(...catalog.rarities.map((rk) => h('button', {
+                type: 'button', 'aria-pressed': String(bState.rarity === rk),
+                onclick: () => { bState.rarity = rk; renderBatchRar(); updateBatchSummary() },
+              }, rk)))
+            }
+
+            const makeToggleRow = (checked, label, onToggle) => h('label', { class: 'dr-batch-toggle' },
+              h('input', { type: 'checkbox', checked, onchange: (e) => onToggle(e.currentTarget.checked) }),
+              h('strong', null, label))
+
+            applyBtn.onclick = async () => {
+              const ids = selectedCards.map((c) => c.id)
+              if (!ids.length) return
+              const payload = { card_ids: ids, action: 'update' }
+              if (bState.enableTalents) {
+                payload.talents_mode = bState.talentsMode
+                if (bState.talentsMode === 'append' || bState.talentsMode === 'replace') {
+                  const list = bState.talents.filter((t) => String(t.name || '').trim())
+                  if (bState.talentsMode === 'append' && !list.length) { toast('请至少填写一条要追加的天赋', 'err'); return }
+                  if (bState.talentsMode === 'replace' && !confirm(`确定要清空并覆盖已选 ${ids.length} 张卡牌的全部原有天赋吗？`)) return
+                  payload.talents = list
+                } else {
+                  const rmList = collectRemoveList()
+                  if (!rmList.length) { toast('请至少选择或输入一条要移除的天赋名', 'err'); return }
+                  payload.remove_talent_names = rmList
+                }
+              }
+              if (bState.setBg) {
+                const cleanBg = normalizeLocalImgUrl(bState.custom_bg)
+                if (!isSafeLocalImgUrl(cleanBg)) { toast('自定义背景图仅支持本站图片或点「上传图片」本地上传', 'err'); return }
+                payload.set_bg = true
+                payload.bg_theme = bState.bg_theme
+                payload.custom_bg = cleanBg
+              }
+              if (bState.setPalette) { payload.set_palette = true; payload.palette_idx = bState.palette_idx }
+              if (bState.setEra) { payload.set_era = true; payload.era = bState.era }
+              if (bState.setTitle) { payload.set_title = true; payload.title = bState.title }
+              if (bState.setRarity) {
+                payload.set_rarity = true
+                payload.rarity = bState.rarity
+                payload.reset_stats_on_rarity = bState.resetStatsOnRarity
+              }
+              applyBtn.disabled = true
+              try {
+                const res = await api('/draw/custom-cards/batch', { method: 'POST', body: payload })
+                await refreshCatalog()
+                toast(`批量修改成功！已更新 ${res.updated} 张卡牌`, 'ok')
+                render()
+              } catch (e) {
+                applyBtn.disabled = false
+                toast(e.message || '批量修改失败', 'err')
+              }
+            }
+
+            delBatchBtn.onclick = async () => {
+              const ids = selectedCards.map((c) => c.id)
+              if (!ids.length) return
+              if (!confirm(`确定要批量删除已选的 ${ids.length} 张卡牌吗？删除后将从卡包中移除。`)) return
+              delBatchBtn.disabled = true
+              try {
+                const res = await api('/draw/custom-cards/batch', { method: 'POST', body: { card_ids: ids, action: 'delete' } })
+                if (wsBatchIds.has(wsEditCardId)) wsEditCardId = ''
+                wsBatchIds = new Set()
+                await refreshCatalog()
+                toast(`已批量删除 ${res.deleted} 张卡牌`, 'ok')
+                render()
+              } catch (e) {
+                delBatchBtn.disabled = false
+                toast(e.message || '批量删除失败', 'err')
+              }
+            }
+
+            renderBatchTalents()
+            renderBatchBg()
+            renderBatchPal()
+            renderBatchRar()
+            updateBatchSummary()
+
+            const batchPanel = h('div', { class: 'dr-batch-panel' },
+              h('div', { class: 'dr-mine-card dr-mine-form' },
+                makeToggleRow(true, '批量处理天赋', (on) => { bState.enableTalents = on; renderBatchTalents(); updateBatchSummary() }),
+                talBody),
+              h('div', { class: 'dr-mine-card dr-mine-form' },
+                makeToggleRow(false, '批量修改场景底图 / 自定义背景', (on) => { bState.setBg = on; renderBatchBg(); updateBatchSummary() }),
+                bBgBody,
+                makeToggleRow(false, '批量修改光环配色', (on) => { bState.setPalette = on; renderBatchPal(); updateBatchSummary() }),
+                bPalBody),
+              h('div', { class: 'dr-mine-card dr-mine-form' },
+                makeToggleRow(false, '批量修改出处 / 标签（era）', (on) => { bState.setEra = on; bEraBody.hidden = !on; updateBatchSummary() }),
+                bEraBody,
+                makeToggleRow(false, '批量修改称号 / 形态', (on) => { bState.setTitle = on; bTitleBody.hidden = !on; updateBatchSummary() }),
+                bTitleBody,
+                makeToggleRow(false, '批量修改卡牌稀有度', (on) => { bState.setRarity = on; renderBatchRar(); updateBatchSummary() }),
+                bRarBody),
+              h('div', { class: 'dr-mine-card dr-batch-foot' },
+                summaryEl,
+                h('div', { class: 'dr-batch-foot-acts' },
+                  applyBtn,
+                  delBatchBtn)))
+
+            wsBody.replaceChildren(existingStrip, batchPanel)
+          } else {
           const cPreviewHost = h('div', { class: 'dr-mine-preview-host' })
           const buildCustomPreviewCard = () => {
             const validT = cDraft.talents.filter((t) => String(t.name || '').trim())
@@ -2735,6 +3333,23 @@ export async function mountDraw(main, ctx) {
                 }),
                 valSpan)
             }))
+            const cAddBtn = h('button', { type: 'button', class: 'dr-mine-add-btn', onclick: () => { cDraft.talents.push({ name: '', desc: '', rarity: cDraft.rarity }); renderCardControls(); refreshCardPreview() } }, `+ 添加天赋（已配 ${cDraft.talents.length} 条，不限数量）`)
+            const cPasteW = makeBulkPasteWidget({
+              defaultRarity: cDraft.rarity,
+              onAppend: (items) => {
+                const seen = new Set(cDraft.talents.map((x) => String(x.name || '').trim()).filter(Boolean))
+                if (cDraft.talents.length === 1 && !String(cDraft.talents[0].name || '').trim()) cDraft.talents.pop()
+                let added = 0
+                for (const it of items) {
+                  if (seen.has(it.name)) continue
+                  seen.add(it.name)
+                  cDraft.talents.push({ name: it.name, desc: it.desc, rarity: it.rarity })
+                  added++
+                }
+                if (added > 0) { renderCardControls(); refreshCardPreview() }
+                return added
+              },
+            })
             cTalWrap.replaceChildren(
               ...cDraft.talents.map((t, idx) => {
                 const rSel = h('select', {
@@ -2748,7 +3363,8 @@ export async function mountDraw(main, ctx) {
                     h('button', { type: 'button', class: 'dr-mine-del', onclick: () => { cDraft.talents.splice(idx, 1); renderCardControls(); refreshCardPreview() } }, '×')),
                   h('input', { class: 'dr-mine-input', maxlength: 80, value: t.desc || '', placeholder: '天赋梗说明（80字内）', oninput: (e) => { cDraft.talents[idx].desc = e.currentTarget.value; refreshCardPreview() } }))
               }),
-              h('button', { type: 'button', class: 'dr-mine-add-btn', onclick: () => { cDraft.talents.push({ name: '', desc: '', rarity: cDraft.rarity }); renderCardControls(); refreshCardPreview() } }, `+ 添加天赋（已配 ${cDraft.talents.length} 条，不限数量）`))
+              h('div', { class: 'dr-talent-act-row' }, cAddBtn, cPasteW.toggleBtn),
+              cPasteW.box)
           }
           renderCardControls()
           refreshCardPreview()
@@ -2768,6 +3384,7 @@ export async function mountDraw(main, ctx) {
                   body: { ...cDraft, custom_bg: cleanBg, custom_avatar: cleanAv, pack_id: wsCardPackId, talents: cDraft.talents.filter((t) => String(t.name || '').trim()) },
                 })
                 await refreshCatalog()
+                wsCardTemplate = null
                 wsEditCardId = res.card.id
                 toast(`卡牌「${res.card.name}」已发布！已进入目标卡包与全明星基础大混池！`, 'ok')
                 render()
@@ -2811,6 +3428,7 @@ export async function mountDraw(main, ctx) {
             h('div', { class: 'dr-mine-save-dock' }, saveCardBtn))
 
           wsBody.replaceChildren(existingStrip, h('div', { class: 'dr-mine-studio' }, cLeft, cRight))
+          }
         }
 
         body.replaceChildren(modeBar, wsBody)

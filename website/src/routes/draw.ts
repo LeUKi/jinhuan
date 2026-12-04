@@ -18,7 +18,7 @@ import {
   saveDrawMemberProfile, searchOuterPoolMembers, withdrawDrawSubmission, type DrawCardRow,
 } from '../services/draw'
 import {
-  archiveCustomCard, archiveCustomPack, buyMarketPack, claimFreeLegendPackToInventory, forkPackToCustom,
+  archiveCustomCard, archiveCustomPack, batchUpdateCustomCards, buyMarketPack, claimFreeLegendPackToInventory, forkPackToCustom,
   getDrawMarket, getPackInventory, getWorkshopOverview, listActiveCustomPacks, listCustomCardsByPack,
   refreshDrawMarket, saveCustomCard, saveCustomPack,
 } from '../services/draw-ugc'
@@ -446,6 +446,21 @@ draw.post('/api/draw/custom-cards', async (c) => {
     const canMod = !!u.is_admin || ownerIds.includes(u.id)
     const card = await saveCustomCard(c.env.DB, u.id, canMod, b, now(), origin)
     return c.json({ card })
+  } catch (e) {
+    if (e instanceof DrawGameError) fail(e.status, e.message)
+    throw e
+  }
+})
+
+draw.post('/api/draw/custom-cards/batch', async (c) => {
+  sameOrigin(c)
+  const u = needUser(c), b = await boundedJson(c, 32768)
+  if (u.silenced) fail(403, '当前账号已禁言，暂不能批量编辑卡牌')
+  try {
+    const origin = new URL(c.req.url).origin
+    const ownerIds = await resolveDrawOwnerIds(c.env.DB, c.env.ADMIN_USER_IDS)
+    const canMod = !!u.is_admin || ownerIds.includes(u.id)
+    return c.json(await batchUpdateCustomCards(c.env.DB, u.id, canMod, b, now(), origin))
   } catch (e) {
     if (e instanceof DrawGameError) fail(e.status, e.message)
     throw e
