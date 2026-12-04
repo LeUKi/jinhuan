@@ -10,6 +10,61 @@ const clamp01 = (t) => Math.max(0, Math.min(1, t))
 const TAU = Math.PI * 2
 const INK = '#2a1d16'
 
+// ---------- 素材（public/assets/dou，不进 git，随发布上传）：加载失败就用代码画的版本 ----------
+const ASSET = '/assets/dou/'
+const IMGS = new Map()
+export function art(rel) {
+  let im = IMGS.get(rel)
+  if (!im) { im = new Image(); im.decoding = 'async'; im.src = ASSET + rel; IMGS.set(rel, im) }
+  return im.complete && im.naturalWidth ? im : null
+}
+// 角色 → 素材编号（立绘 / 大招特写 / 头像）
+export function charId(look) {
+  if (!look) return null
+  if (look.foe) { const m = /^b(\d+)$/.exec(look.foe); if (!m) return null; const n = +m[1]; return n > 13 ? 'hidden' + (n - 13) : 'boss' + n }
+  return look.role === 'doubao' ? 'doubao' : 'deepseek'
+}
+export const charArt = (look, kind = 'full') => { const id = charId(look); return id ? art(`char/${id}_${kind}.webp`) : null }
+// 特效序列帧：编号 → 帧数（每格 192×192，黑底，用「滤色」叠加）
+export const FX_FRAMES = { fx_sword_slash: 8, fx_blade_cleave: 10, fx_spear_thrust: 8, fx_staff_smash: 10, fx_fan_gust: 10, fx_dart_volley: 6, fx_fist_combo: 10, fx_basic: 4, fx_breath: 8, fx_guard: 8, fx_sweep: 6, fx_ds_think: 10, fx_ds_moe: 12, fx_db_chat: 8, fx_db_beans: 8, fx_ds_whale: 16, fx_db_bun: 16, fx_b1: 8, fx_b2: 8, fx_b3: 8, fx_b4: 12, fx_b5: 12, fx_b6: 12, fx_b7: 14, fx_b8: 10, fx_b9: 14, fx_b10: 12, fx_b11: 12, fx_b12: 16, fx_b13: 14, fx_h1: 16, fx_h2: 12, fx_hit_ink: 6, fx_crit: 8, fx_stun: 8, fx_bleed: 6, fx_heal: 8, fx_buff: 6, fx_debuff: 6, fx_ko: 10, fx_card: 8, o_leaf_aura: 8, o_cloud_aura: 8 }
+// 画一帧特效；k = 0..1 播放进度，loop 时取模
+export function drawFxSprite(g, id, x, y, size, k, o = {}) {
+  const im = art(`fx/${id}.webp`), n = FX_FRAMES[id]
+  if (!im || !n) return false
+  const i = Math.min(n - 1, Math.floor((o.loop ? k % 1 : Math.min(0.999, k)) * n))
+  g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha *= o.alpha ?? 1
+  g.translate(x, y); if (o.flip) g.scale(-1, 1); if (o.rot) g.rotate(o.rot)
+  g.drawImage(im, i * 192, 0, 192, 192, -size / 2, -size / 2, size, size)
+  g.restore()
+  return true
+}
+// 预加载：进入「斗」时先把常用素材拉下来
+export function preload(list) { for (const rel of list) art(rel) }
+// 量一张立绘的头部：最上方不透明的行 → 头顶；往下 18% 高度里不透明像素的左右范围 → 头宽和头的中心
+const HEADS = new Map()
+function headOf(im) {
+  let r = HEADS.get(im)
+  if (r) return r
+  const w = 96, h = Math.round(96 * im.naturalHeight / im.naturalWidth), c = document.createElement('canvas'); c.width = w; c.height = h
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, w, h)
+  const d = x.getImageData(0, 0, w, h).data, op = (i, j) => d[(j * w + i) * 4 + 3] > 120
+  // 头顶：第一行「够宽」的不透明行（跳过呆毛、发饰尖角）
+  let top = 0
+  for (let j = 0; j < h; j++) { let n = 0; for (let i = 0; i < w; i++) if (op(i, j)) n++; if (n > w * 0.2) { top = j; break } }
+  let l = w, rr = 0
+  for (let j = top + Math.round(h * 0.06); j < top + h * 0.2 && j < h; j++) for (let i = 0; i < w; i++) if (op(i, j)) { l = Math.min(l, i); rr = Math.max(rr, i) }
+  const headW = Math.min(0.75, Math.max(0.3, (rr - l) / w)) * 0.82
+  r = { top: top / h, cx: ((l + rr) / 2) / w - 0.5, w: headW }
+  HEADS.set(im, r)
+  return r
+}
+const WHITE = new Map()
+function whiteOf(im) {
+  let c = WHITE.get(im)
+  if (!c) { c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.drawImage(im, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); WHITE.set(im, c) }
+  return c
+}
+
 // ---------- 画布 ----------
 // 逻辑尺寸 w×h，实际按 R 倍绘制；animate 时每帧重画，画布离开页面后自动停
 export function pixelCanvas(w, h, paint, animate = false) {
@@ -27,6 +82,8 @@ export function pixelCanvas(w, h, paint, animate = false) {
     if (animate) requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
+  // 静态画布：素材是异步下载的，过一会儿再画几次，拿到图后换掉代码画的占位
+  if (!animate) for (const ms of [500, 1500, 4000]) setTimeout(() => { if (c.isConnected) requestAnimationFrame(frame) }, ms)
   return c
 }
 // 描边文字（伤害数字、招式名）
@@ -75,6 +132,14 @@ function brushLine(g, x1, y1, x2, y2, w, color) { g.strokeStyle = color; g.lineW
 export function drawScene(g, key, w, h, t = 0) {
   const s = SC[key] || SC[SCENE_ALIAS[key]] || SC.arena
   const hz = horizonOf(h)
+  const bg = art(`scene/${SC[key] ? key : SCENE_ALIAS[key] || 'arena'}.webp`)
+  if (bg) {
+    // 底图铺满（按宽高比裁切，地面对齐到底部）
+    const sc = Math.max(w / bg.naturalWidth, h / bg.naturalHeight), dw = bg.naturalWidth * sc, dh = bg.naturalHeight * sc
+    g.drawImage(bg, (w - dw) / 2, h - dh, dw, dh)
+    if (s.dark) { g.fillStyle = 'rgba(255,255,255,.6)'; for (let i = 0; i < 16; i++) { g.globalAlpha = 0.3 + 0.5 * Math.abs(Math.sin(t * 1.5 + i)); g.beginPath(); g.arc((i * 73) % w, (i * 37) % (hz - 10), 0.8, 0, TAU); g.fill() } g.globalAlpha = 1 }
+    return
+  }
   const sky = g.createLinearGradient(0, 0, 0, hz)
   sky.addColorStop(0, s.sky[0]); sky.addColorStop(1, s.sky[1])
   g.fillStyle = sky; g.fillRect(0, 0, w, h)
@@ -186,7 +251,30 @@ export const KIND_COLOR = { sword: '#bfe8ff', blade: '#ff9a3c', spear: '#8fdcff'
 export const FX_COLOR = { code: '#7dffb0', flash: '#ffffff', emoji: '#ffd84a', keycap: '#ff7aa8', pages: '#f6ecd0', question: '#b48aff', taiji: '#f2f2f2', moon: '#d8d4ff', light: '#ffffff', wool: '#fff3dc', rocket: '#ff8a3a', twin: '#8fa8ff', cable: '#5ac8ff', rgb: '#ff5ad0', whale: '#6ad0ff', seal: '#ffcf4a' }
 
 // 主绘制：who = { look: { role, foe, hue, outfit, boss }, kind, weapon, fx }，x / y = 脚底中心
+// 立绘精灵：用整张立绘做「纸片人」动画（倾斜、挤压、跳跃、翻转），装扮叠在头 / 脸 / 背 / 脚下
+const SPRITE_POSE = { idle: [0, 1, 1, 0], windup: [-0.14, 1.04, 0.93, 0], attack: [0.16, 0.95, 1.06, 4], hit: [-0.24, 1.02, 0.96, -5], cast: [-0.04, 0.98, 1.05, 0], win: [0, 1, 1, 0], dodge: [-0.34, 1, 1, -6], sit: [0, 1.06, 0.84, 0], ko: [0, 1, 1, 0] }
+function drawSprite(g, im, who, x, y, o) {
+  const S = o.scale || 2, flip = o.flip ? -1 : 1, pose = o.pose || 'idle', t = o.t || 0
+  const H = (who.boss ? 40 : 37) * S, Wd = H * im.naturalWidth / im.naturalHeight
+  const [rot, sx, sy, dx] = SPRITE_POSE[pose] || SPRITE_POSE.idle
+  const breath = pose === 'idle' ? Math.sin(t * 3 + (who.look?.hue ?? 0)) * 0.012 : 0
+  const jump = pose === 'win' ? Math.abs(Math.sin(t * 7)) * 5 * S / 3 : 0
+  const outfit = o.outfit || who.look?.outfit || {}
+  if (!o.noShadow) { g.fillStyle = 'rgba(30,20,10,.25)'; g.beginPath(); g.ellipse(x, y, Wd * 0.34, 2.2 * S, 0, 0, TAU); g.fill() }
+  if (outfit.aura) drawFxSprite(g, outfit.aura, x, y - 6 * S, 34 * S, t * 0.9, { loop: true, alpha: 0.9 }) || (g.save(), g.translate(x, y), g.scale(S, S), aura(g, outfit.aura, t), g.restore())
+  g.save(); g.translate(x + dx * S / 3 * flip, y - jump)
+  if (pose === 'ko') { g.rotate(-Math.PI / 2 * flip); g.translate(-H * 0.18, H * 0.06) }
+  g.scale(flip * (sx - breath), sy + breath); g.rotate(rot)
+  const hd = headOf(im), hx = hd.cx * Wd, hw = hd.w * Wd, hy = -H + hd.top * H
+  const back = outfit.back ? art(`outfit/${outfit.back}.webp`) : null
+  if (back) { const bw = hw * 0.9, bh = bw * back.naturalHeight / back.naturalWidth; g.drawImage(back, hx - bw * 0.85, hy + hw * 0.9, bw, bh) }
+  g.drawImage(o.flash ? whiteOf(im) : im, -Wd / 2, -H, Wd, H)
+  // 头饰 / 面饰 / 衣服硬贴在画好的立绘上会挡脸、对不齐，立绘上暂不显示；等骨骼插槽或按角色出的换装图（docs/dou-animation-guide.md 3.2）
+  g.restore()
+}
 export function drawFighter(g, who, x, y, o = {}) {
+  const im = o.vector ? null : charArt(who.look)
+  if (im) return drawSprite(g, im, who, x, y, o)
   const st = styleOf(who), S = o.scale || 2, flip = o.flip ? -1 : 1, pose = o.pose || 'idle', t = o.t || 0
   const P = POSES[pose] || POSES.idle, outfit = o.outfit || who.look?.outfit || {}
   const W = (c) => (o.flash ? '#ffffff' : c)
@@ -199,7 +287,7 @@ export function drawFighter(g, who, x, y, o = {}) {
   g.lineWidth = 0.8; g.strokeStyle = INK
   if (st.shape === 'cassette') drawCassette(g, st, P, W, t)
   else if (st.shape === 'robot') drawRobot(g, st, P, W, t)
-  else if (st.shape === 'blob') drawBlob(g, st, P, W, t, who.look?.foe)
+  else if (st.shape === 'blob') { g.scale(1.45, 1.45); drawBlob(g, st, P, W, t, who.look?.foe) }
   else drawHuman(g, st, P, W, t, pose, outfit, who, o)
   g.restore()
 }
@@ -427,7 +515,9 @@ export function weaponShape(g, kind, fx, W = (c) => c, t = 0, gold = null, scale
   g.restore()
 }
 // 图标：武器 16×16
-export function drawWeaponIcon(g, kind, x, y, s = 1, color, fx) {
+export function drawWeaponIcon(g, kind, x, y, s = 1, color, fx, id) {
+  const im = id ? art(`weapon/${id}.webp`) : null
+  if (im) { const w = 16 * s, h = w * im.naturalHeight / im.naturalWidth; g.save(); g.translate(x + 8 * s, y + 8 * s); if (kind !== 'fist' && kind !== 'dart' && kind !== 'fan') g.rotate(-0.6); g.drawImage(im, -w / 2 * 1.2, -h / 2 * 1.2, w * 1.2, h * 1.2); g.restore(); return }
   g.save(); g.translate(x + 8 * s, y + 8 * s); g.rotate(kind === 'fist' || kind === 'dart' || kind === 'fan' ? 0 : -0.75)
   const sc = kind === 'fist' || kind === 'dart' ? 2.2 * s : kind === 'fan' ? 1.5 * s : 0.62 * s
   g.translate(kind === 'fist' || kind === 'dart' ? 0 : kind === 'fan' ? 0 : -6 * s, kind === 'fan' ? 4 * s : 0)
@@ -493,7 +583,7 @@ export function createStage({ W = 384, H = 216, scene, sides, cards, weapons }) 
   const parts = [], fx = [], texts = []
   let shake = 0, stop = 0, dark = 0, whiteFlash = 0, last = null, clock = 0, banner = null, cardFly = null, confetti = false
   const cam = { z: 1, x: W / 2, y: H / 2, tz: 1, tx: W / 2, ty: H / 2, until: 0 }
-  const scale = (f) => (f.boss ? 3.3 : 3)
+  const scale = (f) => (f.boss ? 3.7 : 3.4)
   const now = () => clock
   const timers = []
   const later = (fn, ms) => timers.push({ at: now() + ms, fn })
@@ -530,8 +620,18 @@ export function createStage({ W = 384, H = 216, scene, sides, cards, weapons }) 
     }
   }
 
+  // 招式 → 序列帧特效（命中时在目标身上、施法时在自己身上）
+  const HIT_SPRITE = { slash3: 'fx_sword_slash', sheath: 'fx_sword_slash', cleave: 'fx_blade_cleave', spin: 'fx_blade_cleave', dragon: 'fx_spear_thrust', spearrain: 'fx_spear_thrust', leapsmash: 'fx_staff_smash', windblade: 'fx_fan_gust', vortex: 'fx_fan_gust', volley: 'fx_dart_volley', pin: 'fx_dart_volley', punch: 'fx_fist_combo', combo: 'fx_fist_combo', basic: 'fx_basic', sweep: 'fx_sweep' }
+  const KIND_SPRITE = { sword: 'fx_sword_slash', blade: 'fx_blade_cleave', spear: 'fx_spear_thrust', staff: 'fx_staff_smash', fan: 'fx_fan_gust', dart: 'fx_dart_volley', fist: 'fx_fist_combo' }
+  // 大招 / 招牌招：整段播放一次，[编号, 放在谁身上, 大小（格）]
+  const SIG_SPRITE = { think: ['fx_ds_think', 'self', 90], moe: ['fx_ds_moe', 'tgt', 120], chat: ['fx_db_chat', 'self', 90], beans: ['fx_db_beans', 'tgt', 110], bun: ['fx_db_bun', 'tgt', 150], qi: ['fx_breath', 'self', 90], firewall: ['fx_guard', 'self', 100], guard: ['fx_guard', 'self', 100],
+    repeat: ['fx_b1', 'tgt', 120], tags: ['fx_b2', 'tgt', 120], pages: ['fx_b3', 'tgt', 120], stamp: ['fx_b4', 'tgt', 140], qrain: ['fx_b5', 'tgt', 150], taiji: ['fx_b6', 'tgt', 140], moon: ['fx_b7', 'tgt', 160], light: ['fx_b8', 'tgt', 140], alpaca: ['fx_b9', 'tgt', 160], rocket: ['fx_b10', 'tgt', 140], twin: ['fx_b11', 'tgt', 150], multi: ['fx_b12', 'tgt', 160], scroll: ['fx_b13', 'tgt', 150], tariff: ['fx_h2', 'tgt', 150] }
+  const sprite = (id, x, y, size, dur, o = {}) => { if (art(`fx/${id}.webp`)) { add({ type: 'sprite', id, x, y, size, dur, ...o }); return true } return false }
   // 命中特效：先看招式专属，再按武器类别兜底
   function hitFx(att, tgt, e) {
+    const sid = HIT_SPRITE[last?.a] || (SIG_SPRITE[last?.a] ? null : KIND_SPRITE[att?.kind])
+    if (sid && (e.h ?? 0) === 0) { const cc = chest(tgt); sprite(sid, cc.x - (tgt.side === 1 ? 6 : -6), cc.y, sid === 'fx_staff_smash' ? 130 : 100, 380, { flip: tgt.side === 0 }) }
+    if (e.c) { const cc = chest(tgt); sprite('fx_crit', cc.x, cc.y, 90, 360) } else if ((e.h ?? 0) === 0) { const cc = chest(tgt); sprite('fx_hit_ink', cc.x, cc.y, 60, 300) }
     const anim = last?.a || 'basic', big = !!last?.big, crit = !!e.c, kind = att?.kind || 'fist'
     const c = chest(tgt), dir = tgt.side === 1 ? 1 : -1, col = crit ? '#ffd84a' : fxColor(att)
     const brush = (r, w, dur, color = col) => add({ type: 'brush', x: c.x, y: c.y, r, w, dir, dur, color })
@@ -621,6 +721,9 @@ export function createStage({ W = 384, H = 216, scene, sides, cards, weapons }) 
         const tgt = F[1 - e.s], dir = tgt.side === 1 ? 1 : -1
         let pre = 0
         if (e.big) { dark = 1.2; banner = { txt: e.n, side: e.s, born: now(), role: f.look?.role, foe: f.look?.foe }; f.pose = 'cast'; burst(f.x, f.y - 40, 24, fxColor(f), 2, 600); zoom(f.x, f.y - 40, 1.12, 700); pre = 620 }
+        // 招牌招 / 大招：整段序列帧（巨鲸按出招方区分主角和梁师父）
+        const sig = e.a === 'whale' ? [f.look?.foe ? 'fx_h1' : 'fx_ds_whale', 'tgt', 180] : SIG_SPRITE[e.a]
+        if (sig) { const who = sig[1] === 'self' ? f : tgt, cc = chest(who); sprite(sig[0], cc.x, cc.y - 4, sig[2], Math.max(700, (FX_FRAMES[sig[0]] || 10) * 70), { flip: who.side === 1, delay: e.big ? 600 : 0 }) }
         const w = windup(f, tgt, e)
         pre += w
         if (e.a === 'think') { f.pose = 'sit'; f.bulb = 2; add({ type: 'bubble', f, dur: 900 }); later(() => { f.pose = 'idle' }, 800); return pre + 820 }
@@ -661,22 +764,22 @@ export function createStage({ W = 384, H = 216, scene, sides, cards, weapons }) 
         add({ type: 'streak', x: chest(F[1 - e.s]).x, y: chest(f).y, len: 50, dir: f.side === 1 ? 1 : -1, dur: 160, color: 'rgba(255,255,255,.7)' })
         later(() => { f.pose = 'idle' }, 300); float(f, '闪', '#cfe8ff')
         return 320
-      case 'heal': f.hp = e.hp; for (let i = 0; i < 14; i++) P({ x: f.x + rand(-14, 14), y: f.y - rand(0, 34), vy: -rand(0.4, 1), life: 700, color: i % 2 ? '#6fe08a' : '#c8f0a0', size: 2.4, grav: 0, kind: 'leaf', vr: rand(-0.1, 0.1) }); float(f, '+' + e.v, '#6fe08a'); return 260
+      case 'heal': sprite('fx_heal', f.x, f.y - 40, 80, 520); f.hp = e.hp; for (let i = 0; i < 14; i++) P({ x: f.x + rand(-14, 14), y: f.y - rand(0, 34), vy: -rand(0.4, 1), life: 700, color: i % 2 ? '#6fe08a' : '#c8f0a0', size: 2.4, grav: 0, kind: 'leaf', vr: rand(-0.1, 0.1) }); float(f, '+' + e.v, '#6fe08a'); return 260
       case 'shield': f.shield = e.v; add({ type: 'bubbleUp', f, dur: 300 }); return 220
-      case 'buff': for (let i = 0; i < 6; i++) add({ type: 'up', x: f.x + rand(-14, 14), y: f.y - rand(10, 60), delay: i * 40, dur: 520, color: '#ffd27a' }); return 200
-      case 'debuff': for (let i = 0; i < 12; i++) P({ x: f.x + rand(-12, 12), y: f.y - rand(20, 76), vx: rand(-0.2, 0.2), vy: -0.3, life: 800, color: i % 2 ? '#3a2050' : '#6a3aa0', size: 4, grav: 0, kind: 'smoke' }); return 200
+      case 'buff': sprite('fx_buff', f.x, f.y - 46, 70, 420); for (let i = 0; i < 6; i++) add({ type: 'up', x: f.x + rand(-14, 14), y: f.y - rand(10, 60), delay: i * 40, dur: 520, color: '#ffd27a' }); return 200
+      case 'debuff': sprite('fx_debuff', f.x, f.y - 46, 70, 420); for (let i = 0; i < 12; i++) P({ x: f.x + rand(-12, 12), y: f.y - rand(20, 76), vx: rand(-0.2, 0.2), vy: -0.3, life: 800, color: i % 2 ? '#3a2050' : '#6a3aa0', size: 4, grav: 0, kind: 'smoke' }); return 200
       case 'bleedOn': f.bleed = 3; return 60
-      case 'bleed': f.hp = e.hp; f.flash = now() + 60; burst(f.x, f.y - 50, 10, '#c0302a', 0.8, 600, 2.4, 0.09, 'drop'); float(f, String(e.d), '#ff7a6a'); if (--f.bleed <= 0) f.bleed = 0; return 280
+      case 'bleed': sprite('fx_bleed', f.x, f.y - 50, 50, 380); f.hp = e.hp; f.flash = now() + 60; burst(f.x, f.y - 50, 10, '#c0302a', 0.8, 600, 2.4, 0.09, 'drop'); float(f, String(e.d), '#ff7a6a'); if (--f.bleed <= 0) f.bleed = 0; return 280
       case 'reflect': f.hp = e.hp; add({ type: 'ring', x: chest(f).x, y: chest(f).y, r: 4, grow: 24, dur: 220, color: '#ff9a5a', w: 3 }); float(f, String(e.d), '#ff9a5a'); return 220
       case 'stun': f.stun = true; return 240
       case 'resist': add({ type: 'bubbleUp', f, dur: 300 }); return 160
       case 'skip': f.stun = false; f.flash = now() + 60; return 420
       case 'trigger': for (let i = 0; i < 22; i++) P({ x: f.x + rand(-16, 16), y: f.y, vy: -rand(0.8, 1.8), life: 800, color: '#ffb04a', size: 3, grav: 0, kind: 'leaf' }); zoom(f.x, f.y - 40, 1.1, 400); return 340
       case 'offer': return 0
-      case 'card': cardFly = { id: e.id, side: e.s, born: now(), card: cards?.get(e.id) }; return 800
+      case 'card': later(() => sprite('fx_card', F[e.s].x, F[e.s].y - 44, 90, 520), 720); cardFly = { id: e.id, side: e.s, born: now(), card: cards?.get(e.id) }; return 800
       case 'end': {
         const w = F[e.w], l = F[1 - e.w]
-        if (l.hp <= 0) { l.ko = { vx: (l.side === 0 ? -1 : 1) * 2.4, vy: -3.6, rot: 0 }; shake = 9; stop = now() + 180; whiteFlash = 100; zoom(l.x, l.y - 30, 1.2, 600); ink(chest(l).x, chest(l).y, 20, '#ffffff', 3.4) }
+        if (l.hp <= 0) { sprite('fx_ko', l.x, l.y - 30, 120, 700); l.ko = { vx: (l.side === 0 ? -1 : 1) * 2.4, vy: -3.6, rot: 0 }; shake = 9; stop = now() + 180; whiteFlash = 100; zoom(l.x, l.y - 30, 1.2, 600); ink(chest(l).x, chest(l).y, 20, '#ffffff', 3.4) }
         later(() => { w.pose = 'win'; confetti = true }, 500)
         return 1400
       }
@@ -724,7 +827,7 @@ export function createStage({ W = 384, H = 216, scene, sides, cards, weapons }) 
       if (f.lift > 2) { g.fillStyle = 'rgba(30,20,10,.18)'; g.beginPath(); g.ellipse(f.x, f.y, 8 * S * Math.max(0.4, 1 - f.lift / 80), 2 * S, 0, 0, TAU); g.fill() }
       g.restore()
       if (f.shield > 0) { g.save(); g.globalAlpha = 0.85; g.strokeStyle = '#bfe6ff'; g.lineWidth = 1.4; g.fillStyle = 'rgba(154,209,255,.14)'; g.beginPath(); g.ellipse(f.x, f.y - f.lift - 14 * S, 13 * S, 16 * S, 0, 0, TAU); g.fill(); g.stroke(); g.restore() }
-      if (f.stun) for (let i = 0; i < 3; i++) { const a = t * 6 + i * 2.1; g.fillStyle = '#ffd84a'; star(g, f.x + Math.cos(a) * 12, f.y - f.lift - 31 * S + Math.sin(a) * 3, 3, 1.3) }
+      if (f.stun && drawFxSprite(g, 'fx_stun', f.x, f.y - f.lift - 30 * S, 44, t * 1.2, { loop: true })) {} else if (f.stun) for (let i = 0; i < 3; i++) { const a = t * 6 + i * 2.1; g.fillStyle = '#ffd84a'; star(g, f.x + Math.cos(a) * 12, f.y - f.lift - 31 * S + Math.sin(a) * 3, 3, 1.3) }
       if (f.bleed && Math.floor(t * 6) % 2) { g.fillStyle = '#c0302a'; g.beginPath(); g.ellipse(f.x + 6, f.y - f.lift - 10 * S + ((t * 40) % 20), 1.2, 2, 0, 0, TAU); g.fill() }
       if (f.bulb > 0) { g.fillStyle = '#ffd84a'; g.globalAlpha = 0.6 + 0.4 * Math.sin(t * 8); g.beginPath(); g.arc(f.x, f.y - f.lift - 34 * S, 3, 0, TAU); g.fill(); g.globalAlpha = 1 }
     }
@@ -748,14 +851,16 @@ export function createStage({ W = 384, H = 216, scene, sides, cards, weapons }) 
   // 大招横幅：墨色长条从出招方扫过来，人物半身剪影 + 招式名
   function drawBanner(g, t) {
     const k = (now() - banner.born) / 1000, slide = k < 0.18 ? ease(k / 0.18) : k > 0.82 ? 1 - ease((k - 0.82) / 0.18) : 1
-    const y = H * 0.24, bw = W * slide, x0 = banner.side === 0 ? 0 : W - bw
-    g.save(); g.beginPath(); g.moveTo(x0, y - 22); g.lineTo(x0 + bw, y - 26); g.lineTo(x0 + bw, y + 22); g.lineTo(x0, y + 26); g.closePath()
+    const hasUlt = !!charArt(F[banner.side].look, 'ult'), bh = hasUlt ? 1.7 : 1
+    const y = H * (hasUlt ? 0.3 : 0.24), bw = W * slide, x0 = banner.side === 0 ? 0 : W - bw
+    g.save(); g.beginPath(); g.moveTo(x0, y - 22 * bh); g.lineTo(x0 + bw, y - 26 * bh); g.lineTo(x0 + bw, y + 22 * bh); g.lineTo(x0, y + 26 * bh); g.closePath()
     const gr = g.createLinearGradient(0, y - 26, 0, y + 26); gr.addColorStop(0, '#1a120c'); gr.addColorStop(0.5, '#3a1a14'); gr.addColorStop(1, '#1a120c'); g.fillStyle = gr; g.fill(); g.clip()
-    const f = F[banner.side]
-    drawFighter(g, { look: f.look, kind: f.kind, fx: f.fx, boss: f.boss }, banner.side === 0 ? x0 + bw * 0.22 : x0 + bw * 0.78, y + 70, { pose: 'attack', t, scale: 4.4, flip: banner.side === 1, noShadow: true, outfit: f.look?.outfit })
+    const f = F[banner.side], ult = charArt(f.look, 'ult')
+    if (ult) { const uw = W * 0.62, uh = uw * ult.naturalHeight / ult.naturalWidth, cx = banner.side === 0 ? x0 + bw - uw / 2 - W * 0.36 : x0 + uw / 2 + W * 0.36; g.save(); g.translate(cx, y); if (banner.side === 1) g.scale(-1, 1); g.drawImage(ult, -uw / 2, -uh / 2, uw, uh); g.restore() }
+    else drawFighter(g, { look: f.look, kind: f.kind, fx: f.fx, boss: f.boss }, banner.side === 0 ? x0 + bw * 0.22 : x0 + bw * 0.78, y + 70, { pose: 'attack', t, scale: 4.4, flip: banner.side === 1, noShadow: true, outfit: f.look?.outfit })
     g.restore()
-    g.strokeStyle = '#d4a24a'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x0, y - 22); g.lineTo(x0 + bw, y - 26); g.moveTo(x0, y + 26); g.lineTo(x0 + bw, y + 22); g.stroke()
-    if (slide > 0.6) pixelText(g, banner.txt, banner.side === 0 ? W * 0.62 : W * 0.38, y + 7, '#fff3d0', 20)
+    g.strokeStyle = '#d4a24a'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x0, y - 22 * bh); g.lineTo(x0 + bw, y - 26 * bh); g.moveTo(x0, y + 26 * bh); g.lineTo(x0 + bw, y + 22 * bh); g.stroke()
+    if (slide > 0.6) pixelText(g, banner.txt, banner.side === 0 ? W * 0.78 : W * 0.22, y + 7 + (hasUlt ? 22 : 0), '#fff3d0', 20)
   }
   function drawCardFly(g) {
     const k = (now() - cardFly.born) / 780
@@ -801,6 +906,7 @@ export function createStage({ W = 384, H = 216, scene, sides, cards, weapons }) 
     const k = Math.min(1, age / e.dur)
     g.save(); g.globalAlpha = 1 - k * k
     switch (e.type) {
+      case 'sprite': g.globalAlpha = 1; drawFxSprite(g, e.id, e.x, e.y, e.size, k, { flip: e.flip, rot: e.rot }); break
       case 'brush': { const sweep = 2.6 * Math.min(1, 0.5 + k * 2.2), a0 = (e.dir > 0 ? -1.6 : Math.PI - 1.0) + (e.rot || 0); g.translate(e.x - 10 * e.dir, e.y); brushPath(g, 0, 0, e.r, e.w * (1 - k * 0.4) + 2, a0, a0 + sweep * (e.dir > 0 ? 1 : 1)); g.fillStyle = e.color; g.fill(); brushPath(g, 0, 0, e.r, Math.max(1, e.w * 0.35), a0 + 0.2, a0 + sweep - 0.2); g.fillStyle = 'rgba(255,255,255,.85)'; g.fill(); g.globalAlpha *= 0.5; g.strokeStyle = INK; g.lineWidth = 0.6; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(0, 0, e.r + e.w * 0.6 + i * 1.5, a0 + 0.3 + i * 0.2, a0 + sweep * 0.7); g.stroke() } break }
       case 'streak': g.fillStyle = e.color; g.fillRect(e.x + e.dir * e.len * k, e.y, e.len * (1 - k) * e.dir, 1.5); break
       case 'beam': { const x = lerp(e.x1, e.x2, ease(Math.min(1, k * 1.6))); const gr = g.createLinearGradient(e.x1, 0, x, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, e.color); g.fillStyle = gr; g.beginPath(); g.moveTo(e.x1, e.y - 2); g.lineTo(x, e.y - 6); g.lineTo(x + Math.sign(e.x2 - e.x1) * 10, e.y); g.lineTo(x, e.y + 6); g.lineTo(e.x1, e.y + 2); g.fill(); g.fillStyle = '#fff'; g.fillRect(Math.min(e.x1, x), e.y - 1, Math.abs(x - e.x1), 2); break }
@@ -833,7 +939,7 @@ export function createStage({ W = 384, H = 216, scene, sides, cards, weapons }) 
       case 'whaleSil': { const rise = Math.sin(Math.min(1, k * 1.4) * Math.PI), s = e.small ? 0.5 : 1; g.globalAlpha = 0.85 * (1 - k * 0.5); g.translate(e.x, e.y - rise * 70 * s); g.scale(s, s); const gr2 = g.createLinearGradient(0, -40, 0, 30); gr2.addColorStop(0, '#9ae4ff'); gr2.addColorStop(1, '#1f5a9a'); g.fillStyle = gr2; g.beginPath(); g.ellipse(0, 0, 60, 26, -0.2, 0, TAU); g.fill(); g.beginPath(); g.moveTo(-50, 8); g.lineTo(-82, -10); g.lineTo(-74, 18); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(34, -8, 3, 0, TAU); g.fill(); break }
       case 'sea': { const lvl = Math.sin(Math.min(1, k * 1.5) * Math.PI); g.globalAlpha = 0.5 * lvl; g.fillStyle = '#2a6ab8'; g.fillRect(-40, floor - 10 * lvl, W + 80, H); g.globalAlpha = 0.7 * lvl; g.strokeStyle = '#bfe6ff'; g.lineWidth = 1.4; g.beginPath(); for (let x = -40; x < W + 40; x += 8) g.lineTo(x, floor - 10 * lvl + Math.sin(x / 10 + age / 100) * 2); g.stroke(); break }
       case 'clone': { g.globalAlpha = (e.ghost ? 0.35 : 0.75) * (1 - k); const f = e.f; drawFighter(g, { look: f.look, kind: f.kind, fx: f.fx, boss: f.boss }, e.x, f.y, { pose: 'attack', t, scale: scale(f), flip: e.ghost ? f.side === 1 : f.side === 0, noShadow: true, outfit: f.look?.outfit }); break }
-      case 'weapon': { g.globalAlpha = 1; const f = e.f, y = f.y - 36 * scale(f) - Math.sin(k * Math.PI) * 10; g.fillStyle = 'rgba(255,240,200,.25)'; g.beginPath(); g.arc(f.x, y, 16, 0, TAU); g.fill(); g.beginPath(); g.arc(f.x, y, 12, 0, TAU); g.fillStyle = '#f6ecd0'; g.fill(); g.lineWidth = 1; g.strokeStyle = '#d4a24a'; g.stroke(); drawWeaponIcon(g, f.kind || 'fist', f.x - 8, y - 8, 1, f.look?.outfit?.weapon ? OUTFIT_COLORS[f.look.outfit.weapon] : undefined, f.fx); break }
+      case 'weapon': { g.globalAlpha = 1; const f = e.f, y = f.y - 36 * scale(f) - Math.sin(k * Math.PI) * 10; g.fillStyle = 'rgba(255,240,200,.25)'; g.beginPath(); g.arc(f.x, y, 16, 0, TAU); g.fill(); g.beginPath(); g.arc(f.x, y, 12, 0, TAU); g.fillStyle = '#f6ecd0'; g.fill(); g.lineWidth = 1; g.strokeStyle = '#d4a24a'; g.stroke(); drawWeaponIcon(g, f.kind || 'fist', f.x - 8, y - 8, 1, f.look?.outfit?.weapon ? OUTFIT_COLORS[f.look.outfit.weapon] : undefined, f.fx, f.weapon); break }
       case 'weaponPop': { const f = e.f, y = f.y - 34 * scale(f); g.globalAlpha = 1 - k; drawWeaponIcon(g, e.kind, f.x - 8, y - 8 - k * 10, 1); break }
       case 'bubbleUp': case 'bubblePop': { const f = e.f, S = scale(f); g.strokeStyle = '#bfe6ff'; g.lineWidth = 2; g.beginPath(); g.ellipse(f.x, f.y - f.lift - 14 * S, (13 + (e.type === 'bubblePop' ? 6 * k : -4 * (1 - k))) * S, 16 * S, 0, 0, TAU); g.stroke(); break }
       case 'up': g.fillStyle = e.color; { const y = e.y - 22 * k; g.beginPath(); g.moveTo(e.x, y - 4); g.lineTo(e.x + 3, y); g.lineTo(e.x + 1, y); g.lineTo(e.x + 1, y + 4); g.lineTo(e.x - 1, y + 4); g.lineTo(e.x - 1, y); g.lineTo(e.x - 3, y); g.fill() } break
@@ -868,6 +974,8 @@ export const YARD_SPOTS = [
 ]
 export function drawYard(g, W, H, t) {
   drawScene(g, 'village', W, H, t)
+  // 有水墨底图时不再叠代码画的牌坊 / 擂台（风格不搭），入口只用页面上的木牌
+  if (art('scene/village.webp')) return
   const hz = horizonOf(H)
   // 山门（牌坊）
   const gx = W * 0.16

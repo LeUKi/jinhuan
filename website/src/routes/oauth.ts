@@ -10,9 +10,9 @@ import { isOwner, needUser } from '../services/auth'
 import { getSetting, setSetting } from '../services/settings'
 import { TRUSTED_GROUP_IDS, isNewbie } from '../services/identity-mask'
 import { jwks, signer } from '../services/oauth-keys'
-import { ACCESS_TTL, SCOPE_LABELS, clientInput, grantScope, mergeScopes, scopeCovers, scopeList, validChallenge, validNonce, validState, absolutePicture, displayName } from '../services/oauth-rules'
+import { ACCESS_TTL, SCOPE_LABELS, accessInput, rulesLooser, clientInput, grantScope, mergeScopes, scopeCovers, scopeList, validChallenge, validNonce, validState, absolutePicture, displayName } from '../services/oauth-rules'
 import {
-  type AuthParams, type OAuthClient, accessToken, activeUser, checkSecret, clientRedirects, createClient, dropRequest, getClient, grantOf, idToken,
+  type AuthParams, type OAuthClient, accessToken, activeUser, checkAccess, checkSecret, rulesOf, saveRules, clientRedirects, createClient, dropRequest, getClient, grantOf, idToken,
   issueCode, issueTokens, listGrants, loadRequest, publicClient, redeemCode, revokeClientTokens, revokeGrant, revokeToken, rotateSecret, saveGrant,
   saveRequest, updateClient, useRefreshToken, userClaims,
 } from '../services/oauth'
@@ -66,8 +66,10 @@ function page(c: C, title: string, body: string, status: 200 | 400 | 403 | 503 =
   noStore(c)
   c.header('x-frame-options', 'DENY')
   c.header('content-security-policy', "default-src 'self'; img-src 'self' https: data:; style-src 'self'; form-action 'self' https: http://localhost:* http://127.0.0.1:* http://[::1]:*; frame-ancestors 'none'; base-uri 'none'")
-  c.header('referrer-policy', 'no-referrer')
-  return c.html(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(title)} · 尽欢</title><link rel="stylesheet" href="/oauth.css"></head><body><main class="oauth-card">${body}</main></body></html>`, status)
+  // 不能用 no-referrer：那样浏览器提交同意表单时会发 Origin: null，被同源检查拒掉（2026-12-03 线上授权全部 403 的原因）。
+  // same-origin：同站请求照常带来源，跳回第三方应用时不带 Referer
+  c.header('referrer-policy', 'same-origin')
+  return c.html(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>${esc(title)} · 尽欢</title><link rel="stylesheet" href="/oauth.css"></head><body><main class="oauth-card">${body}</main></body></html>`, status)
 }
 const errorPage = (c: C, message: string, status: 400 | 403 | 503 = 400) =>
   page(c, '无法继续授权', `<h1>无法继续授权</h1><p class="oauth-muted">${esc(message)}</p><div class="oauth-actions"><a class="oauth-btn oauth-secondary" href="/">回到尽欢</a></div>`, status)
@@ -149,6 +151,8 @@ async function proceed(c: C, client: OAuthClient, p: AuthParams, reqId: string |
   if (!(await activeUser(c.env.DB, user.id))) return errorPage(c, '账号已停用或已注销，不能授权其他应用。', 403)
   if (await newbie(c, user)) return none ? back(c, p, { error: 'access_denied', error_description: '账号注册未满 30 天' }) : errorPage(c, '注册满 30 天后才能用尽欢账号登录其他应用。', 403)
   if (c.env.MAIN_ACTIVATION === 'required' && !user.main_activated_at) return none ? back(c, p, { error: 'access_denied', error_description: '账号未激活' }) : errorPage(c, '请先用邀请码激活主站账号。', 403)
+  const denied = await checkAccess(c.env.DB, c.env, client, (await activeUser(c.env.DB, user.id))!, t)
+  if (denied) return none ? back(c, p, { error: 'access_denied', error_description: 'user does not meet the app access rules' }) : errorPage(c, denied.message, 403)
   const grant = await grantOf(c.env.DB, user.id, client.client_id)
   const remembered = !!grant && scopeCovers(grant.scope, p.scope)
   if (remembered && !p.prompt?.split(' ').includes('consent')) {
@@ -191,7 +195,10 @@ oauth.post('/oauth/authorize', async (c) => {
   await dropRequest(c.env.DB, form.req)
   if (form.decision !== 'allow') return back(c, params, { error: 'access_denied', error_description: '用户拒绝了授权' })
   const t = now()
-  if (!(await activeUser(c.env.DB, user.id)) || (await newbie(c, user))) return errorPage(c, '当前账号不能授权其他应用。', 403)
+  const fresh = await activeUser(c.env.DB, user.id)
+  if (!fresh || (await newbie(c, user))) return errorPage(c, '当前账号不能授权其他应用。', 403)
+  const denied = await checkAccess(c.env.DB, c.env, client, fresh, t)
+  if (denied) return errorPage(c, denied.message, 403)
   const old = await grantOf(c.env.DB, user.id, client.client_id)
   await saveGrant(c.env.DB, user.id, client.client_id, old ? mergeScopes(old.scope, params.scope) : params.scope, t)
   return back(c, params, { code: await issueCode(c.env.DB, params, user.id, await authTime(c), t) })
@@ -249,6 +256,8 @@ oauth.post('/oauth/token', async (c) => {
   } else return oauthError(c, 'unsupported_grant_type', '只支持 authorization_code 和 refresh_token')
   const user = await activeUser(c.env.DB, row.user_id)
   if (!user) return oauthError(c, 'invalid_grant', '账号已停用或已注销')
+  const denied = await checkAccess(c.env.DB, c.env, client, user, t)
+  if (denied) return oauthError(c, 'invalid_grant', '用户不再满足应用的使用条件：' + denied.message)
   if (!(await grantOf(c.env.DB, row.user_id, client.client_id))) return oauthError(c, 'invalid_grant', '用户已撤销授权')
   if (!(await emailOpen(c, client)) && scopeList(row.scope).includes('email')) row = { ...row, scope: scopeList(row.scope).filter((s) => s !== 'email').join(' ') }
   const tokens = await issueTokens(c.env.DB, { clientId: client.client_id, uid: user.id, scope: row.scope, family, authTime: row.auth_time, t })
@@ -275,6 +284,8 @@ async function userinfo(c: C) {
   if (!row) return deny('invalid_token', 'token is invalid or expired')
   const user = await activeUser(c.env.DB, row.user_id)
   if (!user) return deny('invalid_token', 'account disabled')
+  const client = await getClient(c.env.DB, row.client_id)
+  if (!client || (await checkAccess(c.env.DB, c.env, client, user, t))) return deny('invalid_token', 'user no longer meets the app access rules')
   if (!scopeList(row.scope).some((s) => s === 'openid' || s === 'profile')) return deny('insufficient_scope', 'openid or profile scope required', 403)
   noStore(c)
   return c.json(await userClaims(c.env.DB, user, row.client_id, row.scope, issuer(c), t))
@@ -349,9 +360,21 @@ async function ownApp(c: C, user: User) {
   if (!client || (client.owner_id !== user.id && !isOwner(c, user))) fail(404, '应用不存在')
   return client!
 }
+// 开发者只能把应用限定在自己所在的群（站长不限）；群名只给成员看
+const myGroups = (c: C, uid: number) => c.env.DB.prepare('SELECT g.id,g.name FROM chat_members m JOIN chat_groups g ON g.id=m.group_id WHERE m.user_id=? ORDER BY g.id LIMIT 200').bind(uid).all<{ id: number; name: string }>()
+async function rulesFrom(c: C, user: User, body: Record<string, unknown>, fallback?: OAuthClient) {
+  const rules = body.access === undefined && fallback ? rulesOf(fallback) : accessInput(body.access)
+  if (typeof rules === 'string') return fail(400, rules)
+  if (!isOwner(c, user)) {
+    const mine = new Set((await myGroups(c, user.id)).results.map((g) => Number(g.id)))
+    const kept = fallback ? rulesOf(fallback).groups : []
+    if (rules.groups.some((g) => !mine.has(g) && !kept.includes(g))) fail(400, '只能选择你所在的群聊')
+  }
+  return rules
+}
 oauth.get('/api/oauth/me', async (c) => {
   const user = needUser(c)
-  return c.json({ owner: isOwner(c, user), newbie: await newbie(c, user), issuer: issuer(c), email_scope: (await getSetting(c.env.DB, 'oauth.email_scope', 'off')) === 'on' })
+  return c.json({ owner: isOwner(c, user), newbie: await newbie(c, user), issuer: issuer(c), email_scope: (await getSetting(c.env.DB, 'oauth.email_scope', 'off')) === 'on', groups: (await myGroups(c, user.id)).results })
 })
 oauth.get('/api/oauth/apps', async (c) => {
   const user = needUser(c)
@@ -362,18 +385,20 @@ oauth.post('/api/oauth/apps', async (c) => {
   const user = await writer(c)
   if (await newbie(c, user)) fail(403, '注册满 30 天后才能申请应用')
   if (!(await activeUser(c.env.DB, user.id))) fail(403, '账号已停用')
-  const input = clientInput(await boundedJson(c))
+  const body = await boundedJson(c), input = clientInput(body)
   if (typeof input === 'string') fail(400, input)
+  const rules = await rulesFrom(c, user, body)
   const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM oauth_clients WHERE owner_id=?').bind(user.id).first<{ n: number }>()
   if ((count?.n ?? 0) >= MAX_APPS_PER_USER) fail(409, `每人最多 ${MAX_APPS_PER_USER} 个应用`)
-  const created = await createClient(c.env.DB, user.id, input as Exclude<typeof input, string>, now())
+  const created = await createClient(c.env.DB, user.id, input as Exclude<typeof input, string>, rules, now())
   return c.json({ ...created, status: 'pending' })
 })
 oauth.put('/api/oauth/apps/:id', async (c) => {
   const user = await writer(c), client = await ownApp(c, user)
-  const input = clientInput(await boundedJson(c))
+  const body = await boundedJson(c), input = clientInput(body)
   if (typeof input === 'string') fail(400, input)
-  return c.json(await updateClient(c.env.DB, client, input as Exclude<typeof input, string>, now()))
+  const rules = await rulesFrom(c, user, body, client)
+  return c.json(await updateClient(c.env.DB, client, input as Exclude<typeof input, string>, rules, now(), rulesLooser(rulesOf(client), rules), isOwner(c, user)))
 })
 oauth.post('/api/oauth/apps/:id/secret', async (c) => {
   const user = await writer(c), client = await ownApp(c, user)
@@ -415,7 +440,10 @@ oauth.get('/api/oauth/admin/apps', async (c) => {
   const { results } = await c.env.DB.prepare(`SELECT c.*,u.username AS owner_username,
    (SELECT COUNT(*) FROM oauth_grants g WHERE g.client_id=c.client_id) AS grant_count
    FROM oauth_clients c LEFT JOIN users u ON u.id=c.owner_id WHERE ?1 IS NULL OR c.status=?1 ORDER BY c.status='pending' DESC, c.updated_at DESC LIMIT 200`).bind(filter).all<OAuthClient & { owner_username: string | null; grant_count: number }>()
-  return c.json({ apps: results.map((r) => ({ ...publicClient(r), owner_id: r.owner_id, owner_username: r.owner_username, grant_count: r.grant_count })) })
+  // 站长看得到所选群的名字
+  const ids = [...new Set(results.flatMap((r) => rulesOf(r).groups))]
+  const names = ids.length ? (await c.env.DB.prepare('SELECT id,name FROM chat_groups WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: number; name: string }>()).results : []
+  return c.json({ apps: results.map((r) => ({ ...publicClient(r), owner_id: r.owner_id, owner_username: r.owner_username, grant_count: r.grant_count })), group_names: Object.fromEntries(names.map((g) => [g.id, g.name])) })
 })
 oauth.post('/api/oauth/admin/apps/:id', async (c) => {
   sameOrigin(c)
@@ -425,12 +453,17 @@ oauth.post('/api/oauth/admin/apps/:id', async (c) => {
   const body = await boundedJson(c), t = now()
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : null
   const next = ({ approve: 'active', enable: 'active', reject: 'rejected', disable: 'disabled' } as Record<string, string>)[String(body.action)]
-  if (!next && body.email_allowed === undefined) fail(400, '未知操作')
+  if (!next && body.email_allowed === undefined && body.access === undefined) fail(400, '未知操作')
+  if (body.access !== undefined) {
+    const rules = accessInput(body.access)
+    if (typeof rules === 'string') fail(400, rules)
+    await saveRules(c.env.DB, client!.client_id, rules as Exclude<typeof rules, string>, t)
+  }
   const email = body.email_allowed === undefined ? client!.email_allowed : body.email_allowed ? 1 : 0
   await c.env.DB.prepare('UPDATE oauth_clients SET status=?,email_allowed=?,review_note=COALESCE(?,review_note),reviewed_by=?,reviewed_at=?,updated_at=? WHERE client_id=?')
     .bind(next ?? client!.status, email, note, admin.id, t, t, client!.client_id).run()
   if (next === 'disabled' || next === 'rejected') await revokeClientTokens(c.env.DB, client!.client_id, t)
-  return c.json({ ok: true, status: next ?? client!.status, email_allowed: !!email })
+  return c.json({ ok: true, status: next ?? client!.status, email_allowed: !!email, access: rulesOf((await getClient(c.env.DB, client!.client_id))!) })
 })
 oauth.put('/api/oauth/admin/settings', async (c) => {
   sameOrigin(c)

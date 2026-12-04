@@ -2,8 +2,8 @@
 // 起点由 scripts/consolidate/extract-legacy.mjs 从线上 b39 包提取（2026-11-23）：线上有、但没有 TS 源码的代码，按原包顺序。
 // 提取之后这里就是正式源码（已删除音乐模块等），不要再重新生成覆盖；整理时按功能拆分，见 docs/consolidation-plan.md。
 import { assertChatHistory } from '../services/chat-access'
-import { ANON_GROUP_IDS, ANON_IDLE_SECONDS, TRUSTED_GROUP_IDS, identityMaskMiddleware, inTrustedGroup, isNewbie, seesAnonGroup } from '../services/identity-mask'
-import { AnonError, SEARCHABLE_SQL, anonRoster, anonSettings, claimCharacter, drawCharacter, unlockTheme, finishMessages, isAnonGroup, mentionStatements, mentionTargets, messagePeople, realIdOf, rewriteOutgoing, senderFilter, setAnonEnabled, tagMembers } from '../services/anon-identity'
+import { ANON_GROUP_IDS, ANON_HISTORY_SECONDS, ANON_IDLE_SECONDS, TRUSTED_GROUP_IDS, finalizeChatMessageView, identityMaskMiddleware, inTrustedGroup, isNewbie, seesAnonGroup } from '../services/identity-mask'
+import { AnonError, SEARCHABLE_SQL, anonRoster, anonSettings, claimCharacter, drawCharacter, unlockTheme, finishMessages, isAnonGroup, insertNewMessageMentions, mentionStatements, mentionTargets, messagePeople, realIdOf, rewriteOutgoing, senderFilter, setAnonEnabled, tagMembers } from '../services/anon-identity'
 import { accountProof } from '../services/account-binding'
 import { handleExt } from '../services/ext-proxy'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
@@ -18,7 +18,7 @@ import { AI_BOT_ID, enqueueImageReply, ensureAiBot } from '../ai/images'
 import { authorFilter, cleanSeen, tagFilter } from '../browse-filter'
 import { chatRoadContent } from '../chat-road'
 import { communityProgressStatements } from '../community-growth'
-import { publishedSkinUpdates, skinUpdatesReader } from '../services/community-skin-updates.mjs'
+import { publishedSkinUpdates, refreshSkinUpdateTimes, skinUpdatesReader, withKnownSkinUpdateTimes } from '../services/community-skin-updates.mjs'
 import { UNICODE_EMOJI, UNICODE_GROUPS } from '../emoji'
 import { FARM_EXPANSIONS, RANCH_EXPANSIONS } from '../farm/capacity'
 import { claimCoinPacket, coinPacketView, createCoinPacket, settleCoinPackets } from '../farm/coin-packets'
@@ -78,8 +78,9 @@ import { sharedRoutes } from '../routes/guess-shared'
 import { huancai } from '../routes/huancai'
 import { isleLegacyLimit, isleRoutes } from '../routes/isle'
 import { instantCards } from '../routes/instant-cards'
-import { chatBots } from '../routes/chat-bots'
+import { chatBots, botGalleryUser } from '../routes/chat-bots'
 import { chatGroupPin } from '../routes/chat-group-pin'
+import { chatMentions } from '../routes/chat-mentions'
 import { circleTagMiddleware, seesCircle } from '../services/circle-tag'
 import { bottles } from '../routes/bottles'
 import { createBottleMini } from '../routes/bottle-mini'
@@ -87,8 +88,14 @@ import { settleRewards as settleBottleRewards } from '../services/bottle-money'
 import { sweepPending as sweepBottleAi } from '../services/bottle-ai'
 import { cleanMiniUploads as cleanBottleMiniUploads } from '../services/bottle-media'
 import { scrubMedia, MediaMetaError } from '../services/media-meta'
-import { buildMemorial } from '../services/autumn'
+import { autumnImageTagged, buildMemorial, isAutumnImageTag } from '../services/autumn'
 import { autumn } from '../routes/autumn'
+import { chatPolls } from '../routes/chat-polls'
+import { botSpaceIds, mainStreamSql } from '../services/chat-bot-space'
+import { chatBotSpace } from '../routes/chat-bot-space'
+import { chatRollcalls } from '../routes/chat-rollcalls'
+import { allowAutumnAsset, autumnInlineRequest, autumnMediaHeaders, autumnVisibleSql, hidesAutumnPost, privateAutumnResponse, seesAutumn, setPrivateAutumnResponse } from '../services/autumn-access'
+import { autumnTagListSql, hasAutumnParent, settleAutumnTags, validateAutumnTags } from '../services/autumn-tags'
 import { dou } from '../routes/dou'
 import { runDouAuto } from '../services/dou'
 import { botCommandInsert, deliverBotEvent, pruneBotEvents, runBotDeliveries } from '../services/chat-bots'
@@ -105,12 +112,17 @@ import { isRetiredAccountError } from '../services/account-ids'
 import { MERGE_RELATION_POLICY, assetsTables } from '../services/account-merge-eligibility'
 import { completeSignup } from '../services/accounts'
 import { authConfiguration, authRateLimit, authRequestGuard, requireAuthOpen } from '../services/auth-gate'
-import { canManage, canManageAi, isChatAdmin, isFancy, isOwner, needUser, ownerNames, rateOn } from '../services/auth'
+import { canManage, canManageAi, findSessionUser, isChatAdmin, isFancy, isOwner, needUser, ownerNames, rateOn } from '../services/auth'
 import { CHAT_HISTORY_FLOOR, assertCurrentAccess, needMember } from '../services/chat-access'
+import { chatActivationRequired } from '../services/chat-realtime-access'
+import { readChatReplyCounts } from '../services/chat-message-hydrate'
+import { readChatPacketProjections } from '../services/chat-packet-projection'
+import { CHAT_PHRASE_LOCK_SQL, assertChatCommandUser, beginChatCommand, chatCommandIds, chatCommandSharedPacket, chatCommandStoreMissing, findChatCommand, findChatMutation, finishChatCommand, readChatCommand, readChatHistory, readChatMutation, readChatRealtimeMessages, writeChatMutation } from '../services/chat-realtime-store'
 import { chatRankView } from '../services/chat-rank'
 import { canDeleteComment, deleteComment } from '../services/comments'
 import { settleContentRewards } from '../services/content-coin-rewards'
 import { fileName, mediaKeys, prepareMedia } from '../services/content-media'
+import { cleanMedia, sniffImage, sniffVideo } from '../services/media-format'
 import { runCronTasks } from '../services/cron-tasks'
 import { googleHandle } from '../services/google'
 import { guideLevel, rewardStatements, settleInviteRewards } from '../services/invite-rewards'
@@ -456,12 +468,13 @@ var farewellRelease = (() => {
   });
   async function mainAccessGate(c, next) {
     const path = c.req.path, host = new URL(c.req.url).hostname;
-    if (c.env.MAIN_ACTIVATION !== "required" || host === "cc.52dmeme.com" || c.get("user")?.main_activated_at) {
+    if (!chatActivationRequired(c.env, host) || c.get("user")?.main_activated_at) {
       await next();
       return;
     }
     if (path === "/api/me") return c.json({ user: null, main_activation_required: true });
-    if (c.req.method === "POST" && /^\/api\/chat-bots\/[a-f0-9-]{36}\/messages$/.test(path)) {
+    if ((c.req.method === "POST" && /^\/api\/chat-bots\/[a-f0-9-]{36}\/(messages|uploads)$/.test(path)) ||
+        (c.req.method === "GET" && /^\/api\/chat-bots\/[a-f0-9-]{36}\/(status|gallery\/(days|memes))$/.test(path))) {
       await next();
       return;
     }
@@ -8262,11 +8275,19 @@ var communitySkinRelease = (() => {
     return catalog;
   }
   const readSkinUpdates = skinUpdatesReader(fetchSkinCatalog);
+  function writeSkinCatalog(bucket, catalog, existing) {
+    const onlyIf = existing ? { etagMatches: existing.obj.etag } : new Headers({ "if-none-match": "*" });
+    return bucket.put(catalogKey, JSON.stringify(catalog), { onlyIf, httpMetadata: { contentType: "application/json", cacheControl: "public, max-age=60" } });
+  }
   async function syncCommunitySkins(bucket, fetcher = fetch) {
     const catalog = await fetchSkinCatalog(fetcher);
     const existing = await jsonObject(bucket, catalogKey);
     if (existing?.data?.revision > catalog.revision || existing?.data?.revision === catalog.revision && existing.data.source !== catalog.source) throw Error("\u62D2\u7EDD\u65E7\u7248\u6295\u7A3F\u76EE\u5F55");
-    if (existing?.data?.revision === catalog.revision && existing.data.source === catalog.source) return { unchanged: true };
+    if (existing?.data?.revision === catalog.revision && existing.data.source === catalog.source) {
+      const refreshed = await refreshSkinUpdateTimes(null, existing.data, fetcher);
+      if (refreshed !== existing.data && !await writeSkinCatalog(bucket, refreshed, existing)) return { conflict: true };
+      return { unchanged: true };
+    }
     const staged = await jsonObject(bucket, pendingKey), done = new Set(staged?.data?.source === catalog.source ? staged.data.done || [] : []), known = new Map((existing?.data?.entries || []).flatMap((x) => Object.values(x.components || {}).map((a) => [a.sha256, a]))), seen = /* @__PURE__ */ new Set(), out = [];
     let uploaded = 0, incomplete = false;
     for (const item of catalog.entries) {
@@ -8322,7 +8343,8 @@ var communitySkinRelease = (() => {
         const style = spec.style ? await syncCss(kind, meta.style, spec.style) : null;
         components[kind] = { sha256: meta.sha256, type: meta.type, width: meta.width, height: meta.height, ...spec.slice ? { slice: spec.slice } : {}, ...style ? { style } : {} };
       }
-      out.push({ id: clean.id, name: clean.name, author: clean.author, github: clean.github, license: clean.license, components });
+      const updatedAt = Number.isSafeInteger(item.updated_at) && item.updated_at > 0 ? item.updated_at : undefined;
+      out.push({ id: clean.id, name: clean.name, author: clean.author, github: clean.github, license: clean.license, components, updated_at: updatedAt });
     }
     if (incomplete) {
       await bucket.put(pendingKey, JSON.stringify({ source: catalog.source, done: [...done] }));
@@ -8331,9 +8353,9 @@ var communitySkinRelease = (() => {
     const activeBubble = new Set(out.filter((x) => x.components?.bubble).map((x) => x.id)), archived = /* @__PURE__ */ new Map();
     for (const item of [...existing?.data?.archived || [], ...existing?.data?.entries || []]) if (item?.components?.bubble && !activeBubble.has(item.id)) archived.set(item.id, { id: item.id, name: item.name, author: item.author, github: item.github, license: item.license, components: { bubble: item.components.bubble } });
     const snapshot = { schemaVersion: 1, revision: catalog.revision, source: catalog.source, entries: out, archived: [...archived.values()] };
-    const recentUpdates = publishedSkinUpdates(existing?.data, snapshot, Math.floor(Date.now() / 1000));
-    const value = JSON.stringify({ ...snapshot, recentUpdates }), onlyIf = existing ? { etagMatches: existing.obj.etag } : new Headers({ "if-none-match": "*" });
-    const written = await bucket.put(catalogKey, value, { onlyIf, httpMetadata: { contentType: "application/json", cacheControl: "public, max-age=60" } });
+    const refreshed = await refreshSkinUpdateTimes(existing?.data, snapshot, fetcher);
+    const recentUpdates = publishedSkinUpdates(existing?.data, refreshed, Math.floor(Date.now() / 1000));
+    const written = await writeSkinCatalog(bucket, { ...refreshed, recentUpdates }, existing);
     if (!written) return { conflict: true };
     return { published: true, source: catalog.source, entries: out.length };
   }
@@ -8361,7 +8383,7 @@ var communitySkinRelease = (() => {
   communityRoutes.get("/api/community-skins", async (c) => {
     cors(c);
     c.header("cache-control", "public, max-age=60");
-    const { recentUpdates, ...catalog } = await readCommunityCatalog(c.env.BUCKET);
+    const { recentUpdates, ...catalog } = withKnownSkinUpdateTimes(await readCommunityCatalog(c.env.BUCKET));
     return c.json(catalog);
   });
   communityRoutes.get("/api/community-skins/updates", async (c) => {
@@ -8876,7 +8898,7 @@ function b9DayStart(day){if(!/^\d{4}-\d{2}-\d{2}$/.test(day))fail(400,'日期无
 const B9_BASE="m.hidden=0 AND m.kind='image' AND (m.image_url IS NOT NULL OR m.image_key IS NOT NULL OR m.gallery IS NOT NULL) AND COALESCE(m.image_url,'') NOT LIKE '%/social-media/%' AND instr(COALESCE(m.gallery,''),'\"external_url\"')=0 AND instr(COALESCE(m.gallery,''),'\"external_video\"')=0";
 function b9Where(c){
  // 「！xx」圈内帖子不进 linux.do 小程序图廊（见 services/circle-tag.ts）
- const terms=[B9_BASE,"NOT EXISTS(SELECT 1 FROM meme_tags ct WHERE ct.meme_id=m.id AND (lower(ct.tag) LIKE '%！xx%' OR lower(ct.tag) LIKE '%!xx%'))"],args=[],q=c.req.query('q')==='hot'&&!c.req.query('sort')?'':c.req.query('q')||'',tag=c.req.query('tag')||'',type=c.req.query('type')||'all';
+ const terms=[B9_BASE,autumnVisibleSql(false),"NOT EXISTS(SELECT 1 FROM meme_tags ct WHERE ct.meme_id=m.id AND (lower(ct.tag) LIKE '%！xx%' OR lower(ct.tag) LIKE '%!xx%'))"],args=[],q=c.req.query('q')==='hot'&&!c.req.query('sort')?'':c.req.query('q')||'',tag=c.req.query('tag')||'',type=c.req.query('type')||'all';
  if(q.length>60||tag.length>30||!['all','image','gif','video'].includes(type))fail(400,'筛选条件无效');
  if(c.req.query('nsfw')!=='show'){terms.push("m.nsfw=0 AND m.spoiler=0 AND NOT EXISTS(SELECT 1 FROM meme_tags t WHERE t.meme_id=m.id AND t.tag IN ("+SENSITIVE_TAGS.map(()=>'?').join(',')+")) AND NOT EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(m.gallery) THEN m.gallery ELSE '[]' END) j WHERE json_extract(j.value,'$.o')=1)");args.push(...SENSITIVE_TAGS)}
  if(q){terms.push('(m.title LIKE ? ESCAPE \'\\\' OR m.content LIKE ? ESCAPE \'\\\')');const v='%'+q.replace(/[\\%_]/g,'\\$&')+'%';args.push(v,v)}
@@ -9940,9 +9962,10 @@ app.use("*", async (c, next) => {
 	const sid = (c.req.method === "GET" || c.req.method === "HEAD") && (c.req.path.startsWith("/img/") || c.req.path === "/ext") ? void 0 : getCookie(c, "sid");
 	if (sid) {
 		const sessionId = await sha256(sid);
-		const u = await c.env.DB.prepare("SELECT u.*,s.seen_at AS session_seen_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.disabled = 0 AND u.kind = 'user'").bind(sessionId, now()).first();
+		const u = await findSessionUser(c.env.DB, sessionId);
 		if (u) {
 			c.set("user", u);
+			c.set("sessionId", sessionId);
 			const t = now();
 			const updates = [];
 			if (t - (u.last_seen ?? 0) > 120) updates.push(c.env.DB.prepare("UPDATE users SET last_seen=? WHERE id=?").bind(t, u.id));
@@ -9969,6 +9992,20 @@ app.route("/", oauth);
 app.get('/api/manor/farewell',async c=>{const u=needUser(c);c.header('cache-control','private, no-store');return c.json(await b10ManorFarewell.status(c.env.DB,u.id))});
 app.route("/",farewellRelease.mainActivation);
 app.use("*",farewellRelease.mainAccessGate);
+app.use('*', async (c, next) => {
+	let path = c.req.path;
+	try { path = decodeURIComponent(path); } catch {}
+	const post = /^\/api\/memes\/(\d+)(?:\/|$)/.exec(path);
+	const puzzle = /^\/api\/puzzles\/(\d+)(?:\/|$)/.exec(path);
+	if (post && await hidesAutumnPost(c, Number(post[1]))) return privateAutumnResponse(c.json({error:'内容不存在'},404));
+	if (puzzle) {
+		const id = await c.env.DB.prepare('SELECT meme_id FROM puzzles WHERE id=?').bind(Number(puzzle[1])).first('meme_id');
+		if (id && c.req.method !== 'DELETE' && await c.env.DB.prepare(`SELECT ${autumnImageTagged('?1')} AS yes`).bind(id).first('yes')) return privateAutumnResponse(c.json({error:'内容不存在'},404));
+		if (id && await hidesAutumnPost(c,id)) return privateAutumnResponse(c.json({error:'内容不存在'},404));
+	}
+	await next();
+	if (/^\/(?:[ms]\/|api\/(?:me(?:\/items)?$|authors$|users\/|memes(?:\/|$)|browse\/|gallery-feed(?:\/|$)|days$|series$|tags$|anchors(?:\/|$)|activity(?:\/|$)|puzzles(?:\/|$)|notifs(?:\/|$)|chat\/))/.test(path)) setPrivateAutumnResponse(c);
+});
 app.route("/", sharedRoutes);
 app.route("/", authLinuxdo);
 app.route("/", authGoogle);
@@ -10223,8 +10260,8 @@ var jinhuanPublicUpdates = (() => {
   }
   return __toCommonJS(read_updates_exports);
 })();
-// 社区更新页 2026-11-26 站长要求全面下线（数据保留在 jinhuanPublicUpdates，导航入口已换成「斗」）
-app.get("/api/community-updates", (c) => c.json({ error: "页面不存在" }, 404));
+// 独立的社区更新页 2026-11-26 下线（导航入口已换成「斗」）；数据接口保留给社区共建 → 更新记录读取
+app.get("/api/community-updates", () => jinhuanPublicUpdates.readSiteUpdates());
 for (const p of ["/community-updates.html", "/community-updates.js", "/community-updates.css"]) app.get(p, (c) => c.text("页面不存在", 404));
 app.get("/api/me", async (c) => {
 	const u = c.get("user");
@@ -10276,7 +10313,8 @@ app.get("/api/me", async (c) => {
 			unlocks: unlocks?.results.map((x) => x.item) ?? [],
 			official_titles: officialTitles,
 			linuxdo_username: linuxdo?.username ?? null,
-			miss_gifts: (await c.env.DB.prepare("SELECT COUNT(*) n FROM autumn_gifts WHERE recipient_id=? AND seen_at IS NULL AND hidden=0").bind(u.id).first())?.n ?? 0
+			autumn_access: await seesAutumn(c),
+			miss_gifts: !await seesAutumn(c) ? 0 : (await c.env.DB.prepare("SELECT COUNT(*) n FROM autumn_gifts WHERE recipient_id=? AND seen_at IS NULL AND hidden=0").bind(u.id).first())?.n ?? 0
 		},
 		emojis: EMOJIS.map(([key, label]) => ({
 			key,
@@ -10429,18 +10467,19 @@ app.get("/api/authors", async (c) => {
       COALESCE(u.avatar,old.avatar) AS avatar, COUNT(*) AS posts
     FROM ${galleryCoreFrom(c)} LEFT JOIN users u ON u.id=m.author_id
       LEFT JOIN users old ON u.id IS NULL AND old.username=m.author_name COLLATE NOCASE
-    WHERE m.hidden=0 AND m.author_name IS NOT NULL AND COALESCE(u.kind,old.kind,'user')='user' ${NSFW_WHERE[mode] ? "AND " + NSFW_WHERE[mode] : ""}
+    WHERE m.hidden=0 AND ${autumnVisibleSql(await seesAutumn(c))} AND m.author_name IS NOT NULL AND COALESCE(u.kind,old.kind,'user')='user' ${NSFW_WHERE[mode] ? "AND " + NSFW_WHERE[mode] : ""}
       AND (?='' OR COALESCE(u.username,old.username,m.author_name) LIKE ? ESCAPE '\\'
         OR COALESCE(u.nick,old.nick,u.name,old.name,'') LIKE ? ESCAPE '\\')
     GROUP BY COALESCE(u.username,old.username,m.author_name) COLLATE NOCASE ORDER BY posts DESC,1 COLLATE NOCASE LIMIT 50
   `).bind(q, like, like).all();
 	return c.json({ authors: results });
 });
-var MEME_COLS = `m.*, u.avatar AS author_avatar, u.deco AS author_deco, COALESCE(u.nick,u.name) AS author_nick, u.fancy AS author_fancy, u.trust_level AS author_tl, u.is_admin AS author_admin, (SELECT z.id FROM puzzles z WHERE z.meme_id = m.id) AS puzzle_id`;
+var MEME_COLS = `m.*, ${autumnImageTagged('m.id')} AS autumn_restricted, ${autumnTagListSql('m.autumn_tag_ids')} AS autumn_tags, u.avatar AS author_avatar, u.deco AS author_deco, COALESCE(u.nick,u.name) AS author_nick, u.fancy AS author_fancy, u.trust_level AS author_tl, u.is_admin AS author_admin, (SELECT z.id FROM puzzles z WHERE z.meme_id = m.id) AS puzzle_id`;
 var MEME_FROM = `memes m LEFT JOIN users u ON u.id = m.author_id`;
 var galleryOf = (m) => {
 	if (m.gallery) try {
-		return JSON.parse(m.gallery);
+		const gallery = JSON.parse(m.gallery);
+		if (Array.isArray(gallery)) return gallery;
 	} catch {}
 	if (!m.image_key && !m.image_url) return [];
 	return [{
@@ -10454,18 +10493,29 @@ var snippet = (s, n = 140) => {
 	const t = s.replace(/\[details(?:="[^"]*")?\][\s\S]*?\[\/details\]/g, " ").replace(/\[spoiler\][\s\S]*?\[\/spoiler\]/g, "▇▇").replace(/\r/g, "").replace(/\n{2,}/g, "\n").trim();
 	return t.length > n ? t.slice(0, n) + "…" : t;
 };
-var card = (m) => {
+const autumnMediaUrl = (m, value, slot, field) => !value || !m.autumn_restricted ? value
+	: /^(?:\/img\/|\/api\/memes\/\d+\/social-media\/)/.test(value) && !value.includes('..') ? value
+	: `/api/memes/${m.id}/autumn-media/${slot}/${field}`;
+function visibleGallery(m) {
 	const images = galleryOf(m);
+	if (!m.autumn_restricted) return images;
+	return images.flatMap(({ u, t, v, w, h, k }, i) => k === 'f' || !u ? [] : [{
+		u: autumnMediaUrl(m,u,i,'u'), t: autumnMediaUrl(m,t,i,'t'), v: autumnMediaUrl(m,v,i,'v'), w, h, k, view_only: true
+	}]);
+}
+var card = (m) => {
+	const images = visibleGallery(m);
 	const kind = m.kind === "text" ? "text" : "image";
-	const text = snippet(socialPostContent(m.content, m.source_url), kind === "text" ? 420 : 140);
+	const text = snippet(socialPostContent(m.content, m.autumn_restricted ? null : m.source_url), kind === "text" ? 420 : 140);
 	return {
 		id: m.id,
 		kind,
 		title: m.title,
 		text,
 		text_cut: text.endsWith("…") || /\[(details|spoiler)/.test(m.content ?? ""),
-		image: imageOf(m),
-		thumb: m.thumb_url ?? imageOf(m),
+		image: autumnMediaUrl(m,imageOf(m),'cover','u'),
+		thumb: autumnMediaUrl(m,m.thumb_url ?? imageOf(m),'cover','t'),
+		autumn_view_only: !!m.autumn_restricted,
 		width: m.width,
 		height: m.height,
 		spoiler: !!m.spoiler,
@@ -10473,7 +10523,7 @@ var card = (m) => {
 		images,
 		image_count: images.length,
 		series: m.series,
-		source_url: m.source_url,
+		source_url: m.autumn_restricted ? null : m.source_url,
 		ld_likes: m.ld_likes,
 		like_count: m.like_count,
 		reaction_count: m.reaction_count,
@@ -10489,7 +10539,7 @@ var card = (m) => {
 			trust_level: m.author_tl,
 			is_admin: m.author_admin
 		}),
-		has_puzzle: !!m.puzzle_id,
+		has_puzzle: !m.autumn_restricted && !!m.puzzle_id,
 		featured: Number(m.featured_at) > 0 ? Number(m.featured_at) : 0,
 		featured_note: Number(m.featured_at) > 0 ? m.featured_note || null : null
 	};
@@ -10544,6 +10594,7 @@ async function decorate(c, rows, full = false) {
 		const mine = new Set((gMyReact.get(m.id) ?? []).map((r) => r.emoji));
 		const counts = new Map((gReact.get(m.id) ?? []).map((r) => [r.emoji, r.n]));
 		const mr = myReply.get(m.id) ?? null;
+		const tags = (gTag.get(m.id) ?? []).map((r) => r.tag);
 		return {
 			...card(m),
 			reactions: [...counts].map(([e, n]) => ({
@@ -10551,8 +10602,10 @@ async function decorate(c, rows, full = false) {
 				count: n,
 				mine: mine.has(e)
 			})).sort((a, b) => b.count - a.count),
-			tags: (gTag.get(m.id) ?? []).map((r) => r.tag),
-			sensitive: !!m.spoiler || (gTag.get(m.id) ?? []).some((r) => SENSITIVE_TAGS.includes(r.tag)),
+			tags,
+			autumn_mask: hasAutumnParent(tags),
+			autumn_tags: hasAutumnParent(tags) && m.autumn_tags ? JSON.parse(m.autumn_tags) : [],
+			sensitive: !!m.spoiler || tags.some((tag) => SENSITIVE_TAGS.includes(tag)),
 			replies: (gReply.get(m.id) ?? []).map((r) => ({
 				text: r.text,
 				count: r.n,
@@ -10581,15 +10634,15 @@ var listOrder = {
 	old: "m.created_at ASC, m.id ASC",
 	new: "m.created_at DESC, m.id DESC"
 };
-var GUEST_GALLERY_SQL = "m.id IN (SELECT id FROM memes WHERE hidden = 0 ORDER BY created_at DESC, id DESC LIMIT 52)";
+var GUEST_GALLERY_SQL = `m.id IN (SELECT recent.id FROM memes recent WHERE recent.hidden = 0 AND ${autumnVisibleSql(false,'recent.id')} ORDER BY recent.created_at DESC, recent.id DESC LIMIT 52)`;
 var guestGalleryWhere = (c) => c.get("user") ? "" : ` AND ${GUEST_GALLERY_SQL}`;
-var galleryCoreFrom = (c) => c.get("user") ? "memes m" : "(SELECT id FROM memes WHERE hidden = 0 ORDER BY created_at DESC, id DESC LIMIT 52) recent CROSS JOIN memes m ON m.id = recent.id";
+var galleryCoreFrom = (c) => c.get("user") ? "memes m" : `(SELECT id FROM memes x WHERE hidden = 0 AND ${autumnVisibleSql(false,'x.id')} ORDER BY created_at DESC, id DESC LIMIT 52) recent CROSS JOIN memes m ON m.id = recent.id`;
 var galleryFrom = (c) => c.get("user") ? MEME_FROM : `${galleryCoreFrom(c)} LEFT JOIN users u ON u.id = m.author_id`;
 var memeId = (c) => intIn(c.req.param("id"), 0, Number.MAX_SAFE_INTEGER, 0);
 async function listFilter(c) {
 	const u = c.get("user");
 	const { q = "", tag = "", author = "", puzzle = "", series = "", unseen = "", text = "", featured = "" } = c.req.query();
-	const where = ["m.hidden = 0"];
+	const where = ["m.hidden = 0", autumnVisibleSql(await seesAutumn(c))];
 	const args = [];
 	if (q.trim()) {
 		const like = `%${q.trim().replace(/[\\%_]/g, (s) => "\\" + s)}%`;
@@ -10660,12 +10713,16 @@ async function cached(c, key, make) {
 	await c.env.DB.prepare("INSERT OR REPLACE INTO stats_cache (key, body, at) VALUES (?, ?, ?)").bind(key, JSON.stringify(val), now()).run();
 	return val;
 }
-var dayStats = (c, mode) => cached(c, "days:" + (c.get("user") ? "" : "guest:") + mode, async () => {
+var dayStats = async (c, mode) => {
+	const allowed = await seesAutumn(c);
+	const query = async () => {
 	const w = NSFW_WHERE[mode] ? " AND " + NSFW_WHERE[mode] : "";
 	return (await c.env.DB.prepare(`SELECT ${DAY_SQL} AS day, COUNT(*) AS n, MAX(m.created_at) AS latest_at, m.author_name AS latest_by, m.id AS latest_id, (m.source_url IS NOT NULL) AS latest_src, m.title AS latest_title,
        substr(m.content, 1, 120) AS latest_content
-     FROM ${galleryCoreFrom(c)} WHERE m.hidden = 0${w} GROUP BY day ORDER BY day DESC`).all()).results;
-});
+     FROM ${galleryCoreFrom(c)} WHERE m.hidden = 0 AND ${autumnVisibleSql(allowed)}${w} GROUP BY day ORDER BY day DESC`).all()).results;
+	};
+	return allowed ? cached(c, "autumn:days:" + mode, query) : query();
+};
 async function seenByDay(c, uid, mode) {
 	const count = mode === "hide" ? "n_safe" : mode === "only" ? "n - n_safe" : "n";
 	const { results } = await c.env.DB.prepare(`SELECT day, ${count} AS n FROM view_days WHERE user_id=? AND n>0`).bind(uid).all();
@@ -10684,7 +10741,7 @@ var browseMemes = async (c) => {
 	let offset = c.req.query("offset") != null ? intIn(c.req.query("offset"), 0, 1e6, 0) : (page - 1) * limit;
 	const focus = intIn(c.req.query("focus"), 0, Number.MAX_SAFE_INTEGER, 0);
 	if (focus && sort !== "hot") {
-		const f = await c.env.DB.prepare("SELECT created_at, id FROM memes WHERE id = ?").bind(focus).first();
+		const f = await c.env.DB.prepare(`SELECT created_at, id FROM memes m WHERE id = ? AND ${autumnVisibleSql(await seesAutumn(c))}`).bind(focus).first();
 		const before = sort === "old" ? "(m.created_at < ?1 OR (m.created_at = ?1 AND m.id < ?2))" : "(m.created_at > ?1 OR (m.created_at = ?1 AND m.id > ?2))";
 		if (f && plain && !unseen && !isDay(day)) {
 			const fd = dayOfTs(f.created_at);
@@ -10739,7 +10796,7 @@ var browseMemes = async (c) => {
 };
 app.get("/api/memes", browseMemes);
 app.post("/api/browse/memes", browseMemes);
-app.on(["GET", "POST"], ["/api/days", "/api/browse/days"], async (c) => {
+const browseDays = async (c) => {
 	const { u, where, args, plain, mode, unseen, seenSql, seenArgs } = await listFilter(c);
 	const asc = c.req.query("sort") === "old";
 	if (plain) {
@@ -10793,36 +10850,48 @@ app.on(["GET", "POST"], ["/api/days", "/api/browse/days"], async (c) => {
 			text: (d.latest_title || snippet(d.latest_content ?? "", 40)).trim()
 		}
 	})) });
+};
+app.on(["GET", "POST"], ["/api/days", "/api/browse/days"], browseDays);
+app.get("/api/chat-bots/:id/gallery/memes", async (c) => {
+	c.set("user", await botGalleryUser(c));
+	return browseMemes(c);
+});
+app.get("/api/chat-bots/:id/gallery/days", async (c) => {
+	c.set("user", await botGalleryUser(c));
+	return browseDays(c);
 });
 var STRIP_HIDE = /^(第.{1,4}期|梗图合集|摸.{1,2}时刻)$/u;
 app.get("/api/tags", async (c) => {
 	const mode = nsfwMode(c);
-	const tags = await cached(c, "tags:" + (c.get("user") ? "" : "guest:") + mode, async () => (await c.env.DB.prepare(`SELECT t.tag, COUNT(*) AS n FROM ${galleryCoreFrom(c)} JOIN meme_tags t ON t.meme_id = m.id
-     WHERE m.hidden = 0 ${NSFW_WHERE[mode] ? "AND " + NSFW_WHERE[mode] : ""}
-     GROUP BY t.tag ORDER BY n DESC LIMIT 60`).all()).results);
+	const allowed = await seesAutumn(c);
+	const query = async () => (await c.env.DB.prepare(`SELECT t.tag, COUNT(*) AS n FROM ${galleryCoreFrom(c)} JOIN meme_tags t ON t.meme_id = m.id
+     WHERE m.hidden = 0 AND ${autumnVisibleSql(allowed)} ${NSFW_WHERE[mode] ? "AND " + NSFW_WHERE[mode] : ""}
+     GROUP BY t.tag ORDER BY n DESC LIMIT 60`).all()).results;
+	const tags = allowed ? await cached(c, "autumn:tags:" + mode, query) : await query();
 	return c.json({ tags: tags.filter((t) => !STRIP_HIDE.test(t.tag)).slice(0, 24) });
 });
 app.on(["GET", "POST"], ["/api/series", "/api/browse/series"], async (c) => {
 	needUser(c);
 	const f = await listFilter(c);
-	return c.json({ series: f.plain && !f.unseen ? await cached(c, "series:" + f.mode, () => seriesList(c, f)) : await seriesList(c, f) });
+	return c.json({ series: await seriesList(c, f) });
 });
 async function seriesList(c, f) {
 	const filter = f.where.join(" AND ");
 	const [groups, covers] = await Promise.all([c.env.DB.prepare(`SELECT series AS name, COUNT(*) AS n, MIN(created_at) AS first_at, MAX(created_at) AS last_at,
          SUM(ld_likes + like_count) AS likes
-       FROM memes m WHERE series IS NOT NULL AND ${filter} GROUP BY series ORDER BY last_at DESC`).bind(...f.args).all(), c.env.DB.prepare(`SELECT series, thumb_url, image_url, image_key, nsfw, title FROM (
+       FROM memes m WHERE series IS NOT NULL AND ${filter} GROUP BY series ORDER BY last_at DESC`).bind(...f.args).all(), c.env.DB.prepare(`SELECT id, series, thumb_url, image_url, image_key, nsfw, title, ${autumnImageTagged('cover.id')} AS autumn_mask FROM (
          SELECT *, ROW_NUMBER() OVER (PARTITION BY series ORDER BY nsfw ASC, ld_likes + like_count DESC, id) AS rk
          FROM memes m WHERE series IS NOT NULL AND ${filter})
-       WHERE rk <= 4`).bind(...f.args).all()]);
+       AS cover WHERE rk <= 4`).bind(...f.args).all()]);
 	return groups.results.map((g) => {
 		const cv = covers.results.filter((r) => r.series === g.name);
 		return {
 			...g,
 			desc: cv.map((r) => (r.title ?? "").trim()).filter(Boolean).slice(0, 3).join(" / ").slice(0, 60),
 			covers: cv.map((r) => ({
-				src: r.thumb_url ?? imageOf(r),
-				spoiler: !!r.nsfw
+				src: autumnMediaUrl({...r, autumn_restricted:r.autumn_mask},r.thumb_url ?? imageOf(r),'cover','t'),
+				spoiler: !!r.nsfw,
+				autumn_mask: !!r.autumn_mask
 			}))
 		};
 	});
@@ -10838,16 +10907,32 @@ app.get("/api/memes/:id", async (c) => {
 	]);
 	return c.json({ meme: {
 		...item,
-		content: socialPostContent(m.content, m.source_url),
-		images: galleryOf(m),
+		content: socialPostContent(m.content, m.autumn_restricted ? null : m.source_url),
 		tags: tags.results.map((t) => t.tag),
 		ai_off: !!m.ai_off,
 		can_manage: canManage(u, m.author_id),
-		puzzle: pz ? await puzzleView(c, pz) : null
+		puzzle: pz && !m.autumn_restricted ? await puzzleView(c, pz) : null
 	} });
+});
+app.get('/api/memes/:id/autumn-media/:slot/:field', async (c) => {
+	const m=await loadMeme(c,memeId(c));
+	if (!m.autumn_restricted || !autumnInlineRequest(c)) return c.notFound();
+	const slot=c.req.param('slot'), field=c.req.param('field');
+	if (!['u','t','v'].includes(field)) return c.notFound();
+	const g = slot==='cover' ? {u:imageOf(m),t:m.thumb_url??imageOf(m)} : /^\d{1,3}$/.test(slot) ? galleryOf(m)[Number(slot)] : null;
+	if (!g?.[field] || g.k==='f' || field==='v') return c.notFound();
+	let url = g[field];
+	if (url.startsWith('/ext?')) url = new URL(url, c.req.url).searchParams.get('u');
+	if (!url || !/^https?:\/\//i.test(url)) return c.notFound();
+	return handleExt(c, fetch, {url, privateView:true});
 });
 app.get("/api/memes/:id/social-media/:media", async (c) => {
 	const m = await loadMeme(c, memeId(c)), idx = Number(c.req.param("media"));
+	if (m.autumn_restricted && !autumnInlineRequest(c)) return c.notFound();
+	const respond = async (...args) => {
+		const res = await socialMediaResponse(c, ...args);
+		return m.autumn_restricted ? new Response(res.body,{status:res.status,headers:autumnMediaHeaders(new Headers(res.headers))}) : res;
+	};
 	const link = socialLinks(m.source_url || "").find((x) => [
 		"x",
 		"douyin",
@@ -10863,15 +10948,15 @@ app.get("/api/memes/:id/social-media/:media", async (c) => {
 		const url = (video ? media?.url : media?.poster || media?.url) || safeBackup;
 		if (!url) fail(404, "媒体暂不可用，请稍后重试");
 		const alternates = [...(video ? media?.alternates : media?.posterAlternates || media?.alternates) || [], ...safeBackup ? [safeBackup] : []];
-		return socialMediaResponse(c, url, video ? "video" : "image", link.provider, alternates);
+		return respond(url, video ? "video" : "image", link.provider, alternates);
 	}
 	const item = (m.gallery ? JSON.parse(m.gallery) : [])[idx];
 	const video = c.req.query("video") === "1", url = video ? item?.external_video : item?.external_url;
 	if (!url || !(link.provider === "weibo" ? weiboMediaUrl : xMediaUrl)(url, video)) fail(404, "媒体不存在");
-	return socialMediaResponse(c, url, video ? "video" : "image", link.provider);
+	return respond(url, video ? "video" : "image", link.provider);
 });
 async function loadMeme(c, id) {
-	return await c.env.DB.prepare(`SELECT ${MEME_COLS} FROM ${MEME_FROM} WHERE m.id = ? AND m.hidden = 0${guestGalleryWhere(c)}`).bind(id).first() ?? fail(404, "这张梗图不存在或已被隐藏");
+	return await c.env.DB.prepare(`SELECT ${MEME_COLS} FROM ${MEME_FROM} WHERE m.id = ? AND m.hidden = 0 AND ${autumnVisibleSql(await seesAutumn(c))}${guestGalleryWhere(c)}`).bind(id).first() ?? fail(404, "这张梗图不存在或已被隐藏");
 }
 var itemJson = async (c, id) => c.json({ item: (await decorate(c, [await loadMeme(c, id)], true))[0] });
 var RECOUNT = {
@@ -10881,34 +10966,6 @@ var RECOUNT = {
 	fav_count: "SELECT COUNT(DISTINCT user_id) FROM favorites WHERE meme_id = ?1"
 };
 var recount = (c, id, col) => c.env.DB.prepare(`UPDATE memes SET ${col} = (${RECOUNT[col]}) WHERE id = ?1`).bind(id);
-var sniffImage = (b) => {
-	if (b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71) return ["image/png", "png"];
-	if (b[0] === 255 && b[1] === 216 && b[2] === 255) return ["image/jpeg", "jpg"];
-	if (b[0] === 71 && b[1] === 73 && b[2] === 70) return ["image/gif", "gif"];
-	const ascii = (i, n) => String.fromCharCode(...b.slice(i, i + n));
-	if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") return ["image/webp", "webp"];
-	return null;
-};
-var sniffVideo = (b) => {
-	const ascii = (i, n) => String.fromCharCode(...b.slice(i, i + n));
-	if (ascii(4, 4) === "ftyp") {
-		const brand = ascii(8, 4);
-		if (/^(heic|heix|hevc|mif1|msf1|avif)$/.test(brand)) return "heic";
-		return brand === "qt  " ? ["video/quicktime", "mov"] : ["video/mp4", "mp4"];
-	}
-	if (b[0] === 26 && b[1] === 69 && b[2] === 223 && b[3] === 163) return ["video/webm", "webm"];
-	return null;
-};
-// 上传的图片 / 视频去元信息；结构坏掉的图片拒收，不带着定位存下来
-var cleanMedia = (bytes, mime, lenient = false) => {
-	try {
-		return scrubMedia(bytes, mime);
-	} catch (error) {
-		if (error instanceof MediaMetaError && lenient) return bytes; // 转发站内已有的旧文件：解析不了就保留原样，不让转发失败
-		if (error instanceof MediaMetaError) fail(415, mime.startsWith("video/") ? "视频文件已损坏，请换一个" : "图片文件已损坏，请换一张");
-		throw error;
-	}
-};
 app.post("/api/uploads", async (c) => {
 	const u = needUser(c);
 	if (u.silenced) fail(403, "你在 linux.do 处于禁言状态");
@@ -10991,8 +11048,8 @@ async function insertMeme(c, u, p, uploadKeys = [], fromChat) {
 	const first = p.items[0];
 	const gallery = p.items.length > 1 || first?.p || first?.o ? JSON.stringify(p.items.map(toGallery)) : null;
 	const layout = p.items.length > 1 && p.layout !== "grid" ? "carousel" : "grid";
-	const insert = c.env.DB.prepare(`INSERT INTO memes (title, content, image_key, width, height, gallery, layout, spoiler, author_id, author_name, kind, created_at, ai_off)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(p.title, p.content, first ? first.p ?? first.k : null, first?.w ?? null, first?.h ?? null, gallery, layout, p.spoiler ? 1 : 0, u.id, u.username, p.kind, now(), p.ai_off ? 1 : 0);
+	const insert = c.env.DB.prepare(`INSERT INTO memes (title, content, image_key, width, height, gallery, layout, spoiler, author_id, author_name, kind, created_at, ai_off, autumn_tag_ids)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(p.title, p.content, first ? first.p ?? first.k : null, first?.w ?? null, first?.h ?? null, gallery, layout, p.spoiler ? 1 : 0, u.id, u.username, p.kind, now(), p.ai_off ? 1 : 0, p.autumnTagIds ?? '[]');
 	if ((p.spoiler || p.items.some((x) => x.o)) && !p.tags.includes(MASK_TAG)) p.tags = [...p.tags, MASK_TAG];
 	const statements = [];
 	if (fromChat) {
@@ -11021,6 +11078,8 @@ app.post("/api/memes", async (c) => {
 	if ((c.req.header("content-type") ?? "").includes("application/json")) {
 		f = await jsonBody(c);
 		if (f.share_url !== void 0) {
+			const tags = parseTags(f.tags);
+			const autumnTagIds = await validateAutumnTags(c.env.DB, f.autumn_tag_ids, hasAutumnParent(tags));
 			const link = postShareLink(f.share_url);
 			if (Array.isArray(f.items) && f.items.length) fail(400, "分享链接与上传文件请分别发布");
 			const data = await cachedSocialPreview(c, u, link);
@@ -11028,17 +11087,14 @@ app.post("/api/memes", async (c) => {
 			const gallery = socialPostGallery(data), content = String(f.content ?? socialCaption(data.description)).trim().slice(0, TEXT_MAX), title = String(f.title ?? "").trim().slice(0, 80);
 			if (!content && !gallery.length && !title && !data.embed) fail(400, "内容为空，尚未发布");
 			const at = now(), out = await c.env.DB.batch([
-				c.env.DB.prepare(`INSERT INTO memes(title,content,image_url,width,height,gallery,source_url,author_id,author_name,kind,spoiler,created_at,ai_off)
-          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM memes WHERE author_id=? AND source_url=? AND created_at>? AND hidden=0)`).bind(title, content, gallery[0]?.u || null, gallery[0]?.w || null, gallery[0]?.h || null, gallery.length ? JSON.stringify(gallery) : null, link.url, u.id, u.username, gallery.length ? "image" : "text", data.sensitive || f.spoiler === true ? 1 : 0, at, u.id, link.url, at - 600),
+				c.env.DB.prepare(`INSERT INTO memes(title,content,image_url,width,height,gallery,source_url,author_id,author_name,kind,spoiler,created_at,ai_off,autumn_tag_ids)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,1,? WHERE NOT EXISTS(SELECT 1 FROM memes WHERE author_id=? AND source_url=? AND created_at>? AND hidden=0)`).bind(title, content, gallery[0]?.u || null, gallery[0]?.w || null, gallery[0]?.h || null, gallery.length ? JSON.stringify(gallery) : null, link.url, u.id, u.username, gallery.length ? "image" : "text", data.sensitive || f.spoiler === true ? 1 : 0, at, autumnTagIds, u.id, link.url, at - 600),
 				c.env.DB.prepare("UPDATE memes SET image_url=replace(image_url,'__MEME_ID__',id),gallery=replace(gallery,'__MEME_ID__',id) WHERE id=last_insert_rowid() AND changes()=1"),
+				c.env.DB.prepare("INSERT OR IGNORE INTO meme_tags SELECT last_insert_rowid(),value FROM json_each(?) WHERE changes()=1").bind(JSON.stringify(tags)),
 				c.env.DB.prepare("SELECT id FROM memes WHERE author_id=? AND source_url=? AND created_at>? AND hidden=0 ORDER BY id DESC LIMIT 1").bind(u.id, link.url, at - 600)
 			]);
-			const id = Number(out[2].results[0]?.id);
+			const id = Number(out[3].results[0]?.id);
 			if (!id) fail(409, "发布状态已变化，请重试");
-			if (out[0].meta.changes) {
-				const tags = parseTags(f.tags);
-				if (tags.length) await c.env.DB.batch(tags.map((tag) => c.env.DB.prepare("INSERT OR IGNORE INTO meme_tags VALUES (?,?)").bind(id, tag)));
-			}
 			c.executionCtx.waitUntil(settleContentRewards(c.env.DB, now(), {
 				source: "post",
 				id
@@ -11092,13 +11148,15 @@ app.post("/api/memes", async (c) => {
 	const title = String(f.title ?? "").trim().slice(0, 80);
 	const content = String(f.content ?? "").trim().slice(0, kind === "text" ? TEXT_MAX : 2e3);
 	if (kind === "text" && !title && !content) fail(400, "写点什么吧");
+	const tags = parseTags(f.tags);
+	const autumnTagIds = await validateAutumnTags(c.env.DB, f.autumn_tag_ids, hasAutumnParent(tags));
 	const id = await insertMeme(c, u, {
 		title,
 		content,
 		items,
 		kind,
 		spoiler: f.spoiler === "1" || f.spoiler === true,
-		tags: parseTags(f.tags),
+		tags, autumnTagIds,
 		layout: f.layout,
 		ai_off: f.ai_off === true || f.ai_off === "1"
 	}, mediaKeys(items));
@@ -11135,7 +11193,7 @@ app.patch("/api/memes/:id", async (c) => {
 		let k = 0;
 		const list = [];
 		for (const r of raw) if (r?.keep) {
-			const g = old.find((x) => x.u === String(r.keep));
+			const g = old.find((x,i) => autumnMediaUrl(m,x.u,i,'u') === String(r.keep));
 			if (g && !list.includes(g)) list.push(g);
 		} else if (r?.key && fresh[k]) list.push(toGallery(fresh[k++]));
 		if (!list.length && m.kind !== "text") fail(400, "至少留一张图");
@@ -11160,10 +11218,15 @@ app.patch("/api/memes/:id", async (c) => {
 		]).map(r2).filter((x) => !!x && !keep.has(x)))];
 	}
 	if (f.layout !== void 0) set("layout", f.layout === "grid" ? "grid" : "carousel");
+	const nextTags = f.tags === void 0 ? null : parseTags(f.tags);
+	if (f.autumn_tag_ids !== void 0) {
+		const parent = nextTags ?? (await db.prepare("SELECT tag FROM meme_tags WHERE meme_id=?").bind(id).all()).results.map(r=>r.tag);
+		set("autumn_tag_ids", await validateAutumnTags(db, f.autumn_tag_ids, hasAutumnParent(parent)));
+	} else if (nextTags && !hasAutumnParent(nextTags)) set("autumn_tag_ids", "[]");
 	const stmts = sets.length ? [db.prepare(`UPDATE memes SET ${sets.join(", ")} WHERE id = ?`).bind(...args, id)] : [];
 	if (f.tags !== void 0) {
 		stmts.push(db.prepare("DELETE FROM meme_tags WHERE meme_id = ?").bind(id));
-		for (const t of parseTags(f.tags)) stmts.push(db.prepare("INSERT OR IGNORE INTO meme_tags VALUES (?, ?)").bind(id, t));
+		for (const t of nextTags) stmts.push(db.prepare("INSERT OR IGNORE INTO meme_tags VALUES (?, ?)").bind(id, t));
 	}
 	if (f.tags !== void 0 || f.spoiler !== void 0 || newList) {
 		const masked = (f.spoiler !== void 0 ? f.spoiler === true || f.spoiler === "1" : !!m.spoiler) || (newList ?? galleryOf(m)).some((g) => g.o);
@@ -11346,7 +11409,7 @@ var FEED_NO_CIRCLE = "NOT EXISTS (SELECT 1 FROM meme_tags ct WHERE ct.meme_id = 
 // 「不喜欢」的帖子：除了「我不喜欢的」视图，侧边栏一律不再出现
 var FEED_NOT_HIDDEN = "NOT EXISTS (SELECT 1 FROM meme_feed_hides x WHERE x.user_id = ? AND x.meme_id = m.id)";
 async function feedBase(c, u, { hiddenView = false } = {}) {
-	const where = ["m.hidden = 0"], args = [];
+	const where = ["m.hidden = 0", autumnVisibleSql(await seesAutumn(c))], args = [];
 	// NSFW 默认不进侧边栏，nsfw=1 才显示；「我不喜欢的」列出全部（图照样按设置模糊）
 	if (!hiddenView && c.req.query("nsfw") !== "1") where.push("m.nsfw = 0");
 	if (!await seesCircle(c.env, u)) where.push(FEED_NO_CIRCLE);
@@ -11511,16 +11574,14 @@ app.post("/api/views", async (c) => {
 });
 var anchorList = async (c, uid) => {
 	const { results } = await c.env.DB.prepare(`SELECT a.meme_id AS id, a.note, a.created_at AS at, m.title, m.thumb_url, m.image_url, m.image_key, m.spoiler,
+       ${autumnImageTagged('m.id')} AS autumn_mask,
        m.created_at AS meme_at, ${DAY_SQL} AS day
      FROM anchors a JOIN memes m ON m.id = a.meme_id AND m.hidden = 0
-     WHERE a.user_id = ? ORDER BY a.created_at DESC`).bind(uid).all();
+     WHERE a.user_id = ? AND ${autumnVisibleSql(await seesAutumn(c))} ORDER BY a.created_at DESC`).bind(uid).all();
 	return results.map(({ thumb_url, image_url, image_key, ...a }) => ({
 		...a,
 		spoiler: !!a.spoiler,
-		thumb: thumb_url ?? imageOf({
-			image_url,
-			image_key
-		})
+		thumb: autumnMediaUrl({...a, autumn_restricted:a.autumn_mask},thumb_url ?? imageOf({image_url,image_key}),'cover','t')
 	}));
 };
 app.get("/api/anchors", async (c) => {
@@ -11559,7 +11620,7 @@ app.get("/api/me/items", async (c) => {
 	const actArgs = [u.id, ...extra.map((v) => v === "@uid" ? u.id : v)];
 	const page = intIn(c.req.query("page"), 1, 1e3, 1);
 	const size = 20;
-	const where = ["m.hidden = 0"];
+	const where = ["m.hidden = 0", autumnVisibleSql(await seesAutumn(c))];
 	const args = [];
 	const q = (c.req.query("q") ?? "").trim();
 	if (q) {
@@ -11706,6 +11767,11 @@ app.post("/api/admin/badges/settle", async (c) => {
 	});
 });
 var NOTIF_PARTS = {
+	chat_poll: `SELECT 'chat_poll' AS kind,m.id AS meme_id,p.group_id AS gid,0 AS user_id,p.question AS val,p.created_at AS at
+	 FROM chat_poll_recipients r JOIN chat_polls p ON p.id=r.poll_id JOIN chat_messages m ON m.system_kind='chat_poll' AND m.system_ref=p.id
+	 JOIN chat_members cm ON cm.group_id=p.group_id AND cm.user_id=r.user_id
+	 WHERE r.user_id=?1 AND p.created_at>?2 AND m.deleted=0 AND m.created_at>=cm.joined_at AND m.id>=${CHAT_HISTORY_FLOOR}
+	 AND NOT EXISTS(SELECT 1 FROM chat_bans WHERE group_id=p.group_id AND user_id=?1)`,
 	release: `SELECT 'release' AS kind,r.id AS meme_id,-3 AS gid,0 AS user_id,r.body AS val,r.created_at AS at FROM site_release_notices r WHERE r.active=1 AND r.created_at>?2 AND ?1 IS NOT NULL`,
 	farm_conflict: `SELECT 'farm_conflict' AS kind,e.id AS meme_id,-2 AS gid,e.actor_id AS user_id,e.body AS val,e.created_at AS at FROM farm_conflict_events e WHERE e.user_id=?1 AND e.created_at>?2`,
 	packet: `SELECT 'packet' AS kind,m.id AS meme_id,m.group_id AS gid,p.owner_id AS user_id,e.body AS val,e.created_at AS at FROM packet_events e
@@ -11751,7 +11817,8 @@ var NOTIF_PARTS = {
 	chat_at: `SELECT 'chat_at' AS kind, x.id AS meme_id, x.group_id AS gid, x.user_id, x.body AS val, x.created_at AS at FROM chat_messages x INDEXED BY idx_chat_msg_mentions
     JOIN chat_members cm ON cm.group_id = x.group_id AND cm.user_id = ?1
     WHERE x.created_at > ?2 AND x.created_at >= cm.joined_at AND x.id >= ${CHAT_HISTORY_FLOOR} AND x.deleted = 0 AND instr(x.body, '@') > 0 AND (x.user_id != ?1 OR instr(x.body, '[quote=') = 0)
-      AND (instr(lower(x.body), '@' || lower((SELECT username FROM users WHERE id = ?1))) > 0 OR EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id = x.id AND am.user_id = ?1))`,
+      AND (instr(lower(x.body), '@' || lower((SELECT username FROM users WHERE id = ?1))) > 0 OR EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id = x.id AND am.user_id = ?1))
+      AND ${mainStreamSql("x")}`,
 	// 匿名角色被侵占：只告诉原主人角色名，不说是谁
 	anon_seized: `SELECT 'anon_seized' AS kind, d.id AS meme_id, d.group_id AS gid, 0 AS user_id, d.name AS val, d.created_at AS at FROM anon_draws d WHERE d.victim_id = ?1 AND d.created_at > ?2 AND d.result = 'seized'`,
 	chat_reply: `SELECT 'chat_reply' AS kind, x.id AS meme_id, x.group_id AS gid, x.user_id, x.body AS val, x.created_at AS at FROM chat_messages x
@@ -11760,7 +11827,8 @@ var NOTIF_PARTS = {
       AND p.group_id = x.group_id AND p.created_at >= cm.joined_at AND p.id >= ${CHAT_HISTORY_FLOOR}
       AND x.deleted = 0 AND p.user_id = ?1 AND x.user_id != ?1
       AND instr(lower(x.body), '@' || lower((SELECT username FROM users WHERE id = ?1))) = 0
-      AND NOT EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id = x.id AND am.user_id = ?1)`
+      AND NOT EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id = x.id AND am.user_id = ?1)
+      AND ${mainStreamSql("x")}`
 };
 var NOTIF_RECENT_INDEX = {
 	like: ["likes l", "idx_likes_recent"],
@@ -11769,6 +11837,7 @@ var NOTIF_RECENT_INDEX = {
 	comment: ["comments c", "idx_comments_recent"]
 };
 var NOTIF_DEFAULT = {
+	chat_poll: true,
 	like: true,
 	emoji: true,
 	reply: true,
@@ -11842,6 +11911,8 @@ app.use("/api/notifs/*", async (c, next) => {
 });
 app.get("/api/notifs", async (c) => {
 	const u = needUser(c);
+	// Do not reuse a member response after leaving, or stale public results after tagging.
+	if (!await seesAutumn(c)) return notifsList(c,u);
 	const cacheKey = c.req.url, hit = notifCache.get(u.id);
 	if (hit && hit.key === cacheKey && hit.notifRead === (u.notif_read ?? 0) && Date.now() - hit.at < NOTIF_CACHE_MS) return c.json(hit.body);
 	const res = await notifsList(c, u);
@@ -11853,18 +11924,20 @@ async function notifsList(c, u) {
 	const read = u.notif_read ?? 0;
 	const since = now() - 2592e3;
 	const prefs = notifPrefs(u);
+	prefs.chat_poll = true; // Mandatory one-time group todo, separate from optional push preferences.
 	prefs.release = prefs.release && c.req.query("system") === "1";
 	const db = c.env.DB;
 	const sql = notifSql(prefs, await notifRecentPlan(db, u.id));
-	const list = await db.prepare(`SELECT n.*, u.username, COALESCE(u.name, bm.name, bm.username) AS name, COALESCE(u.avatar, bm.avatar) AS avatar, m.title, m.thumb_url, m.image_url, m.image_key, g.name AS group_name,
+	const visible = `(n.gid!=0 OR ${autumnVisibleSql(await seesAutumn(c),'n.meme_id')})`;
+	const list = await db.prepare(`SELECT n.*, u.username, COALESCE(u.name, bm.name, bm.username) AS name, COALESCE(u.avatar, bm.avatar) AS avatar, m.title, m.thumb_url, m.image_url, m.image_key, ${autumnImageTagged('m.id')} AS autumn_restricted, g.name AS group_name,
        CASE WHEN n.kind='badge' THEN COALESCE((SELECT n FROM user_badges WHERE user_id=n.user_id AND badge=n.val),0) END AS badge_n,
        (m.id IS NOT NULL OR g.id IS NOT NULL OR n.kind IN ('badge','farm_conflict','release','bottle_like','bottle_reply','bottle_re')) AS displayable
-       FROM (SELECT n.*, n.at > ?3 AND ${NOT_READ} AS unread FROM (${sql}) n ORDER BY unread DESC, at DESC LIMIT 60) n
+       FROM (SELECT n.*, n.at > ?3 AND ${NOT_READ} AS unread FROM (${sql}) n WHERE ${visible} ORDER BY unread DESC, at DESC LIMIT 60) n
        LEFT JOIN users u ON u.id = n.user_id LEFT JOIN bottle_mini_users bm ON bm.id = n.user_id AND n.gid = -4 LEFT JOIN memes m ON m.id = n.meme_id AND n.gid = 0
        LEFT JOIN chat_groups g ON g.id = n.gid AND n.gid > 0
        ORDER BY n.unread DESC, n.at DESC`).bind(u.id, since, read).all();
 	let unread = list.results.filter((r) => r.unread).length;
-	if (unread === 60) unread = (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT * FROM (${sql}) n WHERE ${NOT_READ} LIMIT 100)`).bind(u.id, Math.max(read, since)).first())?.n ?? 0;
+	if (unread === 60) unread = (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT * FROM (${sql}) n WHERE ${NOT_READ} AND ${visible} LIMIT 100)`).bind(u.id, Math.max(read, since)).first())?.n ?? 0;
 	const alerts = isOwner(c, u) ? await aiAlerts(db, u.id, since, read, now()) : [];
 	return c.json({
 		unread: Math.min(100, unread + alerts.filter((n) => n.unread).length),
@@ -11880,7 +11953,7 @@ async function notifsList(c, u) {
 				"bottle_reply",
 				"bottle_re"
 			].includes(r.kind) ? snippet(r.val ?? "", 60) : r.val,
-			thumb: thumb_url ?? (image_key ? `/img/${image_key}` : image_url),
+			thumb: autumnMediaUrl({id:r.meme_id,autumn_restricted:r.autumn_restricted},thumb_url ?? (image_key ? `/img/${image_key}` : image_url),'cover','t'),
 			unread: !!r.unread
 		})), ...alerts].sort((a, b) => Number(b.unread) - Number(a.unread) || b.at - a.at).slice(0, 60)
 	});
@@ -12082,7 +12155,7 @@ app.delete("/api/admin/notices/:id", async (c) => {
 app.get("/api/memes/:id/comments", async (c) => {
 	const id = intIn(c.req.param("id"), 0, Number.MAX_SAFE_INTEGER, 0);
 	const u = c.get("user");
-	if (!u) await loadMeme(c, id);
+	await loadMeme(c, id);
 	const { results } = await c.env.DB.prepare(`SELECT c.id, c.body, c.created_at, c.user_id, u.username, u.name, u.avatar, u.trust_level, u.deco, u.kind, m.author_id,
        c.reply_to, p.deleted AS r_deleted, p.body AS r_body, pu.username AS r_username, pu.name AS r_name
      FROM comments c JOIN users u ON u.id = c.user_id JOIN memes m ON m.id=c.meme_id
@@ -12150,7 +12223,9 @@ app.delete("/api/comments/:id", async (c) => {
 });
 var CHAT_PAGE = 40;
 var CHAT_BODY_MAX = 2e3;
-var CHAT_FIELDS = `x.*, u.username, u.name, u.avatar, u.trust_level, u.is_admin, u.fancy, u.deco`;
+var CHAT_FIELDS = `x.*, u.username, CASE WHEN x.system_kind='chat_bot' THEN COALESCE(u.nick,u.name) ELSE u.name END AS name, u.avatar, u.trust_level, u.is_admin, u.fancy, u.deco`;
+// BOT 空间的消息不进主消息流（src/services/chat-bot-space.ts）
+var CHAT_MAIN = mainStreamSql("x");
 var CHAT_SELECT = `SELECT ${CHAT_FIELDS}
   FROM chat_messages x LEFT JOIN users u ON u.id = x.user_id`;
 var CHAT_UPDATES_SELECT = `SELECT ${CHAT_FIELDS}
@@ -12230,44 +12305,40 @@ async function atReads(c, rows) {
 	}
 	return out;
 }
-// 匿名群（chat/1）：消息里的发言者、引用、回应名单按发送时的身份显示（services/anon-identity.ts）；站长看真实身份并附角色名
-async function decorateMsgs(c, rows) {
-	return finishMessages(c, await decorateMsgsRaw(c, rows));
+// 匿名群按发送时的身份显示消息和引用；站长看真实身份并附角色名。
+async function decorateMsgs(c, rows, shared) {
+	// 单条、搜索等入口也限制同一群的引用和回复，实际入群时间与楼层仍由查询校验。
+	const bounds = shared ?? (isAnonGroup(rows[0]?.group_id) && !seesAnonGroup(c.env, c.get("user"))
+		? { joinedAt: now() - ANON_HISTORY_SECONDS, historyFloor: 0 } : undefined);
+	return finishMessages(c, await decorateMsgsRaw(c, rows, bounds));
 }
-async function decorateMsgsRaw(c, rows) {
+async function decorateMsgsRaw(c, rows, shared) {
 	if (!rows.length) return [];
 	const u = c.get("user");
+	const postIds = [...new Set(rows.map(r=>r.meme_id).filter(Boolean))];
+	const hiddenPosts = new Set(postIds.length && !await seesAutumn(c) ? (await c.env.DB.prepare(`SELECT j.value AS id FROM json_each(?) j WHERE ${autumnImageTagged('j.value')}`).bind(JSON.stringify(postIds)).all()).results.map(r=>r.id) : []);
 	const ids = JSON.stringify(rows.map((r) => r.id));
 	const refs = JSON.stringify([...new Set(rows.map((r) => r.reply_to).filter(Boolean))]);
 	const [reacts, quoted, boosts, reads, replied, road, packets] = await Promise.all([
-		c.env.DB.prepare(`SELECT r.message_id, r.emoji, COUNT(*) AS n, MAX(r.user_id = ?) AS mine,
+		shared?.decorations?.reacts ?? c.env.DB.prepare(`SELECT r.message_id, r.emoji, COUNT(*) AS n, MAX(r.user_id = ?) AS mine,
          (SELECT json_group_array(json_object('username', w.username, 'name', w.name, 'avatar', w.avatar))
           FROM (SELECT r2.user_id FROM chat_reactions r2 WHERE r2.message_id = r.message_id AND r2.emoji = r.emoji
                 ORDER BY r2.created_at LIMIT 3) t JOIN users w ON w.id = t.user_id) AS who
        FROM chat_reactions r WHERE r.message_id IN (SELECT value FROM json_each(?)) GROUP BY r.message_id, r.emoji ORDER BY MIN(r.created_at)`).bind(u?.id ?? -1, ids).all(),
-		refs === "[]" ? { results: [] } : c.env.DB.prepare(`SELECT x.id, x.group_id, x.user_id, x.system_kind, x.body, x.image_key, x.media, x.created_at, x.deleted, u.username, u.name, u.avatar, u.is_admin, u.trust_level, u.fancy, u.deco
+		refs === "[]" ? { results: [] } : c.env.DB.prepare(`SELECT x.id, x.group_id, x.user_id, x.system_kind, x.body, x.image_key, x.media, x.created_at, x.deleted, u.username, CASE WHEN x.system_kind='chat_bot' THEN COALESCE(u.nick,u.name) ELSE u.name END AS name, u.avatar, u.is_admin, u.trust_level, u.fancy, u.deco
        FROM chat_messages x LEFT JOIN users u ON u.id = x.user_id
        WHERE x.id IN (SELECT value FROM json_each(?1))
        AND EXISTS(SELECT 1 FROM chat_members cm WHERE cm.group_id=x.group_id AND cm.user_id=?2 AND x.created_at>=cm.joined_at AND x.id>=${CHAT_HISTORY_FLOOR})
-       AND EXISTS(SELECT 1 FROM chat_messages source WHERE source.id IN (SELECT value FROM json_each(?3)) AND source.reply_to=x.id AND source.group_id=x.group_id)`).bind(refs, u?.id ?? 0, ids).all(),
-		c.env.DB.prepare(`SELECT b.message_id, b.text, b.user_id, b.created_at, b.ai_status, b.ai_score, u.kind, u.username, u.name, u.avatar, u.deco FROM chat_boosts b LEFT JOIN users u ON u.id = b.user_id
+       AND EXISTS(SELECT 1 FROM chat_messages source WHERE source.id IN (SELECT value FROM json_each(?3)) AND source.reply_to=x.id AND source.group_id=x.group_id)
+       ${shared ? "AND x.created_at>=?4 AND x.id>=?5" : ""}`).bind(refs, u?.id ?? 0, ids, ...shared ? [shared.joinedAt, shared.historyFloor] : []).all(),
+		shared?.decorations?.boosts ?? c.env.DB.prepare(`SELECT b.message_id, b.text, b.user_id, b.created_at, b.ai_status, b.ai_score, u.kind, u.username, u.name, u.avatar, u.deco FROM chat_boosts b LEFT JOIN users u ON u.id = b.user_id
        WHERE b.message_id IN (SELECT value FROM json_each(?)) ORDER BY b.created_at`).bind(ids).all(),
-		atReads(c, rows),
-		c.env.DB.prepare(`SELECT x.reply_to AS id, COUNT(*) AS n FROM chat_messages x
-       JOIN chat_members cm ON cm.group_id=x.group_id AND cm.user_id=?2
-       WHERE x.reply_to IN (SELECT value FROM json_each(?1)) AND x.deleted=0
-         AND x.created_at>=cm.joined_at AND x.id>=${CHAT_HISTORY_FLOOR} GROUP BY x.reply_to`).bind(ids, u?.id ?? 0).all(),
-		c.env.DB.prepare("SELECT source_msg_id AS mid, id FROM road_items INDEXED BY idx_road_source_msg WHERE source_msg_id IN (SELECT value FROM json_each(?)) AND hidden = 0 AND source_hidden = 0").bind(ids).all(),
-		rows.some((r) => !r.deleted && (r.redpack_id || sharedPacket(r.body))) ? c.env.DB.prepare(`SELECT p.message_id, p.mode, p.game, p.prompt, p.provider, p.notify_at, p.draw_data, COALESCE(lp.mode,fp.mode) AS ldc_mode, COALESCE(lp.room_revision,fp.room_revision) AS guess_revision, lp.total_cents AS ldc_total,lp.count AS ldc_count,lp.payment_provider AS payment_provider, COALESCE(lp.response_mode,fp.response_mode) AS ldc_response_mode, CASE WHEN COALESCE(lp.response_mode,fp.response_mode)='similarity' THEN COALESCE(lp.answer_length,fp.answer_length) ELSE NULL END AS ldc_answer_length, CASE WHEN cp.packet_id IS NOT NULL THEN json_object('state',CASE WHEN cp.expires_at<=unixepoch() THEN 'expired' WHEN cp.remaining_count=0 THEN 'exhausted' ELSE 'active' END,'claimed',EXISTS(SELECT 1 FROM coin52_packet_slots WHERE packet_id=p.id AND recipient_id=${u?.id ?? 0}),'remaining',cp.remaining_count,'total',cp.count,'claimed_count',cp.count-cp.remaining_count,'expires_at',cp.expires_at,'kind',cp.mode) ELSE v.data END AS snapshot, v.synced_at, o.solved_at,
-       (SELECT COUNT(*) FROM chat_redpack_opens s WHERE s.packet_id=p.id AND s.solved_at IS NOT NULL) AS opened
-       FROM chat_redpacks p LEFT JOIN chat_redpack_opens o ON o.packet_id=p.id AND o.user_id=?
-       LEFT JOIN chat_redpack_external_views v ON v.packet_id=p.id AND v.user_id=?
-       LEFT JOIN ldc_packets lp ON lp.packet_id=p.id
-       LEFT JOIN guess_free_rounds fp ON fp.packet_id=p.id
-       LEFT JOIN coin52_packets cp ON cp.packet_id=p.id
-       WHERE p.message_id IN (SELECT value FROM json_each(?))`).bind(u?.id ?? 0, u?.id ?? 0, ids).all() : { results: [] }
+		shared?.reads ?? atReads(c, rows),
+		readChatReplyCounts(c.env.DB, u?.id ?? 0, rows.map(r => r.id), shared),
+		shared?.decorations?.road ?? c.env.DB.prepare("SELECT source_msg_id AS mid, id FROM road_items INDEXED BY idx_road_source_msg WHERE source_msg_id IN (SELECT value FROM json_each(?)) AND hidden = 0 AND source_hidden = 0").bind(ids).all(),
+		readChatPacketProjections(c.env.DB, u?.id ?? 0, rows, shared?.packets)
 	]);
-	const packetMap = new Map(packets.results.map((p) => [p.message_id, {
+	const packetMap = new Map(packets.map((p) => [p.message_id, {
 		mode: p.mode,
 		game: p.game,
 		prompt: p.prompt,
@@ -12287,7 +12358,7 @@ async function decorateMsgsRaw(c, rows) {
 		opened: p.opened
 	}]));
 	const roadIds = new Map(road.results.map((r) => [r.mid, r.id]));
-	const rc = new Map(replied.results.map((r) => [r.id, r.n]));
+	const rc = new Map(replied.map((r) => [r.id, r.n]));
 	const bs = /* @__PURE__ */ new Map();
 	for (const b of boosts.results) {
 		const ai = b.kind === "bot" && !!b.ai_status;
@@ -12314,7 +12385,7 @@ async function decorateMsgsRaw(c, rows) {
 		rx.set(r.message_id, [...rx.get(r.message_id) ?? [], {
 			emoji: r.emoji,
 			count: r.n,
-			mine: !!r.mine,
+			mine: r.actors ? r.actors.has(u?.id) : !!r.mine,
 			who
 		}]);
 	}
@@ -12362,7 +12433,7 @@ async function decorateMsgsRaw(c, rows) {
 				shared: !m.redpack_id,
 				cover: !expired && m.redpack_id && m.image_key ? `/img/${m.image_key}` : null
 			},
-			meme_id: m.meme_id ?? null,
+			meme_id: hiddenPosts.has(m.meme_id) ? null : m.meme_id ?? null,
 			road_id: m.deleted ? null : roadIds.get(m.id) ?? null
 		};
 	});
@@ -12384,13 +12455,13 @@ app.get("/api/chat/groups", async (c) => {
 	const { results } = await c.env.DB.prepare(`SELECT g.id, g.name, g.avatar, g.is_default, g.created_at, cm.last_read, cm.muted, cm.pinned, g.notice, g.notice_at, (SELECT open_apply FROM chat_group_policy p WHERE p.group_id=g.id) AS internal_open,
        g.member_count-(SELECT COUNT(*) FROM chat_members bm JOIN users bu ON bu.id=bm.user_id WHERE bm.group_id=g.id AND bu.kind='bot') AS members,
        (SELECT COUNT(*) FROM chat_members om JOIN users ou ON ou.id = om.user_id WHERE om.group_id = g.id AND ou.kind='user' AND ou.last_seen > ?3) AS online,
-       (SELECT COUNT(*) FROM (SELECT 1 FROM chat_messages m WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.created_at>=cm.joined_at AND m.deleted = 0 AND m.user_id != ?1 LIMIT 100)) AS unread,
+       (SELECT COUNT(*) FROM (SELECT 1 FROM chat_messages m WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.created_at>=cm.joined_at AND m.deleted = 0 AND m.user_id != ?1 AND ${mainStreamSql("m")} LIMIT 100)) AS unread,
        (SELECT COUNT(*) FROM (SELECT 1 FROM chat_messages m INDEXED BY idx_chat_msg_at_unread WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.deleted = 0 AND m.user_id != ?1
-          AND m.created_at>=cm.joined_at AND instr(m.body,'@') > 0 AND (m.body LIKE ?2 ESCAPE '\\' OR EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id=m.id AND am.user_id=?1)) LIMIT 20)) AS at_me,
+          AND m.created_at>=cm.joined_at AND instr(m.body,'@') > 0 AND (m.body LIKE ?2 ESCAPE '\\' OR EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id=m.id AND am.user_id=?1)) AND ${mainStreamSql("m")} LIMIT 20)) AS at_me,
        l.id AS last_id, l.body AS last_body, l.image_key AS last_image, l.deleted AS last_deleted, l.created_at AS last_at,
-       lu.username AS last_by, lu.name AS last_by_name
+       lu.username AS last_by, CASE WHEN l.system_kind='chat_bot' THEN COALESCE(lu.nick,lu.name) ELSE lu.name END AS last_by_name
      FROM chat_members cm JOIN chat_groups g ON g.id = cm.group_id
-     LEFT JOIN chat_messages l ON l.id = (SELECT MAX(id) FROM chat_messages WHERE group_id = g.id) AND l.created_at>=cm.joined_at AND l.id>=${CHAT_HISTORY_FLOOR}
+     LEFT JOIN chat_messages l ON l.id = (SELECT lm.id FROM chat_messages lm WHERE lm.group_id = g.id AND ${mainStreamSql("lm")} ORDER BY lm.id DESC LIMIT 1) AND l.created_at>=cm.joined_at AND l.id>=${CHAT_HISTORY_FLOOR}
      LEFT JOIN users lu ON lu.id = l.user_id
      WHERE cm.user_id = ?1 ORDER BY cm.pinned DESC, g.is_default DESC, COALESCE(l.created_at, g.created_at) DESC`).bind(u.id, `%@${likeEsc(u.username)}%`, now() - 300).all();
 	const dmUnread = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM (
@@ -12562,16 +12633,18 @@ app.get("/api/chat/groups/:id/members", async (c) => {
 	// 匿名群：除站长外只给对外身份，没有入群时间、在线状态，也不能按真名搜
 	if (anonGroup && !seesAnonGroup(c.env, viewer)) {
 		const list = await anonRoster(c, g.id), q = (c.req.query("q") ?? "").trim().toLowerCase();
-		const bots = c.req.query("view") === "mention" ? (await c.env.DB.prepare(`SELECT u.username,u.name,u.avatar FROM chat_bot_installations i
-      JOIN users u ON u.id=i.bot_id AND u.kind='bot' AND u.disabled=0 WHERE i.group_id=? AND i.enabled=1 ORDER BY i.created_at,i.id`).bind(g.id).all()).results.map((b) => ({ ...b, anon: null })) : [];
+		const bots = c.req.query("view") === "mention" ? (await c.env.DB.prepare(`SELECT u.username,COALESCE(u.nick,u.name) AS name,u.avatar FROM chat_group_bot_identity identity
+      JOIN users u ON u.id=identity.bot_id AND u.kind='bot' AND u.disabled=0 WHERE identity.group_id=?
+      AND EXISTS(SELECT 1 FROM chat_bot_installations i WHERE i.group_id=identity.group_id AND i.enabled=1)`).bind(g.id).all()).results.map((b) => ({ ...b, anon: null })) : [];
 		const total = (await c.env.DB.prepare("SELECT member_count-(SELECT COUNT(*) FROM chat_members bm JOIN users bu ON bu.id=bm.user_id WHERE bm.group_id=g.id AND bu.kind='bot') AS n FROM chat_groups g WHERE id=?").bind(g.id).first())?.n ?? list.length;
 		return c.json({ group: { id: g.id, name: g.name, is_default: !!g.is_default }, members: [...bots, ...list.filter((m) => !q || String(m.name || m.username).toLowerCase().includes(q))], now: t, total, online: 0, more: false, anon_roster: true });
 	}
 	if (c.req.query("view") === "mention") {
 		const [members, bots] = await c.env.DB.batch([c.env.DB.prepare(`SELECT u.id, u.username, u.name, u.avatar FROM chat_members cm
        JOIN users u ON u.id = cm.user_id WHERE cm.group_id = ? AND u.kind='user'
-       ORDER BY (u.last_seen > ?) DESC, cm.joined_at ASC, cm.rowid ASC LIMIT 300`).bind(g.id, t - 180), c.env.DB.prepare(`SELECT u.username,u.name,u.avatar FROM chat_bot_installations i
-      JOIN users u ON u.id=i.bot_id AND u.kind='bot' AND u.disabled=0 WHERE i.group_id=? AND i.enabled=1 ORDER BY i.created_at,i.id`).bind(g.id)]);
+       ORDER BY (u.last_seen > ?) DESC, cm.joined_at ASC, cm.rowid ASC LIMIT 300`).bind(g.id, t - 180), c.env.DB.prepare(`SELECT u.username,COALESCE(u.nick,u.name) AS name,u.avatar FROM chat_group_bot_identity identity
+      JOIN users u ON u.id=identity.bot_id AND u.kind='bot' AND u.disabled=0 WHERE identity.group_id=?
+      AND EXISTS(SELECT 1 FROM chat_bot_installations i WHERE i.group_id=identity.group_id AND i.enabled=1)`).bind(g.id)]);
 		return c.json({ members: [...bots.results, ...(anonGroup ? await tagMembers(c, g.id, members.results, true) : members.results.map(({ id, ...m }) => m))] });
 	}
 	const manage = c.req.query("view") === "manage";
@@ -12802,7 +12875,47 @@ app.get("/api/chat/groups/:id/files", async (c) => {
 	});
 });
 app.get("/api/chat/groups/:id/messages", async (c) => {
-	const { g } = await needMember(c, groupId(c));
+	const gid = groupId(c);
+	const view = await readChatHistory(c, gid, async (scoped, realtime) =>
+		finalizeChatMessageView(scoped, gid, await chatHistory(scoped, gid, realtime)));
+	c.set("chatMessageViewFinalized", true);
+	return c.json(view);
+});
+app.get("/api/chat/groups/:id/realtime-messages", async (c) => {
+	c.header("Cache-Control", "private, no-store");
+	const gid = Number(c.req.param("id"));
+	const raw = c.req.query("ids") ?? "";
+	const generation = c.req.query("generation") ?? "";
+	if (!/^[1-9]\d*$/.test(c.req.param("id")) || !Number.isSafeInteger(gid)
+		|| !/^[1-9]\d{0,15}(?:,[1-9]\d{0,15}){0,31}$/.test(raw) || !/^[a-f0-9]{64}$/.test(generation)) {
+		return fail(400, "实时消息查询参数无效", "chat_realtime_invalid");
+	}
+	const ids = [...new Set(raw.split(",").map(Number))];
+	if (!ids.every(Number.isSafeInteger)) return fail(400, "实时消息编号无效", "chat_realtime_invalid");
+	const view = await readChatRealtimeMessages(c, gid, generation, async (scoped, access) => {
+		const { DB: db } = scoped.env, { joinedAt, historyFloor } = access;
+		const { results } = await db.prepare(`${CHAT_SELECT}
+			WHERE x.group_id=? AND x.created_at>=? AND x.id>=? AND x.id IN (SELECT value FROM json_each(?))`)
+			.bind(gid, joinedAt, historyFloor, JSON.stringify(ids)).all();
+		if (results.length !== ids.length) return fail(404, "消息不存在或已超出可见范围", "chat_realtime_message_unavailable");
+		const byId = new Map(results.map(row => [row.id, row]));
+		const rows = ids.map(id => byId.get(id));
+		const [messages, commandIds] = await Promise.all([
+			decorateMsgs(scoped, rows, { joinedAt, historyFloor }),
+			chatCommandIds(db, access.user.id, rows.filter(row => row.user_id === access.user.id).map(row => row.id))
+		]);
+		const items = messages.map(message => ({
+			...message,
+			floor: byId.get(message.id).seq,
+			...commandIds.has(message.id) ? { command_id: commandIds.get(message.id) } : {}
+		}));
+		return finalizeChatMessageView(scoped, gid, { items });
+	});
+	c.set("chatMessageViewFinalized", true);
+	return c.json(view);
+});
+async function chatHistory(c, gid, realtime) {
+	const { u, g } = await needMember(c, gid);
 	const MAX = Number.MAX_SAFE_INTEGER;
 	const after = intIn(c.req.query("after"), 0, MAX, 0);
 	const before = intIn(c.req.query("before"), 0, MAX, 0);
@@ -12813,32 +12926,32 @@ app.get("/api/chat/groups/:id/messages", async (c) => {
 	let rows;
 	let more;
 	let moreAfter;
-	const updates = after && since ? db.prepare(`${CHAT_UPDATES_SELECT} WHERE x.group_id = ? AND x.id <= ? AND x.id>=${g.history_floor} AND x.updated_at >= ? AND x.created_at>=? ORDER BY x.id LIMIT 200`).bind(g.id, after, since, g.joined_at) : null;
+	const updates = after && since ? db.prepare(`${CHAT_UPDATES_SELECT} WHERE x.group_id = ? AND x.id <= ? AND x.id>=${g.history_floor} AND x.updated_at >= ? AND x.created_at>=? AND ${CHAT_MAIN} ORDER BY x.id LIMIT 200`).bind(g.id, after, since, g.joined_at) : null;
 	const skipTotal = after > 0 && !around && !(until && before) && c.req.query("include_total") === "0";
 	const totalQuery = skipTotal ? null : db.prepare("SELECT MAX(seq) AS total FROM chat_messages WHERE group_id = ?").bind(g.id);
 	let changed = [];
 	let stat = null;
 	let pollBatched = false;
 	if (around) {
-		const [up, down] = await db.batch([db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id <= ? AND x.id>=${g.history_floor} AND x.created_at>=? ORDER BY x.id DESC LIMIT 26`).bind(g.id, around, g.joined_at), db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id > ? AND x.id>=${g.history_floor} AND x.created_at>=? ORDER BY x.id ASC LIMIT 26`).bind(g.id, around, g.joined_at)]);
+		const [up, down] = await db.batch([db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id <= ? AND x.id>=${g.history_floor} AND x.created_at>=? AND ${CHAT_MAIN} ORDER BY x.id DESC LIMIT 26`).bind(g.id, around, g.joined_at), db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id > ? AND x.id>=${g.history_floor} AND x.created_at>=? AND ${CHAT_MAIN} ORDER BY x.id ASC LIMIT 26`).bind(g.id, around, g.joined_at)]);
 		const a = up.results;
 		const b = down.results;
 		more = a.length > 25;
 		moreAfter = b.length > 25;
 		rows = [...a.slice(0, 25).reverse(), ...b.slice(0, 25)];
 	} else if (until && before) {
-		rows = (await db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id < ? AND x.id >= ? AND x.created_at>=? ORDER BY x.id DESC LIMIT 400`).bind(g.id, before, Math.max(g.history_floor, until), g.joined_at).all()).results;
+		rows = (await db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id < ? AND x.id >= ? AND x.created_at>=? AND ${CHAT_MAIN} ORDER BY x.id DESC LIMIT 400`).bind(g.id, before, Math.max(g.history_floor, until), g.joined_at).all()).results;
 		const last = rows[rows.length - 1];
 		more = !!await db.prepare(`SELECT 1 FROM chat_messages WHERE group_id = ? AND id < ? AND id>=${g.history_floor} AND created_at>=? LIMIT 1`).bind(g.id, last ? last.id : before, g.joined_at).first();
 		if (last && last.id <= until) {
-			const ctx = (await db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id < ? AND x.id>=${g.history_floor} AND x.created_at>=? ORDER BY x.id DESC LIMIT 10`).bind(g.id, last.id, g.joined_at).all()).results;
+			const ctx = (await db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id < ? AND x.id>=${g.history_floor} AND x.created_at>=? AND ${CHAT_MAIN} ORDER BY x.id DESC LIMIT 10`).bind(g.id, last.id, g.joined_at).all()).results;
 			rows.push(...ctx);
 			more = ctx.length === 10;
 		}
 		rows.reverse();
 	} else if (after) {
 		const batch = await db.batch([
-			db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id > ? AND x.id>=${g.history_floor} AND x.created_at>=? ORDER BY x.id ASC LIMIT 101`).bind(g.id, after, g.joined_at),
+			db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id > ? AND x.id>=${g.history_floor} AND x.created_at>=? AND ${CHAT_MAIN} ORDER BY x.id ASC LIMIT 101`).bind(g.id, after, g.joined_at),
 			...updates ? [updates] : [],
 			...totalQuery ? [totalQuery] : []
 		]);
@@ -12849,17 +12962,20 @@ app.get("/api/chat/groups/:id/messages", async (c) => {
 		more = rows.length > 100;
 		rows = rows.slice(0, 100);
 	} else {
-		rows = (await db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND (?2 = 0 OR x.id < ?2) AND x.id>=${g.history_floor} AND x.created_at>=?4 ORDER BY x.id DESC LIMIT ?3`).bind(g.id, before, 41, g.joined_at).all()).results;
+		rows = (await db.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND (?2 = 0 OR x.id < ?2) AND x.id>=${g.history_floor} AND x.created_at>=?4 AND ${CHAT_MAIN} ORDER BY x.id DESC LIMIT ?3`).bind(g.id, before, 41, g.joined_at).all()).results;
 		more = rows.length > CHAT_PAGE;
 		rows = rows.slice(0, CHAT_PAGE).reverse();
 	}
 	if (!pollBatched && updates) changed = (await updates.all()).results;
 	if (!pollBatched && totalQuery) stat = await totalQuery.first();
-	const items = (await decorateMsgs(c, rows)).map((m, i) => ({
+	const commandIds = realtime ? await chatCommandIds(db, u.id, [...rows, ...changed].filter(m => m.user_id === u.id).map(m => m.id)) : new Map();
+	const bounds = { joinedAt: g.joined_at, historyFloor: g.history_floor };
+	const items = (await decorateMsgs(c, rows, bounds)).map((m, i) => ({
 		...m,
+		...commandIds.has(m.id) ? { command_id: commandIds.get(m.id) } : {},
 		floor: rows[i].seq
 	}));
-	return c.json({
+	return {
 		group: {
 			id: g.id,
 			name: g.name,
@@ -12868,14 +12984,15 @@ app.get("/api/chat/groups/:id/messages", async (c) => {
 			history_floor: g.history_floor
 		},
 		items,
-		changed: await decorateMsgs(c, changed),
+		changed: (await decorateMsgs(c, changed, bounds)).map(m => commandIds.has(m.id) ? { ...m, command_id: commandIds.get(m.id) } : m),
 		more,
 		...moreAfter !== void 0 ? { more_after: moreAfter } : {},
 		...!skipTotal ? { total: stat?.total ?? 0 } : {},
 		last_read: g.last_read,
-		now: now()
-	});
-});
+		now: now(),
+		...realtime
+	};
+}
 app.get("/api/chat/groups/:id/search", async (c) => {
 	const { g } = await needMember(c, groupId(c));
 	const q = (c.req.query("q") ?? "").trim().slice(0, 50);
@@ -12960,7 +13077,37 @@ async function chatDup(c, gid, uid, body, replyTo, img, retry, joinedAt) {
 	};
 }
 app.post("/api/chat/groups/:id/messages", async (c) => {
+	assertChatCommandUser(c);
 	const { u, g } = await needMember(c, groupId(c));
+	const command = await readChatCommand(c, g.id, CHAT_BODY_MAX, MAX_UPLOAD);
+	if (!command) return createChatMessage(c, u, g, null);
+	await assertCurrentAccess(c, u.id, g.id);
+	const replay = async () => {
+		const id = await findChatCommand(c.env.DB, u.id, g.id, command);
+		if (!id) return null;
+		const currentUser = await findSessionUser(c.env.DB, command.sessionId);
+		if (!currentUser || currentUser.id !== u.id || (command.activationRequired && !currentUser.main_activated_at)) fail(403, "群聊访问权限已变化，请刷新后重试");
+		c.set("user", currentUser);
+		const { g: current } = await needMember(c, g.id);
+		await assertCurrentAccess(c, u.id, g.id);
+		return sentChatMessage(c, current, id, command, true);
+	};
+	const existing = await replay().catch(error => {
+		if (chatCommandStoreMissing(error)) return undefined;
+		throw error;
+	});
+	if (existing === undefined) return createChatMessage(c, u, g, null);
+	if (existing) return existing;
+	try {
+		return await createChatMessage(c, u, g, command);
+	} catch (error) {
+		const concurrent = await replay();
+		if (concurrent) return concurrent;
+		if (String(error).includes("NOT NULL constraint failed: chat_realtime_commands.command_id")) fail(403, "群聊发送权限已变化，请刷新后重试");
+		throw error;
+	}
+});
+async function createChatMessage(c, u, g, command) {
 	if (u.silenced) fail(403, "你在 linux.do 处于禁言状态");
 	await needNotLimited(c, u, "chat");
 	const db = c.env.DB;
@@ -12979,9 +13126,11 @@ app.post("/api/chat/groups/:id/messages", async (c) => {
 	};
 	let media = [];
 	let favoriteGuard = null;
+	let botSpace = false;
 	if ((c.req.header("content-type") ?? "").includes("multipart/form-data")) {
 		const form = await c.req.formData();
 		body = String(form.get("body") ?? "");
+		botSpace = form.get("bot_space") === "1";
 		replyTo = intIn(form.get("reply_to"), 0, Number.MAX_SAFE_INTEGER, 0);
 		if (rateOn(c) && rate?.last && t - rate.last < 1) fail(429, "慢一点");
 		if (rateOn(c) && (rate?.n ?? 0) >= 30) fail(429, "发得太快了，歇一会儿");
@@ -12994,10 +13143,11 @@ app.post("/api/chat/groups/:id/messages", async (c) => {
 	} else {
 		const b = await jsonBody(c);
 		body = String(b.body ?? "");
+		botSpace = b.bot_space === true;
 		replyTo = intIn(b.reply_to, 0, Number.MAX_SAFE_INTEGER, 0);
 		const m0 = Array.isArray(b.media) ? b.media[0] : void 0;
 		const img0 = m0 ? String(m0.poster || m0.key || "") || null : null;
-		const dup = await chatDup(c, g.id, u.id, body.replace(/\r/g, "").trim().slice(0, CHAT_BODY_MAX), replyTo, img0, !!b.retry, g.joined_at);
+		const dup = command ? null : await chatDup(c, g.id, u.id, body.replace(/\r/g, "").trim().slice(0, CHAT_BODY_MAX), replyTo, img0, !!b.retry, g.joined_at);
 		if (dup) return c.json({
 			message: dup,
 			dup: true
@@ -13010,6 +13160,7 @@ app.post("/api/chat/groups/:id/messages", async (c) => {
 			media = await prepareMedia(c, u.id, b.media, true);
 		}
 	}
+	const botCommandBody = body;
 	body = body.replace(/\r/g, "").trim().slice(0, CHAT_BODY_MAX);
 	if (!body && !file && !media.length) fail(400, "说点什么吧");
 	// 匿名群：引用名字、站长 @ 的真名按对外身份重写；「@角色名」解析成真实成员（复读口令、收藏快捷发送不含引用，不受影响）
@@ -13049,37 +13200,56 @@ app.post("/api/chat/groups/:id/messages", async (c) => {
 		w: dims.w,
 		h: dims.h
 	}] : [];
-	const botEvent = botCommandInsert(db, g.id, body, t, !!c.env.CHAT_BOT_WEBHOOK_KEY);
+	const botEvent = botCommandInsert(db, g.id, botCommandBody, t, !!c.env.CHAT_BOT_WEBHOOK_KEY, new URL(c.req.url).origin);
+	const shared = sharedPacket(body);
+	const beforeMessage = [
+		...command ? [beginChatCommand(db, u.id, g, command, t)] : [],
+		...favoriteGuard ? [favoriteGuard] : []
+	];
 	const committed = await commitUploadContent(db, u.id, legacyUpload ? [legacyUpload] : mediaKeys(media), [
-		...favoriteGuard ? [favoriteGuard] : [],
+		...beforeMessage,
 		db.prepare(`INSERT INTO chat_messages (group_id, user_id, body, image_key, width, height, media, reply_to, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(g.id, u.id, body, key, key ? dims.w || null : null, key ? dims.h || null : null, mediaJson, replyTo || null, t, t),
-		...botEvent ? [botEvent.statement] : [],
-		...chatRoadStatements(db, null, body, roadAttachments, t)
+		...command ? [finishChatCommand(db, u.id, command)] : [],
+		...(botEvent?.statements ?? []),
+		...chatRoadStatements(db, null, body, roadAttachments, t),
+		...command && shared ? [chatCommandSharedPacket(db, u.id, command, shared)] : [],
+		...insertNewMessageMentions(db, g.id, mentioned),
+		// 在 BOT 空间里发的消息、/help 这类由群机器人直接回应的指令留在侧栏（触发回调的指令由迁移 0240 的触发器登记）；
+		// 同一事务里本人在本群本秒发的最后一条就是刚插入的这条
+		...botSpace || botEvent?.id === null ? [db.prepare(`INSERT OR IGNORE INTO chat_bot_space_messages(message_id,group_id,source)
+     SELECT id,group_id,? FROM chat_messages WHERE group_id=? AND user_id=? AND created_at=? AND redpack_id IS NULL ORDER BY id DESC LIMIT 1`).bind(botSpace ? "panel" : "command", g.id, u.id, t)] : [],
 	]).catch((error) => {
 		if (String(error).includes("favorite_source_changed")) fail(409, "来源消息已变化，请重新打开收藏");
 		throw error;
 	});
-	const id = committed[favoriteGuard ? 1 : 0].results[0].id;
-	if (botEvent && committed[favoriteGuard ? 2 : 1].results.length) c.executionCtx.waitUntil(deliverBotEvent(c.env, botEvent.id).catch(() => console.error("chat_bot_delivery_failed")));
-	const shared = sharedPacket(body);
-	if (shared) await db.batch(sharedPacketStatements(db, id, body, shared));
-	if (mentioned.length) await db.batch(mentionStatements(db, id, mentioned));
+	const id = committed[beforeMessage.length].results[0].id;
+	const botIndex = beforeMessage.length + (command ? 2 : 1);
+	if (botEvent?.id && committed[botIndex].results.length) c.executionCtx.waitUntil(deliverBotEvent(c.env, botEvent.id).catch(() => console.error("chat_bot_delivery_failed")));
+	if (!command && shared) await db.batch(sharedPacketStatements(db, id, body, shared));
 	c.executionCtx.waitUntil(handleNativeGameMessage(c, {
 		id,
 		group_id: g.id,
 		reply_to: replyTo,
 		body
 	}, u).catch(() => console.error("ldc_chat_result_write_failed")));
-	const [full, floor] = await db.batch([db.prepare(`${CHAT_SELECT} WHERE x.id = ?`).bind(id), db.prepare("SELECT seq AS n FROM chat_messages WHERE id = ?").bind(id)]);
-	const [message] = await decorateMsgs(c, full.results);
+	return sentChatMessage(c, g, id, command);
+}
+async function sentChatMessage(c, g, id, command, dup = false) {
+	const row = await c.env.DB.prepare(`${CHAT_SELECT} WHERE x.id=? AND x.group_id=?`).bind(id, g.id).first();
+	if (!row) fail(404, "原消息不存在");
+	assertChatHistory(g, row.id, row.created_at);
+	const [[message], botSpace] = await Promise.all([decorateMsgs(c, [row], { joinedAt: g.joined_at, historyFloor: g.history_floor }), botSpaceIds(c.env.DB, g.id, [row.id])]);
 	return c.json({ message: {
 		...message,
-		floor: floor.results[0].n
-	} });
-});
-async function chatMessage(c) {
+		floor: row.seq,
+		...command ? { command_id: command.id } : {},
+		...botSpace.has(row.id) ? { bot_space: true } : {}
+	}, ...dup ? { dup: true } : {} });
+}
+async function chatMessage(c, checkCommandUser = false) {
 	const u = needUser(c);
+	if (checkCommandUser) assertChatCommandUser(c, u.id);
 	const id = intIn(c.req.param("id"), 0, Number.MAX_SAFE_INTEGER, 0);
 	const m = await c.env.DB.prepare(`${CHAT_SELECT} WHERE x.id = ?`).bind(id).first();
 	if (!m) fail(404, "消息不存在");
@@ -13092,6 +13262,32 @@ async function chatMessage(c) {
 		g
 	};
 }
+async function chatMutationResponse(c, command) {
+	const user = await findSessionUser(c.env.DB, command.sessionId);
+	if (!user || user.id !== command.uid || (command.activationRequired && !user.main_activated_at)) fail(403, "群聊操作权限已变化，请刷新后重试");
+	c.set("user", user);
+	const { u, m, g } = await chatMessage(c);
+	if (m.group_id !== command.groupId) fail(409, "消息状态已变化，请刷新后重试");
+	await assertCurrentAccess(c, u.id, g.id);
+	if (command.kind === "retract") {
+		if (u.id !== m.user_id && !isChatAdmin(u)) fail(403, "没有权限");
+		return c.json({ ok: true });
+	}
+	if (command.kind === "edit") {
+		if (u.id !== m.user_id) fail(403, "只能改自己的消息");
+	} else await needNotLimited(c, u, "react");
+	const [message] = await decorateMsgs(c, [m], { joinedAt: g.joined_at, historyFloor: g.history_floor });
+	const result = await finalizeChatMessageView(c, g.id, {
+		message: command.kind === "reaction" ? message : { ...message, floor: m.seq }
+	});
+	c.set("chatMessageViewFinalized", true);
+	return c.json(result);
+}
+async function chatPacketMutationConflict(c, command, reason) {
+	// 同一请求可能刚编辑出红包或复读口令，提交回执后应回读当前结果。
+	if (command && await findChatMutation(c.env.DB, command)) return chatMutationResponse(c, command);
+	return fail(409, reason);
+}
 function packetSnapshotView(raw) {
 	if (!raw) return null;
 	const s = JSON.parse(raw);
@@ -13100,7 +13296,7 @@ function packetSnapshotView(raw) {
 }
 async function packetImage(c, p) {
 	if (!p.post_id) return null;
-	const m = await c.env.DB.prepare("SELECT * FROM memes WHERE id=? AND hidden=0").bind(p.post_id).first();
+	const m = await c.env.DB.prepare(`SELECT * FROM memes m WHERE id=? AND hidden=0 AND ${autumnVisibleSql(false)}`).bind(p.post_id).first();
 	if (!m) return null;
 	const im = galleryOf(m)[p.image_index];
 	if (!im?.u || im.k === "v" || im.k === "f") return null;
@@ -13589,6 +13785,7 @@ app.post("/api/chat/messages/:id/to-post", async (c) => {
 	if (m.deleted) fail(400, "消息已撤回");
 	await needNotLimited(c, me, "post");
 	if (m.meme_id) {
+		if (await hidesAutumnPost(c,m.meme_id)) fail(404,"内容不存在");
 		if (await c.env.DB.prepare("SELECT 1 FROM memes WHERE id = ? AND hidden = 0").bind(m.meme_id).first()) return c.json({
 			id: m.meme_id,
 			existed: true
@@ -13602,6 +13799,8 @@ app.post("/api/chat/messages/:id/to-post", async (c) => {
 	if(chatMediaExpired(m.created_at,src.length>0))fail(404,"群聊附件已超过七天，无法转成帖子");
 	const me2 = await postGate(c);
 	const f = await jsonBody(c);
+	const tags = parseTags(f.tags);
+	const autumnTagIds = await validateAutumnTags(c.env.DB, f.autumn_tag_ids, hasAutumnParent(tags));
 	// 匿名发的消息只能记在转发人名下，否则帖子作者会暴露发言者
 	const anonMsg = isAnonGroup(m.group_id) && (await c.env.DB.prepare("SELECT anon FROM anon_messages WHERE message_id=?").bind(m.id).first())?.anon !== 0;
 	const u = (f.as === "me" || anonMsg || m.user_id === me2.id ? null : await c.env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(m.user_id).first()) ?? me2;
@@ -13615,18 +13814,15 @@ app.post("/api/chat/messages/:id/to-post", async (c) => {
 		const gallery = socialPostGallery(data);
 		const content = socialCaption(data.description).slice(0, 1e4);
 		const out = await c.env.DB.batch([
-			c.env.DB.prepare(`INSERT INTO memes(title,content,image_url,width,height,gallery,source_url,author_id,author_name,kind,spoiler,created_at,ai_off)
-        SELECT '',?,?,?,?,?,?,?,?,?,?,?,1 WHERE EXISTS(SELECT 1 FROM chat_messages WHERE id=? AND deleted=0 AND meme_id IS ?)`).bind(content, gallery[0]?.u || null, gallery[0]?.w || null, gallery[0]?.h || null, gallery.length ? JSON.stringify(gallery) : null, link.url, u.id, u.username, gallery.length ? "image" : "text", data.sensitive ? 1 : 0, now(), m.id, m.meme_id ?? null),
+			c.env.DB.prepare(`INSERT INTO memes(title,content,image_url,width,height,gallery,source_url,author_id,author_name,kind,spoiler,created_at,ai_off,autumn_tag_ids)
+        SELECT '',?,?,?,?,?,?,?,?,?,?,?,1,? WHERE EXISTS(SELECT 1 FROM chat_messages WHERE id=? AND deleted=0 AND meme_id IS ?)`).bind(content, gallery[0]?.u || null, gallery[0]?.w || null, gallery[0]?.h || null, gallery.length ? JSON.stringify(gallery) : null, link.url, u.id, u.username, gallery.length ? "image" : "text", data.sensitive ? 1 : 0, now(), autumnTagIds, m.id, m.meme_id ?? null),
 			c.env.DB.prepare("UPDATE chat_messages SET meme_id=last_insert_rowid(),updated_at=? WHERE id=? AND changes()=1").bind(now(), m.id),
 			c.env.DB.prepare("UPDATE memes SET image_url=replace(image_url,'__MEME_ID__',id),gallery=replace(gallery,'__MEME_ID__',id) WHERE id=last_insert_rowid() AND changes()=1"),
+			c.env.DB.prepare("INSERT OR IGNORE INTO meme_tags SELECT last_insert_rowid(),value FROM json_each(?) WHERE changes()=1").bind(JSON.stringify(tags)),
 			c.env.DB.prepare("SELECT meme_id FROM chat_messages WHERE id=?").bind(m.id)
 		]);
-		const id = Number(out[3].results[0]?.meme_id);
+		const id = Number(out[4].results[0]?.meme_id);
 		if (!id) fail(409, "消息状态已变化，请刷新后重试");
-		if (out[0].meta.changes) {
-			const tags = parseTags(f.tags);
-			if (tags.length) await c.env.DB.batch(tags.map((tag) => c.env.DB.prepare("INSERT OR IGNORE INTO meme_tags VALUES (?,?)").bind(id, tag)));
-		}
 		return c.json({
 			id,
 			existed: !out[0].meta.changes,
@@ -13673,7 +13869,7 @@ app.post("/api/chat/messages/:id/to-post", async (c) => {
 			items,
 			kind: "image",
 			spoiler: false,
-			tags: parseTags(f.tags)
+			tags, autumnTagIds
 		}, mediaKeys(items), {
 			message: m,
 			uploaderId: me2.id
@@ -13692,50 +13888,71 @@ app.post("/api/chat/messages/:id/to-post", async (c) => {
 	}
 });
 app.delete("/api/chat/messages/:id", async (c) => {
-	const { u, m } = await chatMessage(c);
-	if (m.deleted) return c.json({ ok: true });
+	const { u, m, g } = await chatMessage(c, true);
+	const command = await readChatMutation(c, u.id, m, "retract");
+	if (command?.replay) return chatMutationResponse(c, command);
+	if (m.deleted && !command) return c.json({ ok: true });
 	if (u.id !== m.user_id && !isChatAdmin(u)) fail(403, "没有权限");
-	if (u.id === m.user_id && m.body && await c.env.DB.prepare(`SELECT 1 FROM chat_messages m WHERE m.id=? AND EXISTS(SELECT 1 FROM chat_redpacks rp JOIN chat_messages rx ON rx.id=rp.message_id WHERE rp.mode='phrase' AND rp.phrase=m.body AND rx.group_id=m.group_id AND rx.id<m.id AND rx.deleted=0)`).bind(m.id).first()) fail(409, "复读红包口令发出后不能撤回");
-	if (m.redpack_id || sharedPacket(m.body) || await c.env.DB.prepare("SELECT 1 FROM chat_redpacks WHERE message_id=?").bind(m.id).first()) fail(409, "红包发出后不能撤回，领取和发放记录将保留");
-	await c.env.DB.batch([
-		c.env.DB.prepare("UPDATE chat_messages SET deleted = 1, body = '', updated_at = ? WHERE id = ?").bind(now(), m.id),
-		c.env.DB.prepare("DELETE FROM chat_reactions WHERE message_id = ?").bind(m.id),
-		c.env.DB.prepare("DELETE FROM chat_boosts WHERE message_id = ?").bind(m.id),
-		c.env.DB.prepare("UPDATE road_items SET source_hidden = 1, updated_at = ? WHERE source_msg_id = ?").bind(now(), m.id),
-		c.env.DB.prepare("UPDATE chat_title_raffles SET status='cancelled' WHERE packet_id=? AND status='open'").bind(m.redpack_id)
-	]);
+	const db = c.env.DB;
+	const t = now();
+	if (m.deleted) {
+		await writeChatMutation(db, g, m, command, t, []);
+		return chatMutationResponse(c, command);
+	}
+	if (u.id === m.user_id && m.body && await db.prepare(`SELECT 1 FROM chat_messages m WHERE m.id=? AND ${CHAT_PHRASE_LOCK_SQL}`).bind(m.id).first()) return chatPacketMutationConflict(c, command, "复读红包口令发出后不能撤回");
+	if (["chat_poll","chat_rollcall"].includes(m.system_kind)) fail(409,"群活动公告不能撤回，请在侧栏结束活动");
+	if (m.redpack_id || sharedPacket(m.body) || await c.env.DB.prepare("SELECT 1 FROM chat_redpacks WHERE message_id=?").bind(m.id).first()) return chatPacketMutationConflict(c, command, "红包发出后不能撤回，领取和发放记录将保留");
+	const writes = [
+		db.prepare("UPDATE chat_messages SET deleted = 1, body = '', updated_at = ? WHERE id = ?").bind(t, m.id),
+		db.prepare("DELETE FROM chat_reactions WHERE message_id = ?").bind(m.id),
+		db.prepare("DELETE FROM chat_boosts WHERE message_id = ?").bind(m.id),
+		db.prepare("UPDATE road_items SET source_hidden = 1, updated_at = ? WHERE source_msg_id = ?").bind(t, m.id),
+		db.prepare("UPDATE chat_title_raffles SET status='cancelled' WHERE packet_id=? AND status='open'").bind(m.redpack_id)
+	];
+	if (command) {
+		if (!await writeChatMutation(db, g, m, command, t, writes)) return chatMutationResponse(c, command);
+	} else await db.batch(writes);
 	const keys = [.../* @__PURE__ */ new Set([...m.image_key ? [m.image_key] : [], ...mediaKeys(msgMedia(m) ?? [])])];
 	if (keys.length) await c.env.BUCKET.delete(keys);
-	return c.json({ ok: true });
+	return command ? chatMutationResponse(c, command) : c.json({ ok: true });
 });
 app.patch("/api/chat/messages/:id", async (c) => {
-	const { u, m } = await chatMessage(c);
+	const { u, m, g } = await chatMessage(c, true);
+	if (["chat_poll","chat_rollcall"].includes(m.system_kind)) fail(409,"群活动公告不能编辑");
+	const readBody = async () => String((await jsonBody(c)).body ?? "").replace(/\r/g, "").trim().slice(0, CHAT_BODY_MAX);
+	const command = await readChatMutation(c, u.id, m, "edit", readBody);
+	if (command?.replay) return chatMutationResponse(c, command);
 	if (m.deleted) fail(400, "消息已撤回");
-	if (m.redpack_id || sharedPacket(m.body) || await c.env.DB.prepare("SELECT 1 FROM chat_redpacks WHERE message_id=?").bind(m.id).first()) fail(409, "红包发出后不能编辑或撤回");
+	if (m.redpack_id || sharedPacket(m.body) || await c.env.DB.prepare("SELECT 1 FROM chat_redpacks WHERE message_id=?").bind(m.id).first()) return chatPacketMutationConflict(c, command, "红包发出后不能编辑或撤回");
 	if (u.id !== m.user_id) fail(403, "只能改自己的消息");
-	if (u.id === m.user_id && m.body && await c.env.DB.prepare(`SELECT 1 FROM chat_messages m WHERE m.id=? AND EXISTS(SELECT 1 FROM chat_redpacks rp JOIN chat_messages rx ON rx.id=rp.message_id WHERE rp.mode='phrase' AND rp.phrase=m.body AND rx.group_id=m.group_id AND rx.id<m.id AND rx.deleted=0)`).bind(m.id).first()) fail(409, "复读红包口令发出后不能编辑");
-	let body = String((await jsonBody(c)).body ?? "").replace(/\r/g, "").trim().slice(0, CHAT_BODY_MAX);
+	if (m.body && await c.env.DB.prepare(`SELECT 1 FROM chat_messages m WHERE m.id=? AND ${CHAT_PHRASE_LOCK_SQL}`).bind(m.id).first()) return chatPacketMutationConflict(c, command, "复读红包口令发出后不能编辑");
+	let body = command?.value ?? await readBody();
 	if (!body && !m.image_key) fail(400, "说点什么吧");
 	const t = now();
 	body = (await rewriteOutgoing(c, m.group_id, body)).slice(0, CHAT_BODY_MAX);
 	const mentioned = await mentionTargets(c.env.DB, m.group_id, body);
-	await c.env.DB.batch([
+	const writes = [
 		...isAnonGroup(m.group_id) ? mentionStatements(c.env.DB, m.id, mentioned) : [],
 		c.env.DB.prepare("UPDATE chat_messages SET body = ?, edited_at = ?, updated_at = ? WHERE id = ? AND deleted = 0").bind(body, t, t, m.id),
 		c.env.DB.prepare("DELETE FROM chat_boosts WHERE message_id=? AND ai_status<>''").bind(m.id),
 		...chatRoadStatements(c.env.DB, m.id, body, chatRoadAttachments(m), t),
 		...sharedPacketStatements(c.env.DB, m.id, body, sharedPacket(body))
-	]);
+	];
+	if (command) {
+		await writeChatMutation(c.env.DB, g, m, command, t, writes);
+		return chatMutationResponse(c, command);
+	}
+	await c.env.DB.batch(writes);
 	const [message] = await decorateMsgs(c, [{
 		...m,
 		body,
 		edited_at: t,
 		updated_at: t
 	}]);
-	return c.json({ message: {
+	return c.json(await finalizeChatMessageView(c, m.group_id, { message: {
 		...message,
 		floor: m.seq
-	} });
+	} }));
 });
 app.get("/api/chat/messages/:id/replies", async (c) => {
 	const { m, g } = await chatMessage(c);
@@ -13762,38 +13979,59 @@ app.get("/api/chat/messages/:id/reactions", async (c) => {
 	return c.json({ items: isAnonGroup(m.group_id) ? results : results.map(({ user_id, ...r }) => r) });
 });
 app.post("/api/chat/messages/:id/reactions", async (c) => {
-	const { u, m } = await chatMessage(c);
+	const { u, m, g } = await chatMessage(c, true);
+	const readEmoji = async () => String((await jsonBody(c)).emoji ?? "");
+	const command = await readChatMutation(c, u.id, m, "reaction", readEmoji);
+	if (command?.replay) return chatMutationResponse(c, command);
 	if (m.deleted) fail(400, "消息已撤回");
 	await needNotLimited(c, u, "react");
-	const emoji = String((await jsonBody(c)).emoji ?? "");
+	const emoji = command?.value ?? await readEmoji();
 	if (!isReaction(emoji)) fail(400, "不支持这个表情");
 	const db = c.env.DB;
-	if (await db.prepare("SELECT 1 FROM chat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?").bind(m.id, u.id, emoji).first()) await db.prepare("DELETE FROM chat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?").bind(m.id, u.id, emoji).run();
-	else {
-		if (((await db.prepare("SELECT COUNT(*) AS n FROM chat_reactions WHERE message_id = ? AND user_id = ?").bind(m.id, u.id).first())?.n ?? 0) >= 5) fail(400, "每条消息最多点 5 个表情");
-		await db.prepare("INSERT INTO chat_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)").bind(m.id, u.id, emoji, now()).run();
+	const t = now();
+	// 紧接删除读取受影响行数，只有原来没有的表情才插入。达到上限时回滚整批。
+	const writes = [
+		db.prepare("DELETE FROM chat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?").bind(m.id, u.id, emoji),
+		db.prepare(`INSERT INTO chat_reactions (message_id, user_id, emoji, created_at)
+			SELECT ?1, ?2, CASE WHEN (SELECT COUNT(*) FROM chat_reactions WHERE message_id=?1 AND user_id=?2)<5 THEN ?3 END, ?4
+			WHERE changes()=0`).bind(m.id, u.id, emoji, t),
+		db.prepare("UPDATE chat_messages SET updated_at = ? WHERE id = ?").bind(t, m.id)
+	];
+	try {
+		if (command) await writeChatMutation(db, g, m, command, t, writes);
+		else await db.batch(writes);
+	} catch (error) {
+		if (String(error).includes("NOT NULL constraint failed: chat_reactions.emoji")) fail(400, "每条消息最多点 5 个表情");
+		throw error;
 	}
-	await db.prepare("UPDATE chat_messages SET updated_at = ? WHERE id = ?").bind(now(), m.id).run();
+	if (command) return chatMutationResponse(c, command);
 	const [message] = await decorateMsgs(c, [{
 		...m,
-		updated_at: now()
+		updated_at: t
 	}]);
 	return c.json({ message });
 });
 app.post("/api/chat/messages/:id/boosts", async (c) => {
-	const { u, m } = await chatMessage(c);
+	const { u, m, g } = await chatMessage(c, true);
+	const readText = async () => String((await jsonBody(c)).text ?? "").replace(/\s+/g, " ").trim();
+	const command = await readChatMutation(c, u.id, m, "boost", readText);
+	if (command?.replay) return chatMutationResponse(c, command);
 	if (m.deleted) fail(400, "消息已撤回");
 	await needNotLimited(c, u, "react");
-	const text = String((await jsonBody(c)).text ?? "").replace(/\s+/g, " ").trim();
+	const text = command?.value ?? await readText();
+	if ([...text].length > BOOST_MAX) fail(400, `最多 ${BOOST_MAX} 个字`);
 	const db = c.env.DB;
 	const t = now();
-	if (!text) await db.prepare("DELETE FROM chat_boosts WHERE message_id = ? AND user_id = ?").bind(m.id, u.id).run();
-	else {
-		if ([...text].length > BOOST_MAX) fail(400, `最多 ${BOOST_MAX} 个字`);
-		await db.prepare(`INSERT INTO chat_boosts (message_id, user_id, text, created_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (message_id, user_id) DO UPDATE SET text = excluded.text, created_at = excluded.created_at`).bind(m.id, u.id, text, t).run();
+	const change = text ? db.prepare(`INSERT INTO chat_boosts (message_id, user_id, text, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (message_id, user_id) DO UPDATE SET text = excluded.text, created_at = excluded.created_at`).bind(m.id, u.id, text, t)
+		: db.prepare("DELETE FROM chat_boosts WHERE message_id = ? AND user_id = ?").bind(m.id, u.id);
+	const update = db.prepare("UPDATE chat_messages SET updated_at = ? WHERE id = ?").bind(t, m.id);
+	if (command) {
+		await writeChatMutation(db, g, m, command, t, [change, update]);
+		return chatMutationResponse(c, command);
 	}
-	await db.prepare("UPDATE chat_messages SET updated_at = ? WHERE id = ?").bind(t, m.id).run();
+	await change.run();
+	await update.run();
 	const [message] = await decorateMsgs(c, [{
 		...m,
 		updated_at: t
@@ -13821,8 +14059,11 @@ app.put("/api/chat/groups/:id/mute", async (c) => {
 });
 app.post("/api/chat/groups/:id/read", async (c) => {
 	const { u, g } = await needMember(c, groupId(c));
-	const id = intIn((await jsonBody(c)).id, 0, Number.MAX_SAFE_INTEGER, 0);
-	await c.env.DB.prepare("UPDATE chat_members SET away_from = CASE WHEN last_read_at <= ?1 - 600 THEN last_read ELSE away_from END, last_read_at = MAX(last_read_at, ?1), last_read = MAX(last_read, ?2) WHERE group_id = ?3 AND user_id = ?4").bind(now(), id, g.id, u.id).run();
+	const body = await jsonBody(c);
+	if (body.reader_id !== undefined && body.reader_id !== u.id) fail(403, "登录账号已切换");
+	const id = intIn(body.id, 0, Number.MAX_SAFE_INTEGER, 0);
+	// 跳过游标和读取时间均未推进的请求，保留旧客户端的最后阅读时间和离开摘要。
+	await c.env.DB.prepare("UPDATE chat_members SET away_from = CASE WHEN last_read_at <= ?1 - 600 THEN last_read ELSE away_from END, last_read_at = MAX(last_read_at, ?1), last_read = MAX(last_read, ?2) WHERE group_id = ?3 AND user_id = ?4 AND (last_read < ?2 OR last_read_at < ?1)").bind(now(), id, g.id, u.id).run();
 	return c.json({ ok: true });
 });
 var LAYER_KINDS = [
@@ -13921,7 +14162,8 @@ app.post("/api/memes/:id/puzzle", async (c) => {
 	if (c.req.method === "POST") return c.json({ error: "解密功能已下线" }, 410);
 	const u = needUser(c);
 	const memeId = intIn(c.req.param("id"), 0, Number.MAX_SAFE_INTEGER, 0);
-	const m = await c.env.DB.prepare("SELECT author_id FROM memes WHERE id = ? AND hidden = 0").bind(memeId).first();
+	const m = await c.env.DB.prepare(`SELECT author_id, ${autumnImageTagged('memes.id')} AS autumn_restricted FROM memes WHERE id = ? AND hidden = 0`).bind(memeId).first();
+	if (m?.autumn_restricted) fail(400, "仅供浏览的帖子暂不支持设谜");
 	if (!m) fail(404, "梗图不存在");
 	if (!canManage(u, m.author_id)) fail(403, "只有发图者可以出题");
 	const b = await c.req.json();
@@ -14060,7 +14302,7 @@ app.get("/api/puzzles", async (c) => {
 	const { results } = await c.env.DB.prepare(`SELECT z.id AS pid, z.hint, z.reward_kind, z.min_trust_level, z.max_winners, z.winners_count, z.ends_at,
        (SELECT COUNT(*) FROM puzzle_layers l WHERE l.puzzle_id = z.id) AS layers, m.*, 1 AS puzzle_id
      FROM ${c.get("user") ? "puzzles z JOIN memes m ON m.id = z.meme_id" : `${galleryCoreFrom(c)} JOIN puzzles z ON z.meme_id = m.id`}
-     WHERE m.hidden = 0
+     WHERE m.hidden = 0 AND ${autumnVisibleSql(false)}
      ORDER BY (z.ends_at IS NOT NULL AND z.ends_at < unixepoch()) ASC,
        (z.max_winners > 0 AND z.winners_count >= z.max_winners) ASC, z.id DESC
      LIMIT 100`).all();
@@ -14085,21 +14327,29 @@ app.get("/img/*", async (c) => {
 	const key = decodeURIComponent(c.req.path.slice(5));
 	// 私有前缀（d 私信、q 跃进、x XP）只能走各自带权限的接口
 	if (/^[dqx]\//.test(key)) return c.notFound();
+	const access = await allowAutumnAsset(c, `/img/${key}`);
+	if (access === "deny") return privateAutumnResponse(c.notFound());
 	const range = c.req.header("range");
 	const obj = await c.env.BUCKET.get(key, range ? { range: c.req.raw.headers } : void 0);
 	if (!obj) return c.notFound();
 	const headers = new Headers();
 	obj.writeHttpMetadata(headers);
 	headers.set("etag", obj.httpEtag);
-	headers.set("cache-control", "public, max-age=31536000, immutable");
+	headers.set("cache-control", "public, no-cache");
 	headers.set("accept-ranges", "bytes");
 	headers.set("x-content-type-options", "nosniff");
 	const ct = obj.httpMetadata?.contentType ?? "";
-	if (!/^(image\/(png|jpeg|gif|webp)|video\/)/.test(ct)) {
+	if (access === "private") autumnMediaHeaders(headers);
+	if (!/^(image\/(png|jpeg|gif|webp)(?:;|$)|video\/)/.test(ct) && !(access === "private" && ct.startsWith("audio/"))) {
+		if (access === "private") return privateAutumnResponse(c.notFound());
 		const n = fileName(c.req.query("n") || key.split("/").pop());
 		headers.set("content-type", "application/octet-stream");
 		headers.set("content-disposition", `attachment; filename="${n.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(n)}`);
 		headers.set("content-security-policy", "sandbox; default-src 'none'");
+	}
+	if (access === "public" && !range && c.req.header("if-none-match") === obj.httpEtag) {
+		await obj.body?.cancel();
+		return new Response(null, {status:304, headers});
 	}
 	const r = obj.range;
 	if (range && r && obj.body) {
@@ -14115,7 +14365,15 @@ app.get("/img/*", async (c) => {
 	return new Response(obj.body, { headers });
 });
 // 外链图片代理：2026-11-23 安全修复后移到 services/ext-proxy.ts（位图白名单、逐跳校验重定向、沙箱响应头）
-app.get("/ext", (c) => handleExt(c));
+app.get("/ext", async (c) => {
+	const url = c.req.query('u') || '';
+	let normalized;
+	try { normalized = new URL(url).href } catch { return handleExt(c); }
+	const keys = [url, '/ext?u='+encodeURIComponent(url), '/ext?u='+encodeURIComponent(normalized), ...(url===normalized?[]:[normalized])];
+	const rules = await Promise.all([...new Set(keys)].map(key=>allowAutumnAsset(c,key)));
+	if (rules.includes('deny')) return privateAutumnResponse(c.notFound());
+	return handleExt(c,fetch,{privateView:rules.includes('private')});
+});
 var SITE_DESC = "把有趣的图，留给有趣的人。看图、回应、收藏、解密领红包。";
 var attr = (s) => s.replace(/[&"<>]/g, (ch) => ({
 	"&": "&amp;",
@@ -14147,16 +14405,16 @@ async function withMeta(c, meta) {
 	} }));
 }
 app.get("/m/:id{[0-9]+}", async (c) => {
-	const m = await c.env.DB.prepare(`SELECT ${MEME_COLS} FROM ${MEME_FROM} WHERE m.id = ? AND m.hidden = 0${guestGalleryWhere(c)}`).bind(Number(c.req.param("id"))).first();
+	const m = await c.env.DB.prepare(`SELECT ${MEME_COLS}, ${autumnImageTagged('m.id')} AS autumn_mask FROM ${MEME_FROM} WHERE m.id = ? AND m.hidden = 0 AND ${autumnVisibleSql(await seesAutumn(c))}${guestGalleryWhere(c)}`).bind(Number(c.req.param("id"))).first();
 	if (!m) return withMeta(c, {
 		title: "这张梗图不存在",
 		desc: SITE_DESC
 	});
 	const item = card(m);
-	const risky = !!m.nsfw || !!m.spoiler;
+	const risky = !!m.nsfw || !!m.spoiler || !!m.autumn_mask;
 	return withMeta(c, {
-		title: m.title || snippet(m.content ?? "", 40) || `第 ${m.id} 张梗图`,
-		desc: snippet(m.content ?? "", 120) || `${m.author_name ?? "佚名"} 分享的梗图`,
+		title: m.autumn_restricted ? "天上人间 · 限群成员浏览" : m.title || snippet(m.content ?? "", 40) || `第 ${m.id} 张梗图`,
+		desc: m.autumn_restricted ? SITE_DESC : snippet(m.content ?? "", 120) || `${m.author_name ?? "佚名"} 分享的梗图`,
 		image: risky ? null : item.thumb ?? item.image
 	});
 });
@@ -14168,8 +14426,8 @@ app.get("/s/:name", async (c) => {
 	const name = c.req.param("name");
 	const r = await c.env.DB.prepare(`SELECT COUNT(*) AS n, MAX(created_at) AS last_at,
        (SELECT COALESCE(thumb_url, CASE WHEN image_key IS NOT NULL THEN '/img/' || image_key ELSE image_url END)
-        FROM memes WHERE series = ?1 AND hidden = 0 AND nsfw = 0 ORDER BY ld_likes + like_count DESC, id LIMIT 1) AS cover
-     FROM memes WHERE series = ?1 AND hidden = 0`).bind(name).first();
+		FROM memes m WHERE series = ?1 AND hidden = 0 AND nsfw = 0 AND NOT ${autumnImageTagged('m.id')} ORDER BY ld_likes + like_count DESC, id LIMIT 1) AS cover
+     FROM memes m WHERE series = ?1 AND hidden = 0 AND ${autumnVisibleSql(await seesAutumn(c))}`).bind(name).first();
 	return withMeta(c, {
 		title: name + " · 图集",
 		desc: r?.n ? `${r.n} 张梗图` : SITE_DESC,
@@ -14392,6 +14650,8 @@ app.post("/api/road/:id/comments", async (c) => {
 });
 app.route("/", novels);
 app.route("/", autumn);
+app.route("/", chatPolls);
+app.route("/", chatRollcalls);
 app.route("/", dou);
 app.route("/", resources);
 app.route("/", platform);
@@ -14399,7 +14659,9 @@ app.route("/", aiAdmin);
 app.route("/", aiChat);
 app.route("/", nativeLdc);
 app.route("/", chatBots);
+app.route("/", chatBotSpace);
 app.route("/", chatGroupPin);
+app.route("/", chatMentions);
 app.route("/", fishFunding);
 app.route("/", dm);
 var chatRetentionRoutes = (() => {
@@ -38381,6 +38643,7 @@ var worker_entry_default = {
           {name:"b12_treasury_sandbox",run:()=>env.MINIAPP_SANDBOX_DB&&env.MINIAPP_SANDBOX_DB!==env.DB?sitePetRelease.valley.taxTick(env.MINIAPP_SANDBOX_DB,t):Promise.resolve()},
           {name:"manor_farewell",run:()=>b10ManorFarewell.run(env.DB,Math.max(t,Math.floor(Date.now()/1000)))},
           {name:"chat_media_audit",run:()=>chatMediaAuditRelease.run(env.DB,100)},
+          {name:"autumn_tag_reviews",run:()=>settleAutumnTags(env.DB)},
           {name:"visit_metrics_cleanup",every:60,offset:7,run:()=>b9MetricsCleanup(env,t)},
           {name:"chat_inactive_members",every:15,run:()=>b9ChatRetention(env,t)},
           {name:"community_skins",every:5,offset:2,run:()=>communitySkinRelease.sync(env,t)},
@@ -38539,3 +38802,4 @@ if(b12OriginalScheduled)worker_entry_default.scheduled=function(event,env,ctx){s
 
 export default worker_entry_default
 export { b33Internal, farewellRelease, guessAdmissionSql, rejectPendingGuess, guessSubmissionSignals }
+export { atReads, CHAT_SELECT, decorateMsgs }

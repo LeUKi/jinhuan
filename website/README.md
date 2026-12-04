@@ -1,65 +1,153 @@
-# 尽欢主站
+# 尽欢
 
-这是线上站点的完整源码：Hono 后端、无构建的静态前端 `public/`、React 账号页 `web/`。线上自 2026-11-23 起运行在自有服务器的 Node.js 上；`server/` 用 SQLite 和本地磁盘实现 D1、R2 的接口，同一套业务代码仍可部署到 Cloudflare Workers。
+> 发出 meme 千万张，欲得摸鱼佬友尽欢颜。
 
-## 本地运行
+基于 Linux.DO 账号的梗图交流站：在图廊里直接喜欢、点表情、一句回应、收藏，自动记录看过没看过；也能评论，或者给梗图挂一个解密（隐藏口令 / Credit 红包 / CDK）。
 
-使用 Node.js 24。
+- 运行在 Cloudflare Workers，用 D1 做数据库、R2 存新上传的图
+- 历史梗图只保存 linux.do 的原图链接，不做自有存储；直连失败时通过 `/ext` 走 Cloudflare 边缘缓存兜底（只缓存，不落存储）
+- 前端不需要构建，纯静态文件放在 `public/`
 
-```sh
-npm ci
-npx wrangler d1 execute meme-hall --local --file=schema.sql
-cp .dev.vars.example .dev.vars   # 填一个至少 16 位的 DEV_LOGIN_KEY
-npm run dev
+## 部署
+
+```bash
+npm install
+npx wrangler login
+
+# 1. 数据库和存储
+npx wrangler d1 create meme-hall        # 把输出的 database_id 填进 wrangler.toml
+npx wrangler r2 bucket create meme-hall-images
+npm run db:init
+
+# 2. Linux.DO 登录
+#    到 https://connect.linux.do 创建应用，回调地址填 https://<你的域名>/auth/callback
+#    把 Client ID 填进 wrangler.toml 的 LINUXDO_CLIENT_ID，然后：
+npx wrangler secret put LINUXDO_CLIENT_SECRET
+
+# 3. 导入历史梗图
+python scripts/import_xlsx.py ../往事已成风雨.xlsx --inspect   # 先确认列识别得对不对
+python scripts/import_xlsx.py ../往事已成风雨.xlsx --author 52D
+npm run db:seed
+
+# 4. 上线
+npm run deploy
 ```
 
-打开 http://localhost:8787/ ，访问 `/auth/dev` 用测试口令登录。需要站长权限时，从本地数据库查到测试账号 ID 填进 `wrangler.toml` 的 `ADMIN_USER_IDS`。
+本地开发：复制 `.dev.vars.example` 为 `.dev.vars` 并填入密钥，然后 `npm run db:init:local && npm run db:seed:local && npm run dev`。
+Linux.DO 应用里需要另加一个 `http://localhost:8787/auth/callback` 回调地址。
 
-`schema.sql` 是 2026-11-25 线上的完整表结构（含 0201 号及之前的迁移，但不含 0180–0183）。新库先执行它，再按编号执行 0180–0183 和 0201 之后的迁移；`migrations/` 也供已有实例升级使用。
+### 数据库升级
 
-## 自己部署（Node.js 服务器）
+`schema.sql` 永远是最新的完整结构，新建库只跑它就行。已经在跑的老库按顺序补 `migrations/` 里的文件（每个只跑一次）：
 
-```sh
-npm ci && npx vite build && node server/build.mjs
-mkdir -p /meme/data/db /meme/data/storage /meme/config /meme/logs /meme/cache
-sqlite3 /meme/data/db/meme-hall.sqlite < schema.sql
-# schema.sql 已包含的迁移登记为已执行；其余（0180–0183、0201 之后）留给发布脚本按编号执行
-for f in migrations/*.sql; do n=$(basename $f); case $n in 018[0-3]_*) continue;; esac; [ "$n" \> "0201_~" ] && continue; sqlite3 /meme/data/db/meme-hall.sqlite "INSERT INTO d1_migrations(name) VALUES('$n')"; done
-cd server && MEME_ROOT=/meme CLIENT_DIR=../web/dist/client node main.mjs   # 监听 127.0.0.1:8080
+```bash
+npx wrangler d1 execute meme-hall --remote --file=migrations/0001_perf.sql         # 统计预计算、触发器
+npx wrangler d1 execute meme-hall --remote --file=migrations/0002_media_puzzle.sql # 多图 / 视频、连环解密
+npx wrangler d1 execute meme-hall --remote --file=migrations/0003_notify_edit.sql # 互动提醒、群聊编辑
 ```
 
-机密写在 `/meme/config/.env`。`deploy/` 里有 nginx、systemd、备份和发布脚本，服务器地址用环境变量 `MEME_HOST` 指定。漂流瓶的内置敏感词库不随仓库分发，部署后在站长后台自行维护。
+### 测试登录
 
-## 自己部署（Cloudflare）
+在 `.dev.vars`（线上用 `wrangler secret put DEV_LOGIN_KEY`）里设一个 16 位以上的 `DEV_LOGIN_KEY`，打开 `/auth/dev`，填口令、用户名和信任等级，就能不经过 Linux.DO 登录。测试账号的 id 是负数，和真实账号互不影响。不设这个变量时 `/auth/dev` 直接 404。
 
-1. 用自己的 Cloudflare 账号创建 D1（`meme-hall`，另建一个小程序沙箱库可选）和 R2（`meme-hall-images`），把 ID 填进 `wrangler.toml`。
-2. 在 `wrangler.toml` 的 `[vars]` 填好站点配置，见下表。`B12_CLOCK_START`（鱼鱼谷岛钟起点）首次部署填当前 Unix 秒数，之后不要改。
-3. 用 `npx wrangler secret put` 配置机密：至少 `LINUXDO_CLIENT_SECRET`；邮件、Google、GitHub 登录和 AI 功能按需配置。
-4. 宠物动画、表情包、壁纸、小说数据等大素材不在仓库里，放到 `public/` 对应目录后再构建；目录为空时相关功能显示为空。
-5. `npm run deploy` 只做检查（类型、构建、素材数量），`npm run deploy:go` 才会真正部署。
+## 配置（wrangler.toml → [vars]）
 
 | 变量 | 说明 |
 | --- | --- |
-| `LINUXDO_CLIENT_ID` | Linux.DO Connect 应用 ID，回调地址 `https://<域名>/auth/callback` |
-| `ADMIN_USER_IDS` | 站长账号 ID（逗号分隔） |
-| `REGISTER_MODE` | `open` 开放注册，`invite` 仅邀请码 |
-| `EXT_HOSTS` | `/ext` 外链图片代理允许的域名 |
-| `MINI_APP_*`、`GALLERY_APP_ID` | 小程序渠道，不用时留空，`MINI_APP_PRODUCTION = "off"` |
+| `LINUXDO_CLIENT_ID` | Linux.DO Connect 应用 ID |
+| `ADMIN_USERNAMES` | 管理员的 linux.do 用户名，逗号分隔；可删除任意梗图 / 评论 / 谜题 |
+| `MIN_POST_TRUST_LEVEL` | 发图所需最低信任等级，默认 1 |
+| `EXT_HOSTS` | 允许兜底代理的外链图域名 |
+| `BLOCK_COUNTRIES` | 拒绝访问的国家/地区代码，逗号分隔，默认不限制；填 `CN` 拦中国大陆（港澳台不受影响），填 `none` 或删掉这行关闭 |
 
-代码里有若干处写的是线上域名 `52dmeme.com`（分享链接、红包脚本、跨子域图片），自己部署时搜索替换成自己的域名。
+## 换 Logo
 
-## 代码结构
+替换 `public/logo.svg`（顶栏）和 `public/favicon.svg`、`favicon-*.png`、`favicon.ico`（标签页图标），然后把 `public/index.html` 里的 `?v=2` 改个数字，让浏览器不用旧缓存。
 
-| 位置 | 内容 |
-| --- | --- |
-| `src/legacy/live-app.js` | 线上 2026-11 前以补丁方式发布的全部逻辑（路由、鱼鱼谷、补丁内嵌模块），提取自当时的线上包，正在逐步拆分 |
-| `src/routes`、`src/services`、`src/ldc`、`src/farm` 等 | 按功能拆好的 TS 模块 |
-| `public/` | 主站前端，直接作为静态资源发布 |
-| `web/` | 登录、账号、邀请等 React 页面 |
-| `migrations/` | 数据库迁移 |
+## 互动规则
 
-新功能请写成独立模块，不要再往 `live-app.js` 里加。
+- 喜欢：每人每图一次，热门排序会计入 linux.do 上的原赞数
+- 表情回应：选择器里所有表情都能用（Unicode 分组在 `src/emoji.ts`，平台表情在 `public/stickers`），每人每图最多 5 个。「常用」页的精选改 `src/index.ts` 里的 `EMOJIS`
+- 一句回应：每人每图只能有一句，改了就覆盖原来那句。最多 12 个字（一个平台表情算 1 个字），不能带链接，2 秒冷却，每小时最多 120 句
+  - 每条回应带头像单独显示（重复的话也不折叠），最新的在前，自己那句排第一。点头像弹出用户名片，点文字就是「同感」（把自己那句改成同一句）
+  - 卡片上固定约两行高，显示最新 30 条，放不下时自动慢慢滚动；鼠标悬停、触摸或手动滑动时暂停。系统开启「减少动态效果」时不自动滚
+  - 详情里最多显示 200 条（可滚动）。每张图最多 300 条回应，满了以后新来的人只能去评论区，已回应过的人仍可修改
+  - 发图者和管理员可以删掉某一句（所有人说的同一句会一起删）
+  - 这几个数字在 `src/index.ts` 顶部的 `REPLY_CAP` / `REPLY_SHOW_CARD` / `REPLY_SHOW_FULL`
+- 收藏：只有自己能看到，支持多个收藏夹（默认有「稍后再看」「表情备用」）
+- 看过：卡片在屏幕上停留约 1 秒就记为看过。登录用户存在服务器，游客只存在浏览器本地
+- 慎点：发图时勾选后默认模糊，点开后右上角有「遮住」可以随时盖回去
+- NSFW：统称慎点图和带 `番号/车牌`、`NSFW` 等标签的图（标签在 `src/index.ts` 的 `SENSITIVE_TAGS` 里改）。工具栏「显示 NSFW」取消勾选后，列表、日期、标签条、图集里都不出现
+- 模糊：工具栏三档。「关」不模糊，「NSFW」（默认）只模糊 NSFW 图，「全部」是摸鱼防窥用的。按键盘 `B` 一键全部模糊，再按一次恢复
+- 按天浏览：「最新」「最早」排序按天分组（北京时间），每天先露 12 张，其余点「这天还有 N 张」每次多看 20 张，每天都能收起。「日期」按钮打开日历，可以跳到任意一天。「热门」不分天
+- 锚点：在图片右上角「···」里放锚点，可以写一句备注，每人最多 30 个。工具栏「锚点」里一键跳回，从那张图接着往下看
+- 上次看到这里：按「最新」浏览时会记住看到的最早一张，下次打开首页顶部提示「接着看」
+- 卡片上直接看完：长文可以就地「展开全文」，评论也在卡片里展开（显示最近 3 条，可以展开更早的），不用进详情页
+- 表情：回应和输入框共用一个面板，分类排两行：「表情」行是常用（最近用过 + 精选）和 5 组 Unicode，「表情包」行是 B站、B站小黄脸、贴吧、微博、QQ、阿鲁 6 套，共 626 个。卡片上按宽度尽量多显示已有的表情，放不下的收进「+N」
+  - 重建：`python scripts/build_stickers.py <waline emojis 目录> <贴吧表情缓存目录>`。第二个参数会从贴吧官方 CDN 补齐客户端表情（编号 c1–c137）
 
-## 安全问题
+## 外观与伪装
 
-发现漏洞请通过 GitHub 私下报告（Security → Report a vulnerability），不要直接公开 Issue。
+顶栏「调色板」按钮打开外观面板，选择都存在各自浏览器里（`localStorage`），互不影响。
+
+- 背景：5 种素色花纹，壁纸库，填图片链接，或者上传本地图（只存在本机 IndexedDB，不上传）。可以调模糊和暗度
+- 壁纸库：图放进 `wallpapers-src/`，运行 `python scripts/build_wallpapers.py`，会生成 `public/wallpapers/` 下的 webp 原图、缩略图和 `index.json`。部署后所有人都能在壁纸库里选
+- 飞书伪装：整个站变成飞书 IM。置顶的是「迷友」群（真群聊，能发文字、图、引用）；下面每天一个群，每张梗图是一条消息。在某天的群里带图发送 = 直接发一张梗图，点消息的「回复」再发字 = 评论。表情回应、回复串、未读数都能用；标签页标题和图标换成飞书
+- LINUX DO 伪装：整个图廊变成一篇 Discourse 帖子，每张图一楼（右侧时间轴可拖动跳楼）。点赞 / 表情回应 / 助推（一句回应）/ 分享链接 / 收藏都在楼层底部；底部回复框带图 = 发新一楼，回复某楼 = 那楼的回复；选中文字可「引用」。右上角聊天按钮打开迷友群
+- 老板键：快速按两下 `Esc` 切到一篇假的飞书云文档（标题和图标跟着换），再按两下回来。`Ctrl/⌘+K` 聚焦搜索
+
+## 群聊
+
+顶栏「群聊」，地址 `/chat`。所有登录过的人自动在默认群「迷友」里；只有管理员能建新群、拉人、移出、改名、解散（默认群不能解散，也不用拉人）。拉人只能拉登录过本站的用户。
+
+- 文字、表情、图片 / 视频（选择 / 粘贴 / 拖进来，一条最多 12 个，存 R2 的 `c/` 目录）、回复、`[quote]` 引用；站内图片链接会显示预览卡；梗图的「更多」菜单里可以转发到群
+- 只有一个群（且不是管理员）时直接进群，不显示群列表
+- `Ctrl/⌘ + Enter` 发送，`Enter` 换行；手机上点发送按钮。发出去立刻显示「发送中」，失败了可以重试或撤回到输入框
+- 自己的消息随时能撤回，管理员能删任何人的；撤回时图片也从 R2 删掉
+- 打开的群每 3 秒轮询一次新消息、撤回和表情变化，未读数每 30 秒刷新。量大以后可以换成 Durable Objects + WebSocket
+- 限流：每人每秒 1 条、每分钟 30 条、每小时 30 张图
+- 注意：群里的图片地址是公开的随机路径，知道链接的人能直接打开
+
+## 发图
+
+- 图片（PNG / JPG / GIF / WebP）和视频（MP4 / MOV / WebM），单个 10MB 以内，一次最多 12 个。iPhone 实况：把同名的 JPG 和 MOV 一起选上，会合成一张「实况」
+- 选完就在后台传到 R2（`/api/uploads`），发帖时只带 key。一天没用上的文件会在本人下次上传时顺手清掉
+- 多个文件可以发成「轮播（一帖）」「宫格（一帖）」或「每张一帖」
+- 视频在浏览器里截第一帧当封面，列表只加载封面；HEIC 浏览器看不了，会提示改相机格式
+- 托盘里每张图都能「局部打码」：拖框选马赛克 / 模糊 / 涂黑，在本地生成新图再传，原图不上传
+- 描述框上方有格式按钮：粗体 `**字**`、剧透 `[spoiler]`、折叠 `[details="标题"]`、表情
+
+## 平台表情
+
+评论和一句回应里可以插入 B 站 / 贴吧 / 微博 / QQ 表情，文本里存的是 `[bb:doge]` 这样的短码，图片放在 `public/stickers/`。
+
+表情图来自 npm 包 [`@waline/emojis`](https://github.com/walinejs/emojis)（GPL-3.0），版权归各平台所有，自用娱乐可以，商用请自行评估。飞书表情没有公开可用的图源，暂时没有收录。
+
+重新生成（比如想加减表情包）：
+
+```bash
+npm pack @waline/emojis@1.2.0 && tar xzf waline-emojis-1.2.0.tgz -C /tmp/wemo
+python scripts/build_stickers.py   # 生成 public/stickers/ 和 src/stickers.ts
+```
+
+## 解密玩法
+
+发图者（或管理员）可以给一张梗图挂一个谜题：
+
+| 奖励 | 发放方式 | 说明 |
+| --- | --- | --- |
+| 🔐 隐藏口令 | 文字 | 答对后显示任意文字 |
+| 🧧 Credit 红包 | 口令 / 链接 | 先在 LINUX DO Credit 创建红包，把口令或领取链接填进来 |
+| 🎟️ CDK 兑换 | 项目链接 / 码池 | 填 cdk.linux.do 的分发链接；或者直接贴一批码，每位解开者自动领一个 |
+
+- 可限制参与者的 linux.do 信任等级、每人尝试次数、名额和截止时间
+- 连环解密：最多 5 层，答对一层才下发下一层的题面。每层可以是口令、密文（选算法 + 钥匙，可以用答案一键生成）、选择题、看图、图里藏字（把一句话藏进像素，导出 PNG）。每层能写一句「过关说明」给下一层递线索；错误次数所有层合计
+- 答案只保存加盐哈希，比对时忽略大小写、全半角和空格；一层可以有多个答案，用 `|` 隔开
+- 解密工具箱 `/tools`：20 多种编码 / 古典密码 / AES / 隐形字 / 图片藏字，全在浏览器里算（`public/cipher.js`），带「自动识别」。题里的密文可以一键带过去
+- 尝试次数、名额和码池领取都在数据库层原子扣减，并发抢答不会超发
+
+> Credit 红包目前由出题人在 Credit 平台手动创建后填入。如果以后拿到 Credit 的发放接口，可以在 `src/index.ts` 的 `/api/puzzles/:id/solve` 答对分支里直接调用接口转账。
+
+## 历史图的作者
+
+导入时记录的是作者的 linux.do 用户名。作者第一次用 Linux.DO 登录本站时，会自动认领名下的历史图，之后就能管理这些图、给它们挂谜题。

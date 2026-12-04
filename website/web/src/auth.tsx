@@ -39,7 +39,7 @@ export function AuthForm(){
  if(config.error)return <Shell title={title}><p role="alert">{config.error.message}</p><button onClick={()=>config.refetch()}>重试</button></Shell>
  const available=config.data!.email
  return <Shell title={title}>
-  {mode!=='reset'&&<a className="oauth-button" href={'/auth/login?next='+encodeURIComponent(next)+(invite?'&invite='+encodeURIComponent(invite):'')}>使用 Linux.DO 登录</a>}
+  {mode!=='reset'&&<a className="oauth-button" href={'/auth/login?next='+encodeURIComponent(next)+(invite?'&invite='+encodeURIComponent(invite):'')}>使用 Linux.DO 登录（仅限已关联账号）</a>}
   {mode!=='reset'&&config.data!.google&&<a className="oauth-button" href={'/auth/google/start?next='+encodeURIComponent(next)+(invite?'&invite='+encodeURIComponent(invite):'')}>使用 Google 登录</a>}
   {mode!=='reset'&&config.data!.github&&<a className="oauth-button" href={'/auth/github/start?next='+encodeURIComponent(next)+(invite?'&invite='+encodeURIComponent(invite):'')}>使用 GitHub 登录</a>}
   {mode==='login'&&config.data!.password_login&&<a className="oauth-button" href={'/account-password.html?next='+encodeURIComponent(next)}>使用账号密码登录</a>}

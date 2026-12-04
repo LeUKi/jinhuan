@@ -96,7 +96,7 @@ authLinuxdo.get('/auth/callback',async c=>{
         ownerIds:(c.env.ADMIN_USER_IDS??'').split(',').filter(s=>/^-?\d+$/.test(s.trim())).map(Number)})
       if(merge)return c.redirect('/me/account?merge='+merge)
     }
-    const messages={disabled:'账号已停用，请联系管理员。','identity-in-use':'这个 Linux.DO 已关联另一账号，请先使用原账号登录。','already-bound':'当前账号已关联另一个 Linux.DO，请保留现有关联。','invalid-state':'授权状态已变化或过期，请重新发起。'}
+    const messages={disabled:'账号已停用，请联系管理员。','identity-in-use':'这个 Linux.DO 已关联另一账号，请先使用原账号登录。','already-bound':'当前账号已关联另一个 Linux.DO，请保留现有关联。','invalid-state':'授权状态已变化或过期，请重新发起。','registration-closed':'Linux.DO 已停止注册新账号，已关联的账号可以照常登录。'}
     return rejected(c,messages[result.status],bind,403)
   }
   if(bind)return c.redirect('/me/account?bound=linuxdo')

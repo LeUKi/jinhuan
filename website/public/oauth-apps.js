@@ -13,7 +13,31 @@
   }
   const icon = (a) => a.icon_url ? `<img class="oauth-app-icon" src="${esc(a.icon_url)}" alt="" referrerpolicy="no-referrer">` : `<div class="oauth-app-icon oauth-app-letter">${esc([...(a.name || '?')][0])}</div>`
   const tag = (s) => `<span class="oauth-tag ${esc(s)}">${esc(STATUS[s] || s)}</span>`
-  let me = null, apps = []
+  let me = null, apps = [], adminApps = [], groupNames = {}
+  const ADMIN = { site: '只限尽欢管理员', site_or_group: '管理员或群管理员' }
+  // 使用条件的一行说明；群名只在知道名字时显示（自己的群 / 站长）
+  function rulesText(r) {
+    if (!r) return ''
+    const parts = []
+    if (r.groups.length) parts.push('群聊：' + r.groups.map((g) => esc(groupNames[g] ? groupNames[g] + '（' + g + '）' : '#' + g)).join('、'))
+    if (r.admin !== 'none') parts.push(ADMIN[r.admin])
+    if (r.min_days) parts.push('注册满 ' + r.min_days + ' 天')
+    if (r.min_trust) parts.push('信任等级 ≥ ' + r.min_trust)
+    if (r.block_silenced) parts.push('禁言中不可用')
+    return parts.length ? `<div class="oauth-hint">使用条件：${parts.join(' · ')}</div>` : '<div class="oauth-hint">使用条件：不限</div>'
+  }
+  function renderGroupChoices(selected = []) {
+    const mine = me.groups || [], ids = new Set(mine.map((g) => g.id))
+    $('f-groups').innerHTML = mine.map((g) => `<label><input type="checkbox" name="group" value="${g.id}" ${selected.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('')
+    $('f-groups-empty').hidden = mine.length > 0
+    $('f-groups-extra-wrap').hidden = !me.owner
+    $('f-groups-extra').value = selected.filter((g) => !ids.has(g)).join(', ')
+  }
+  function readRules(f) {
+    const groups = [...f.querySelectorAll('input[name=group]:checked')].map((x) => Number(x.value))
+    for (const x of (f.groups_extra.value || '').split(/[\s,，]+/).filter(Boolean)) groups.push(Number(x))
+    return { groups, admin: f.admin.value, min_days: Number(f.min_days.value || 0), min_trust: Number(f.min_trust.value || 0), block_silenced: f.block_silenced.checked }
+  }
 
   function showSecret(clientId, secret, note) {
     const box = $('secret-box')
@@ -35,6 +59,7 @@
     $('app-list').innerHTML = apps.map((a) => `<li>${icon(a)}<div class="oauth-grow"><strong>${esc(a.name)}</strong>${tag(a.status)}<span class="oauth-tag">${a.client_type === 'public' ? 'public' : 'confidential'}</span>
       <div class="oauth-hint">client_id：<code>${esc(a.client_id)}</code></div>
       <div class="oauth-hint">回调：${a.redirect_uris.map((u) => `<code>${esc(u)}</code>`).join('<br>')}</div>
+      ${rulesText(a.access)}
       ${a.review_note ? `<div class="oauth-hint">审核备注：${esc(a.review_note)}</div>` : ''}
       <div class="oauth-row"><button class="oauth-btn oauth-secondary" data-edit="${esc(a.client_id)}">修改</button>
       ${a.client_type === 'confidential' ? `<button class="oauth-btn oauth-secondary" data-rotate="${esc(a.client_id)}">重置密钥</button>` : ''}
@@ -42,13 +67,16 @@
   }
 
   async function loadAdmin() {
-    const { apps: list } = await api('/api/oauth/admin/apps')
+    const { apps: list, group_names } = await api('/api/oauth/admin/apps')
+    adminApps = list; Object.assign(groupNames, group_names || {})
     $('admin-empty').hidden = list.length > 0
     $('admin-list').innerHTML = list.map((a) => `<li>${icon(a)}<div class="oauth-grow"><strong>${esc(a.name)}</strong>${tag(a.status)}<span class="oauth-tag">${esc(a.client_type)}</span>
       <div class="oauth-hint">开发者：@${esc(a.owner_username || a.owner_id)} · ${a.grant_count} 人授权 · 主页 <a href="${esc(a.homepage)}" target="_blank" rel="noopener noreferrer">${esc(a.homepage)}</a></div>
       ${a.description ? `<div class="oauth-hint">${esc(a.description)}</div>` : ''}
       <div class="oauth-hint">回调：${a.redirect_uris.map((u) => `<code>${esc(u)}</code>`).join('<br>')}</div>
+      ${rulesText(a.access)}
       <div class="oauth-row">
+        <button class="oauth-btn oauth-secondary" data-edit="${esc(a.client_id)}" data-admin="1">修改（含使用条件）</button>
         ${a.status !== 'active' ? `<button class="oauth-btn" data-review="approve" data-id="${esc(a.client_id)}">${a.status === 'disabled' ? '重新启用' : '通过'}</button>` : ''}
         ${a.status === 'pending' ? `<button class="oauth-btn oauth-secondary" data-review="reject" data-id="${esc(a.client_id)}">不通过</button>` : ''}
         ${a.status === 'active' ? `<button class="oauth-btn oauth-secondary" data-review="disable" data-id="${esc(a.client_id)}">停用</button>` : ''}
@@ -58,7 +86,7 @@
 
   function resetForm() {
     const f = $('app-form')
-    f.reset(); f.client_id.value = ''
+    f.reset(); f.client_id.value = ''; renderGroupChoices([])
     $('form-title').textContent = '登记新应用'; $('form-submit').textContent = '提交审核'; $('form-cancel').hidden = true; $('form-error').textContent = ''
   }
 
@@ -76,7 +104,10 @@
         const r = await api('/api/oauth/apps/' + b.dataset.rotate + '/secret', { method: 'POST' })
         showSecret(b.dataset.rotate, r.client_secret, '已生成新密钥')
       } else if (b.dataset.edit) {
-        const a = apps.find((x) => x.client_id === b.dataset.edit), f = $('app-form')
+        const a = (b.dataset.admin ? adminApps : apps).find((x) => x.client_id === b.dataset.edit), f = $('app-form')
+        f.hidden = false
+        const r = a.access || { groups: [], admin: 'none', min_days: 0, min_trust: 0, block_silenced: false }
+        renderGroupChoices(r.groups); f.admin.value = r.admin; f.min_days.value = r.min_days; f.min_trust.value = r.min_trust; f.block_silenced.checked = r.block_silenced
         f.client_id.value = a.client_id; f.name.value = a.name; f.homepage.value = a.homepage; f.icon_url.value = a.icon_url || ''
         f.description.value = a.description || ''; f.redirect_uris.value = a.redirect_uris.join('\n'); f.client_type.value = a.client_type
         $('form-title').textContent = '修改「' + a.name + '」'; $('form-submit').textContent = '保存'; $('form-cancel').hidden = false
@@ -101,7 +132,7 @@
   $('app-form').addEventListener('submit', async (ev) => {
     ev.preventDefault()
     const f = ev.target, id = f.client_id.value
-    const body = { name: f.name.value, homepage: f.homepage.value, icon_url: f.icon_url.value, description: f.description.value, redirect_uris: f.redirect_uris.value.split(/\r?\n/), client_type: f.client_type.value }
+    const body = { name: f.name.value, homepage: f.homepage.value, icon_url: f.icon_url.value, description: f.description.value, redirect_uris: f.redirect_uris.value.split(/\r?\n/), client_type: f.client_type.value, access: readRules(f) }
     $('form-submit').disabled = true; $('form-error').textContent = ''
     try {
       if (id) {
@@ -112,7 +143,7 @@
         const r = await api('/api/oauth/apps', { method: 'POST', body: JSON.stringify(body) })
         showSecret(r.client_id, r.client_secret, '已提交，等待站长审核')
       }
-      resetForm(); await loadApps()
+      resetForm(); await loadApps(); if (me.owner) await loadAdmin()
     } catch (e) { $('form-error').textContent = e.message } finally { $('form-submit').disabled = false }
   })
 
@@ -123,6 +154,8 @@
       return
     }
     $('status').hidden = true; $('content').hidden = false
+    for (const g of me.groups || []) groupNames[g.id] = g.name
+    renderGroupChoices([])
     if (me.newbie) { $('newbie-note').hidden = false; $('app-form').hidden = true }
     await Promise.all([loadGrants(), loadApps()])
     if (me.owner) { $('admin').hidden = false; $('email-scope').checked = me.email_scope; await loadAdmin() }

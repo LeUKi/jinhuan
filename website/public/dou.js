@@ -1,6 +1,6 @@
 // 「斗 · 大模型江湖」前端：以画面为主。开局选主角；首页是可以点的院子，闯关是路线图，切磋是擂台边的对手，行囊是换装人偶。
 // 只负责展示和播放服务端算好的事件，不做任何结算。画面引擎在 dou-stage.js。
-import { pixelCanvas, pixelText, drawScene, drawFighter, drawWeaponIcon, drawIcon, cardIconKind, createStage, drawYard, YARD_SPOTS, OUTFIT_COLORS } from '/dou-stage.js?v=472f7fbf'
+import { pixelCanvas, pixelText, drawScene, drawFighter, drawWeaponIcon, drawIcon, cardIconKind, createStage, drawYard, YARD_SPOTS, OUTFIT_COLORS, preload, charId } from '/dou-stage.js?v=472f7fbf'
 
 const PICK_SECONDS = 20
 const SPEEDS = [1, 2, 4]
@@ -16,6 +16,8 @@ export async function mountDou(main, ctx) {
   const path = location.pathname.replace(/\/+$/, '')
   const [, tab = '', arg = ''] = path.match(/^\/dou(?:\/([^/]+))?(?:\/([^/]+))?$/) || []
 
+  // 先拉常用素材（主角立绘、院子 / 擂台场景、界面图），没下载完的地方先用代码画的
+  preload(['char/deepseek_full.webp', 'char/doubao_full.webp', 'scene/village.webp', 'scene/arena.webp', 'ui/card-r1.webp', 'ui/card-r2.webp', 'ui/card-r3.webp', 'fx/fx_hit_ink.webp', 'fx/fx_crit.webp'])
   const [cat, home] = await Promise.all([catalogCache ? Promise.resolve(catalogCache) : api('/dou/catalog'), api('/dou/home')])
   catalogCache = cat
   if (left) return
@@ -27,8 +29,10 @@ export async function mountDou(main, ctx) {
   const root = h('div', { class: 'dou' })
   main.replaceChildren(root)
   const err = (e) => h('div', { class: 'empty' }, h('div', { class: 'empty-title' }, '暂时打不开'), h('p', null, e.message))
-  const iconCanvas = (paint, size = 16) => { const c = pixelCanvas(size, size, paint); c.classList.add('dou-ico'); return c }
-  const weaponIco = (w, size = 16) => iconCanvas((g) => drawWeaponIcon(g, w?.kind, 0, 0, size / 16, undefined, w?.fx), size)
+  const iconCanvas = (paint, size = 16) => { const c = pixelCanvas(size, size, paint); c.classList.add('dou-ico'); c.style.width = size + 'px'; c.style.height = size + 'px'; return c }
+  const weaponIco = (w, size = 16) => { const im = w?.id ? h('img', { class: 'dou-wimg', src: `/assets/dou/weapon/${w.id}.webp`, alt: w.name || '', width: size * 2, height: size, loading: 'lazy' }) : null; if (!im) return iconCanvas((g) => drawWeaponIcon(g, w?.kind, 0, 0, size / 16, undefined, w?.fx), size); im.onerror = () => im.replaceWith(iconCanvas((g) => drawWeaponIcon(g, w?.kind, 0, 0, size / 16, undefined, w?.fx), size)); return im }
+  // 装扮图标：有图用图，没有用色块
+  const outfitIco = (id, big = false) => { if (!id) return h('span', { class: 'dou-swatch' + (big ? ' big' : '') }); const im = h('img', { class: 'dou-oimg' + (big ? ' big' : ''), src: `/assets/dou/outfit/${id}.webp`, alt: '', loading: 'lazy' }); im.onerror = () => im.replaceWith(h('span', { class: 'dou-swatch' + (big ? ' big' : ''), style: `background:${OUTFIT_COLORS[id]}` })); return im }
   const fxOf = (id) => C.weapon.get(id)?.fx ?? null
   const kindOf = (id) => C.weapon.get(id)?.kind ?? null
   const cardIco = (c, size = 16) => iconCanvas((g) => drawIcon(g, cardIconKind(c), 0, 0, size / 16), size)
@@ -40,7 +44,7 @@ export async function mountDou(main, ctx) {
   // 顶部：返回 + 头像等级经验 + 今日剩余次数（不放文字菜单）
   const pct = hero.next ? Math.round(hero.exp / hero.next * 100) : 100
   const top = h('header', { class: 'dou-top' },
-    tab ? h('a', { class: 'dou-back', href: '/dou', 'data-link': '', 'aria-label': '回院子', title: '回院子' }, '‹') : h('span', { class: 'dou-seal', 'aria-hidden': 'true' }, '斗'),
+    tab ? h('a', { class: 'dou-back', href: '/dou', 'data-link': '', 'aria-label': '回院子', title: '回院子' }, '‹') : h('span', { class: 'dou-seal', 'aria-hidden': 'true' }, h('img', { src: '/assets/dou/ui/seal.webp', alt: '', onerror: (e) => e.currentTarget.remove() }), h('b', null, '斗')),
     h('div', { class: 'dou-me' }, avatar(ctx.user, 26), h('b', { class: 'dou-lv' }, 'Lv' + hero.level), h('div', { class: 'dou-xp', title: hero.next ? `经验 ${hero.exp}/${hero.next}` : '已满级' }, h('i', { style: `width:${pct}%` }))),
     h('div', { class: 'dou-stamina', title: '今天剩余次数：闯关 / 切磋 / 武林大会' },
       ['pve', 'pvp', 'board'].map((k) => h('span', { class: 'dou-pip ' + k }, cat.daily[k] - hero.daily[k]))),
@@ -175,7 +179,7 @@ export async function mountDou(main, ctx) {
       }, s.k === 4 ? '★' : s.k)))
       map.append(h('section', { class: 'dou-isle' + (open ? '' : ' locked') + (cleared ? ' cleared' : '') + (ch.n === current ? ' current' : ''), id: 'ch' + ch.n },
         art, h('div', { class: 'dou-isle-name' }, h('b', null, ch.n), ch.name), nodes,
-        h('div', { class: 'dou-loot', title: '首杀掉落' }, weaponIco(C.weapon.get(ch.weapon), 16), ch.outfit && h('span', { class: 'dou-swatch', style: `background:${OUTFIT_COLORS[ch.outfit]}` }))))
+        h('div', { class: 'dou-loot', title: '首杀掉落' }, weaponIco(C.weapon.get(ch.weapon), 16), ch.outfit && outfitIco(ch.outfit))))
     }
     body.replaceChildren(map)
     requestAnimationFrame(() => document.getElementById('ch' + current)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
@@ -185,6 +189,18 @@ export async function mountDou(main, ctx) {
   async function renderPvp() {
     const { list } = await api('/dou/opponents')
     if (left) return
+    const refresh = h('div', { class: 'dou-under' }, h('button', { class: 'dou-round-btn light', type: 'button', 'aria-label': '换一批', title: '换一批', onclick: () => renderPvp().catch((e) => toast(e.message, 'err')) }, '↻'))
+    const fightOf = (o) => () => fight(o.npc ? { kind: 'pvp', npc: o.npc } : { kind: 'pvp', target: o.user_id })
+    // 手机：每个对手一张横卡（一段擂台画面 + 人物 + 名牌 + 斗）
+    if (innerWidth < 600) {
+      body.replaceChildren(h('div', { class: 'dou-opp-list' }, list.map((o, i) => {
+        const cv = pixelCanvas(200, 112, (g, t) => { drawScene(g, 'arena', 200, 112, t); drawFighter(g, { look: o.look, kind: (o.weapon ? kindOf(o.weapon) : o.kind) ?? null, fx: fxOf(o.weapon) }, 150, 104, { pose: 'idle', t: t + i, scale: 2.2, flip: true }) }, true)
+        return h('button', { class: 'dou-opp-card', type: 'button', disabled: !hero.active, onclick: fightOf(o) }, cv,
+          h('span', { class: 'dou-opp-info' }, h('span', { class: 'dou-plate' }, o.npc ? null : avatar(o, 18), h('b', null, o.name)), h('small', null, 'Lv' + o.level + (o.npc ? ' · 江湖散人' : ''))),
+          h('span', { class: 'dou-fight-btn' }, '斗'))
+      })), refresh)
+      return
+    }
     const W = 384, H = 216
     const xs = list.map((_, i) => 0.12 + i * 0.19)
     const ring = pixelCanvas(W, H, (g, t) => {
@@ -195,7 +211,7 @@ export async function mountDou(main, ctx) {
       class: 'dou-opp-btn' + (o.npc ? ' npc' : ''), type: 'button', disabled: !hero.active, style: `left:${xs[i] * 100}%`,
       onclick: () => fight(o.npc ? { kind: 'pvp', npc: o.npc } : { kind: 'pvp', target: o.user_id }),
     }, h('span', { class: 'dou-plate' }, o.npc ? null : avatar(o, 16), h('b', null, o.name), h('small', null, 'Lv' + o.level)))))
-    body.replaceChildren(wrap, h('div', { class: 'dou-under' }, h('button', { class: 'dou-round-btn light', type: 'button', 'aria-label': '换一批', title: '换一批', onclick: () => renderPvp().catch((e) => toast(e.message, 'err')) }, '↻')))
+    body.replaceChildren(wrap, refresh)
   }
 
   // ---------- 武林大会：领奖台 + 榜 ----------
@@ -232,12 +248,12 @@ export async function mountDou(main, ctx) {
     const drawSlots = () => slotBtns.replaceChildren(...cat.outfit_slots.map(([k, name]) => {
       const it = outfit[k] ? C.outfit.get(outfit[k]) : null
       return h('button', { class: 'dou-slot' + (slot === k ? ' on' : '') + (it ? ' has' : ''), type: 'button', title: it ? `${name}：${it.name}` : name, onclick: () => { slot = slot === k ? null : k; drawSlots(); drawTray() } },
-        h('span', { class: 'dou-swatch', style: it ? `background:${OUTFIT_COLORS[it.id]}` : '' }), h('small', null, name))
+        outfitIco(it?.id), h('small', null, name))
     }))
     const drawTray = () => {
       if (!slot) { tray.replaceChildren(); return }
       tray.replaceChildren(...cat.outfits.filter((o) => o.slot === slot).map((o) => h('button', { class: 'dou-tile' + (outfit[slot] === o.id ? ' on' : ''), type: 'button', disabled: !own.has(o.id), title: own.has(o.id) ? o.name : '获得：' + o.note,
-        onclick: () => { if (outfit[slot] === o.id) delete outfit[slot]; else outfit[slot] = o.id; drawSlots(); drawTray() } }, h('span', { class: 'dou-swatch big', style: `background:${OUTFIT_COLORS[o.id]}` }), h('small', null, own.has(o.id) ? o.name : '？'))))
+        onclick: () => { if (outfit[slot] === o.id) delete outfit[slot]; else outfit[slot] = o.id; drawSlots(); drawTray() } }, outfitIco(o.id, true), h('small', null, own.has(o.id) ? o.name : '？'))))
     }
     const rack = h('div', { class: 'dou-rack' }, cat.weapons.map((w) => h('button', { class: 'dou-tile' + (w.id === weapon ? ' on' : ''), type: 'button', disabled: !own.has(w.id), title: own.has(w.id) ? `${w.name} · 攻 +${w.atk}` : '还没得到',
       onclick: (e) => { weapon = w.id; rack.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); e.currentTarget.classList.add('on') } }, weaponIco(w, 32), h('small', null, own.has(w.id) ? w.name : '？'))))
@@ -322,7 +338,7 @@ export async function mountDou(main, ctx) {
     stage.setSpeed(speed)
     const id = first.id
     const bars = sides.map((s, i) => h('div', { class: 'dou-hp s' + i },
-      h('div', { class: 'dou-plate' }, s.npc ? null : avatar(s, 18), h('b', null, s.name), h('small', null, 'Lv' + s.level)),
+      h('div', { class: 'dou-plate' }, s.npc ? (charId(s.look) && s.look?.foe ? h('img', { class: 'dou-face', src: `/assets/dou/char/${charId(s.look)}_face.webp`, alt: '', onerror: (e) => e.currentTarget.remove() }) : null) : avatar(s, 18), h('b', null, s.name), h('small', null, 'Lv' + s.level)),
       h('div', { class: 'dou-hpbar' }, h('i', { class: 'lag' }), h('i', { class: 'cur' }))))
     const logBox = h('ol', { class: 'dou-battle-log', hidden: true })
     const speedBtn = h('button', { class: 'dou-round-btn', type: 'button', 'aria-label': '速度', title: '速度', onclick: () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; localStorage.setItem('dou:speed', speed); stage.setSpeed(speed); speedBtn.textContent = speed + '×' } }, speed + '×')
@@ -395,11 +411,12 @@ export async function mountDou(main, ctx) {
       const win = replay ? null : result.winner === 0, r = result.reward
       const loot = []
       if (r) {
-        for (const it of r.items) { const w = C.weapon.get(it), o = C.outfit.get(it), c = C.card.get(it); loot.push(h('div', { class: 'dou-loot-item', title: (w || o || c)?.name }, w ? weaponIco(w, 32) : c ? cardIco(c, 32) : h('span', { class: 'dou-swatch big', style: `background:${OUTFIT_COLORS[it]}` }), h('small', null, (w || o || c)?.name ?? it))) }
+        for (const it of r.items) { const w = C.weapon.get(it), o = C.outfit.get(it), c = C.card.get(it); loot.push(h('div', { class: 'dou-loot-item', title: (w || o || c)?.name }, w ? weaponIco(w, 32) : c ? cardIco(c, 32) : outfitIco(it, true), h('small', null, (w || o || c)?.name ?? it))) }
         for (const a of r.achievements) loot.push(h('div', { class: 'dou-loot-item ach' }, h('span', { class: 'dou-medal' }, '✦'), h('small', null, cat.achievements[a]?.name ?? a)))
       }
       const gain = r ? [r.exp && h('span', null, '经验 +' + r.exp), r.levelUp && h('span', { class: 'up' }, '升级 Lv' + r.level), r.points && h('span', null, (r.points > 0 ? '积分 +' : '积分 ') + r.points), r.rank && h('span', { class: 'up' }, '第 ' + r.rank + ' 名')].filter(Boolean) : []
       overlay.replaceChildren(h('div', { class: 'dou-result ' + (win === false ? 'lose' : 'win') }, ...[
+        h('img', { class: 'dou-result-banner', src: `/assets/dou/ui/${win === false ? 'lose' : 'win'}.webp`, alt: '', onerror: (e) => e.currentTarget.remove() }),
         h('h2', null, replay ? (result.winner === 0 ? '攻方胜' : '守方胜') : win ? '胜' : '败'),
         gain.length && h('div', { class: 'dou-gain' }, gain),
         loot.length && h('div', { class: 'dou-loot-row' }, loot),

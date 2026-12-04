@@ -1,36 +1,49 @@
+import {createAutumnTagPicker} from '/autumn-tags.js?v=5a27fcaa'
 ;(() => {
 if (window.siteConfirm) return
 const css = '.site-ask{max-width:min(380px,calc(100vw - 32px));width:380px;border:1px solid var(--line,#d9dfd5);border-radius:16px;padding:20px 18px 16px;background:var(--surface,#fff);color:var(--text,#172d25);box-shadow:0 24px 64px rgba(0,0,0,.22);font:inherit;font-family:var(--font,system-ui,sans-serif)}'
   + '.site-ask::backdrop{background:rgba(10,20,16,.42)}.site-ask p{margin:0 0 14px;font-size:14px;line-height:1.65;white-space:pre-line;word-break:break-word}'
   + '.site-ask input{display:block;width:100%;box-sizing:border-box;margin:0 0 14px;padding:9px 11px;border:1px solid var(--line,#d9dfd5);border-radius:10px;background:var(--surface-2,#f3f4f0);color:inherit;font:inherit;font-size:14px}'
-  + '.site-ask .site-ask-acts{display:flex;justify-content:flex-end;gap:8px}.site-ask button{min-width:72px;padding:8px 14px;border-radius:10px;border:1px solid var(--line,#d9dfd5);background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer}'
-  + '.site-ask button.site-ask-ok{border-color:transparent;background:var(--primary,#1f6b4f);color:var(--primary-ink,#fff)}.site-ask button:focus-visible{outline:2px solid var(--primary,#1f6b4f);outline-offset:2px}'
-let styled = false
-function ask(text, mode, value) {
+  + '.site-ask .site-ask-acts{display:flex;justify-content:flex-end;gap:8px}.site-ask button,.site-ask a.site-ask-ok{box-sizing:border-box;min-width:72px;padding:8px 14px;border-radius:10px;border:1px solid var(--line,#d9dfd5);background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:600;line-height:1.35;cursor:pointer;text-align:center;text-decoration:none}'
+  + '.site-ask .site-ask-acts .site-ask-ok{border-color:transparent;background:var(--primary,#1f6b4f);color:var(--primary-ink,#fff)}.site-ask :is(button,a):focus-visible{outline:2px solid var(--primary,#1f6b4f);outline-offset:2px}.site-ask .site-ask-url{display:block;max-height:7em;overflow:auto;overflow-wrap:anywhere;word-break:break-word;direction:ltr;unicode-bidi:isolate}'
+const styled = new WeakSet()
+function ask(text, mode, value, doc = document) {
   return new Promise((resolve) => {
-    if (!styled) { styled = true; const s = document.createElement('style'); s.textContent = css; document.head.append(s) }
-    const d = document.createElement('dialog'); d.className = 'site-ask'; d.setAttribute('aria-label', '确认')
-    const p = document.createElement('p'); p.textContent = String(text ?? '')
-    const input = mode === 'prompt' ? Object.assign(document.createElement('input'), { type: 'text', value: value == null ? '' : String(value) }) : null
-    const acts = document.createElement('div'); acts.className = 'site-ask-acts'
-    const ok = Object.assign(document.createElement('button'), { type: 'button', className: 'site-ask-ok', textContent: mode === 'alert' ? '知道了' : '确定' })
-    const no = mode === 'alert' ? null : Object.assign(document.createElement('button'), { type: 'button', textContent: '取消' })
+    if (!styled.has(doc)) { styled.add(doc); const s = doc.createElement('style'); s.textContent = css; doc.head.append(s) }
+    const external = mode === 'external'
+    const d = doc.createElement('dialog'); d.className = 'site-ask'; d.setAttribute('aria-label', external ? '打开站外链接' : '确认')
+    const p = doc.createElement('p'); p.textContent = String(text ?? '')
+    if (external) {
+      const address = doc.createElement('bdi'); address.className = 'site-ask-url'; address.textContent = value
+      p.append(address)
+    }
+    const input = mode === 'prompt' ? Object.assign(doc.createElement('input'), { type: 'text', value: value == null ? '' : String(value) }) : null
+    const acts = doc.createElement('div'); acts.className = 'site-ask-acts'
+    const ok = external
+      ? Object.assign(doc.createElement('a'), { href: value, target: '_blank', rel: 'noopener noreferrer', className: 'site-ask-ok', textContent: '继续打开' })
+      : Object.assign(doc.createElement('button'), { type: 'button', className: 'site-ask-ok', textContent: mode === 'alert' ? '知道了' : '确定' })
+    const no = mode === 'alert' ? null : Object.assign(doc.createElement('button'), { type: 'button', textContent: '取消' })
     let done = false
-    const prev = document.activeElement
+    const prev = doc.activeElement
     const end = (v) => { if (done) return; done = true; try { d.close() } catch {} d.remove(); try { prev && prev.focus && prev.focus() } catch {} resolve(v) }
     const cancel = () => end(mode === 'confirm' ? false : mode === 'prompt' ? null : undefined)
-    ok.onclick = () => end(mode === 'confirm' ? true : mode === 'prompt' ? input.value : undefined)
+    if (external) {
+      const closeAfterOpening = () => setTimeout(() => end(), 0)
+      ok.addEventListener('click', closeAfterOpening)
+      ok.addEventListener('auxclick', (e) => { if (e.button === 1) closeAfterOpening() })
+    } else ok.onclick = () => end(mode === 'confirm' ? true : mode === 'prompt' ? input.value : undefined)
     if (no) no.onclick = cancel
     d.addEventListener('cancel', (e) => { e.preventDefault(); cancel() })
     d.addEventListener('click', (e) => { if (e.target !== d) return; const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) cancel() })
     if (input) input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok.click() } })
     if (no) acts.append(no); acts.append(ok)
     d.append(p); if (input) d.append(input); d.append(acts)
-    document.body.append(d)
+    doc.body.append(d)
     try { d.showModal() } catch { d.setAttribute('open', '') }
-    ;(input || ok).focus(); if (input) input.select()
+    ;(external ? no : input || ok).focus(); if (input) input.select()
   })
 }
+window.siteOpenExternal = (url, doc) => { void ask(`即将前往站外：${url.host}`, 'external', url.href, doc) }
 window.siteConfirm = (text) => ask(text, 'confirm')
 window.sitePrompt = (text, value) => ask(text, 'prompt', value)
 window.siteAlert = (text) => { void ask(text, 'alert') }
@@ -56,10 +69,12 @@ import { normalizeAnimationFile } from '/animation-loop.js?v=472f7fbf'
 import {avatarImage,refreshAvatar} from '/avatar-view.js?v=472f7fbf'
 import { stickerPreviews } from '/sticker-preview.js?v=472f7fbf'
 import { onRemoval, windowContent, wakeWindowContent, observeResourceDocument } from '/resource-memory.js?v=472f7fbf'
-import {focusChatBottom,focusChatMessage,captureChatScroll} from '/chat-scroll-anchor.js?v=472f7fbf'
+import {focusChatBottom,focusChatMessage,focusChatRow,captureChatScroll} from '/chat-scroll-anchor.js?v=472f7fbf'
 import {refreshMessageReference} from '/message-reference.js?v=472f7fbf'
-import { socialCards } from '/social-preview.js?v=472f7fbf'
-import { socialLink,socialLinks,socialMessageText,canSocialPost,isOfficialEmbed } from '/social-links.js?v=472f7fbf'
+import {createChatReadQueue,createChatRealtime,createChatShadowSampler,isChatCursor} from '/chat-realtime.js?v=69059860'
+import {chatRpcRoute} from '/chat-rpc-routes.js?v=472f7fbf'
+import { socialCards } from '/social-preview.js?v=1ae4abea'
+import { socialLink,socialLinks,socialMessageText,canSocialPost,isOfficialEmbed,sameSiteHost } from '/social-links.js?v=ebf3adea'
 import { PERSONAL_TITLES as LEGACY_PERSONAL_TITLES } from '/personal-catalog.js?v=472f7fbf'
 import { PERSONAL_V2_TITLES } from '/personal-v2-catalog.js?v=472f7fbf'
 import {mediaUrl,deferChatImage,beginChatMessageFetch} from '/chat-media-load.js?v=472f7fbf'
@@ -67,6 +82,7 @@ import {OWNER52_ID,OWNER52_TITLE,OWNER52B_ID,OWNER52B_TITLE,owner52Identity,owne
 const PERSONAL_TITLES = { ...LEGACY_PERSONAL_TITLES, ...PERSONAL_V2_TITLES, [OWNER52_ID]:OWNER52_TITLE, [OWNER52B_ID]:OWNER52B_TITLE }
 const isOwner52Suit=id=>id===OWNER52_ID||id===OWNER52B_ID
 const S = { me: null, communityHubSync: false, emojis: [], minPostTL: 1, bgKey: null, modal: null, wall: null, meSt: null, folders: null, viewer: null }
+let chatRealtime
 const main = document.getElementById('main')
 
 // ---------- 基础工具 ----------
@@ -98,6 +114,7 @@ function h(tag, attrs, ...kids) {
 const nodes = (...kids) => kids.flat(Infinity).filter((k) => k != null && k !== false)
 
 const ICON = {
+  vote: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></svg>',
   leaf: '<svg viewBox="0 0 24 24"><path d="M20 4C11 3.7 4.5 8.5 4.500 15c0 1.700.4 3 1 4.200C9.200 19.900 20.300 18 20 4Z"/><path d="M4 21c2.500-5 6-8.500 10.500-11"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8Z"/></svg>',
   dice: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01" stroke-width="3" stroke-linecap="round"/></svg>',
@@ -166,6 +183,7 @@ const ICON = {
   hr: '<svg viewBox="0 0 24 24"><path d="M4 12h16M8 7h8M8 17h8" /></svg>',
   bold: '<svg viewBox="0 0 24 24"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/></svg>',
   rocket: '<svg viewBox="0 0 24 24"><path d="M14 4c3-1 6-1 6-1s0 3-1 6l-6 6-5-5Z"/><path d="m8 10-3 1-2 3 4 1M14 16l-1 3-3 2-1-4M6 18c-1 1-1.5 2.5-1.5 2.5S6 20 7 19"/><circle cx="15.5" cy="8.5" r="1.3"/></svg>',
+  bot: '<svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3.5"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 17h5M2 13v3M22 13v3"/><circle cx="12" cy="3.5" r="1"/></svg>',
   users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   redpack: '<svg viewBox="0 0 24 24"><path d="M4 8 5 3l4 4h6l4-4 1 5v11c0 2-3 3-8 3s-8-1-8-3Z"/><path d="m4 14 8 5 8-5M9 10v1m6-1v1m-4 2q1 1 2 0"/></svg>',
@@ -177,33 +195,79 @@ const ICON = {
 }
 const icon = (name, cls = 'i') => h('span', { class: cls, html: ICON[name], 'aria-hidden': 'true' })
 
-async function api(path, opts = {}) {
-  const init = { method: opts.method || 'GET', headers: {}, credentials: 'same-origin' }
-  const messages = init.method === 'GET' && /^\/chat\/groups\/\d+\/messages(?:\?|$)/.test(path)
-  if (messages) init.priority = 'high'
-  if(opts.signal)init.signal=opts.signal
-  if (opts.body instanceof FormData) init.body = opts.body
-  else if (opts.body !== undefined) {
-    init.headers['content-type'] = 'application/json'
-    init.body = JSON.stringify(opts.body)
+function apiResult(status, data, ray) {
+  if (status >= 200 && status < 300) return data
+  const err = new Error(data?.error || `请求失败（${status}）`)
+  err.status = status
+  err.code = data?.code
+  if (typeof data?.github_sync_status === 'string') {
+    err.github_sync_status = data.github_sync_status
+    err.github_issue = data.github_issue
   }
+  if (ray !== undefined) err.ray = ray
+  throw err
+}
+
+async function api(path, opts = {}) {
+  const method = opts.method || 'GET'
+  const userId = S.me?.id
+  const chatRoute = chatRpcRoute(method, path)
+  if (chatRoute && chatRealtime?.isSessionBlocked()) {
+    throw new DOMException('群聊登录状态已变化，请刷新页面', 'AbortError')
+  }
+  const canUseSocket = chatRealtime && userId && !opts.httpOnly && !(opts.body instanceof FormData)
+  const route = canUseSocket ? chatRoute : null
+  let body = opts.body, command
+  if (route?.replay === 'send') {
+    // BOT 空间旧客户端未附发送编号。在首次派发前补齐，HTTP 补拉沿用同一编号。
+    command = body?.command_id ?? chatCommandId()
+    body = { ...body, command_id: command }
+  } else if (route?.replay === 'command') command = chatCommandId()
+
+  const messages = method === 'GET' && /^\/chat\/groups\/\d+\/messages(?:\?|$)/.test(path)
   const releaseImages = messages ? beginChatMessageFetch() : null
   try {
-  const res = await fetch(path.startsWith('/auth/') ? path : '/api' + path, init)
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    const err = new Error(data.error || `请求失败（${res.status}）`)
-    err.status = res.status
-    err.code = data.code
-    if (typeof data.github_sync_status === 'string') {
-      err.github_sync_status = data.github_sync_status
-      err.github_issue = data.github_issue
+    let replay = false
+    if (route) {
+      let result
+      try {
+        result = await chatRealtime.request({ method, path, body, command, signal: opts.signal })
+      } catch (error) {
+        if (!error.chatRpcFallback) throw error
+        opts.signal?.throwIfAborted()
+        if (S.me?.id !== userId || chatRealtime.isSessionBlocked()) {
+          throw new DOMException('群聊登录状态已变化，请刷新页面', 'AbortError')
+        }
+        replay = !!(command && error.chatRpcDispatched)
+      }
+      if (result) return apiResult(result.status, result.data)
     }
-    if(path==='/uploads')err.ray=res.headers.get('cf-ray')||''
-    throw err
+    const init = { method, headers: {}, credentials: 'same-origin' }
+    if (messages) init.priority = 'high'
+    if (opts.signal) init.signal = opts.signal
+    if (opts.cache) init.cache = opts.cache
+    if (opts.keepalive) init.keepalive = true
+    if (command) {
+      init.headers['x-jinhuan-chat-command'] = command
+      init.headers['x-jinhuan-chat-user'] = String(userId)
+    }
+    if (body instanceof FormData) init.body = body
+    else if (body !== undefined) {
+      init.headers['content-type'] = 'application/json'
+      init.body = JSON.stringify(body)
+    }
+    // 已发出但没收到回执时，用带版本的入口重试。旧实例不会把它当作一次新的写入。
+    const url = replay ? '/api/chat-rpc/v1?' + new URLSearchParams({ path })
+      : path.startsWith('/auth/') ? path : '/api' + path
+    const res = await fetch(url, init)
+    const data = await res.json().catch(() => ({}))
+    if (replay && res.headers.get('x-jinhuan-chat-replay') !== '1') {
+      throw new Error('操作结果还未确认，请刷新群聊确认')
+    }
+    return apiResult(res.status, data, path === '/uploads' ? res.headers.get('cf-ray') || '' : undefined)
+  } finally {
+    releaseImages?.()
   }
-  return data
-  } finally { releaseImages?.() }
 }
 
 let toastTimer
@@ -282,11 +346,20 @@ const replyLen = (s) => [...s.replace(STICKER_RE, '□')].length
 // 整条只有 1～3 个表情包（不带字）：按大图显示，像发了一张小贴纸
 const stkOnly = (s = '') => /^\s*(\[[a-z]+:[a-z0-9_]+\]\s*){1,3}$/.test(s)
 
+function textLink(address, label) {
+  let url
+  try { url = new URL(address, location.href) } catch { return label ?? address }
+  if (url.origin === location.origin) {
+    const path = url.pathname + url.search + url.hash
+    return h('a', { href: path.startsWith('//') ? url.href : path, 'data-link': url.pathname.startsWith('/img/') ? null : '' }, label ?? path.replace(/^\/m\/(\d+)$/, 'No.$1'))
+  }
+  return h('a', { href: url.href, target: '_blank', rel: 'noopener noreferrer' }, label ?? address)
+}
 function linkify(text) {
   const out = []
   let last = 0
   // No.1234 = 引用帖子；#词 = 标签（群聊里点了搜这个群的聊天记录，别处点了去标签页）
-  for (const m of text.matchAll(/https?:\/\/[^\s<>"')\]]+|:([a-z0-9_+-]+):|\[([a-z]+):([a-z0-9_]+)\]|\*\*([^*\n]{1,200})\*\*|(?<![\w@.])@([A-Za-z0-9_][\w.-]{0,30}[\w])|(?<![\w.])No\.(\d{1,7})(?!\d)|(?<![\w#&/=])#([^\s#@，。、,.!！?？:：;；()（）[\]<>"'*`~]{1,16})/g)) {
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"')\]]+|(?<![\w/.])\/img\/[^\s<>"')\]]+|:([a-z0-9_+-]+):|\[([a-z]+):([a-z0-9_]+)\]|\*\*([^*\n]{1,200})\*\*|(?<![\w@.])@([A-Za-z0-9_][\w.-]{0,30}[\w])|(?<![\w.])No\.(\d{1,7})(?!\d)|(?<![\w#&/=])#([^\s#@，。、,.!！?？:：;；()（）[\]<>"'*`~]{1,16})/g)) {
     out.push(text.slice(last, m.index))
     if (m[6]) out.push(h('a', { class: 'post-ref', href: '/m/' + m[6], 'data-link': '', title: '看这个帖子' }, 'No.' + m[6]))
     else if (m[7]) {
@@ -309,13 +382,7 @@ function linkify(text) {
       // linux.do 表情短码，直接引用其 CDN
       out.push(h('img', { class: 'emoji', src: `https://cdn.ldstatic.com/images/emoji/twemoji/${m[1]}.png`, alt: m[0], title: m[0],
         referrerpolicy: 'no-referrer', loading: 'lazy', onerror: (e) => e.target.replaceWith(m[0]) }))
-    } else if (m[0].startsWith(location.origin + '/')) {
-      // 站内链接：不新开页，交给前端路由（伪装模式下会跳到对应的楼 / 消息）
-      const path = m[0].slice(location.origin.length)
-      out.push(h('a', { href: path, 'data-link': '' }, path.replace(/^\/m\/(\d+)$/, 'No.$1')))
-    } else {
-      out.push(h('a', { href: m[0], target: '_blank', rel: 'noopener noreferrer' }, m[0]))
-    }
+    } else out.push(textLink(m[0]))
     last = m.index + m[0].length
   }
   out.push(text.slice(last))
@@ -535,7 +602,7 @@ function mdInline(s) {
   for (const m of s.matchAll(re)) {
     out.push(linkify(s.slice(last, m.index)))
     if (m[1] != null) out.push(h('code', { class: 'md-ic' }, m[1]))
-    else if (m[2] != null) out.push(m[3].startsWith('/') ? h('a', { href: m[3], 'data-link': '' }, m[2]) : h('a', { href: m[3], target: '_blank', rel: 'noopener noreferrer' }, m[2]))
+    else if (m[2] != null) out.push(textLink(m[3], m[2]))
     else if (m[4] != null) out.push(h('del', null, mdInline(m[4])))
     else if (m[5] != null) out.push(h('strong', null, mdInline(m[5])))
     else if (m[6] != null) out.push(h('em', null, mdInline(m[6])))
@@ -630,17 +697,17 @@ function richText(text, { md = false } = {}) {
 }
 
 // 外链图：直连失败时走边缘缓存代理，再失败显示占位
-function memeImg(src, attrs = {}) {
+function memeImg(src, { viewOnly = false, ...attrs } = {}) {
   // 文字帖没配图
   if (!src) return h('span', { class: 'img-text' }, icon('doc'))
-  const img = h('img', { referrerpolicy: 'no-referrer', decoding: 'async', alt: '', ...attrs })
+  const img = h('img', { referrerpolicy: 'no-referrer', decoding: 'async', alt: '', ...(viewOnly ? {draggable:false, oncontextmenu:e=>e.preventDefault()} : {}), ...attrs })
   img.addEventListener('error', () => {
     if (!img.dataset.fallback && /^https?:\/\//.test(src)) {
       img.dataset.fallback = '1'
       img.src = '/ext?u=' + encodeURIComponent(src)
     } else {
       const ph = h('span', { class: 'img-broken', role: 'button', tabindex: '0', title: '重新加载这张',
-        onclick: (e) => { e.stopPropagation(); ph.replaceWith(memeImg(src, attrs)) },
+        onclick: (e) => { e.stopPropagation(); ph.replaceWith(memeImg(src, {viewOnly,...attrs})) },
         onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); ph.click() } } },
       icon('image'), h('span', null, '图片没加载出来 · 点这里重试'))
       img.replaceWith(ph)
@@ -1253,7 +1320,7 @@ const kindBadge = (im) => im?.k && h('span', { class: 'kind-badge' }, KIND_LABEL
 // 卡片里的实况：静音循环，滑出屏幕自动停（vidIO）；省流量模式下只放封面
 const cellPic = (im, src, opts) => im?.k === 'l' && im.v && !navigator.connection?.saveData
   ? (() => { const v = liveOnce(h('video', { class: 'live-cell', src: im.v, poster: src, muted: true, playsinline: true, autoplay: true, preload: 'metadata', width: opts.width || null, height: opts.height || null, 'aria-label': opts.alt || '实况' })); vidIO.observe(v); return v })()
-  : memeImg(src, opts)
+  : memeImg(src, {viewOnly:im?.view_only,...opts})
 // 局部打码且保留了原图的：点一下看原图，再点一下恢复（看大图走右键菜单）
 function peekOrig(e, im) {
   if (!im?.o || maskTap() === 'view') return false
@@ -1401,13 +1468,15 @@ function cardMedia(m, { stack = false, priority = false } = {}) {
 // 一个设置管图廊、搜索、图集封面、群聊：hide 不出现（默认）/ blur 模糊，单张点开 / show 直接显示 / only 只看 NSFW（仍模糊）
 // 另有一键模糊（快捷键 B）：所有图都先模糊，和上面的选择叠加
 const CONTENT_MODES = [['hide', '隐藏敏感'], ['blur', '模糊显示'], ['show', '直接显示'], ['only', '只看 NSFW']]
+const AUTUMN_IMAGE_TAGS = ['死如秋叶', '生如夏花']
+const hasAutumnMask = (m) => !!m.autumn_mask || (m.tags || []).some((t) => AUTUMN_IMAGE_TAGS.includes(t))
 S.content = localStorage.getItem('content') || (localStorage.getItem('nsfw') === '0' ? 'hide' : localStorage.getItem('nsfw') === 'only' ? 'only'
   : localStorage.getItem('blur') === 'off' ? 'show' : 'hide')
 if (!CONTENT_MODES.some(([v]) => v === S.content)) S.content = 'hide'
 S.blurAll = localStorage.getItem('blur') === 'all'
 const isRisky = (m) => !!(m.sensitive ?? m.spoiler)
 const UNBLUR = new Set((() => { try { return JSON.parse(localStorage.getItem('unblur')) || [] } catch { return [] } })())
-const wantBlur = (m) => S.blurAll || (S.content !== 'show' && isRisky(m) && !UNBLUR.has(m.id))
+const wantBlur = (m) => S.blurAll || (!UNBLUR.has(m.id) && (hasAutumnMask(m) || (S.content !== 'show' && isRisky(m))))
 function setUnblur(m, on) {
   on ? UNBLUR.add(m.id) : UNBLUR.delete(m.id)
   localStorage.setItem('unblur', JSON.stringify([...UNBLUR].slice(-3000)))
@@ -1416,8 +1485,8 @@ function setUnblur(m, on) {
 }
 // 模糊 / 打码的图点一下怎么办：peek = 原地揭开、再点盖回；view = 不揭开，直接打开大图看（防止点一下当场社死）
 const maskTap = () => localStorage.getItem('maskTap') === 'view' ? 'view' : 'peek'
-// 离开期间的消息提醒：on 开关、sec 多少秒后自己消失（0 = 不消失）
-const awayPrefs = () => { try { return { on: true, sec: 0, ...JSON.parse(localStorage.getItem('chatAway') || '{}') } } catch { return { on: true, sec: 0 } } }
+// 离开期间的统计写在「以下是新消息」分隔线上：on 开关
+const awayPrefs = () => { try { return { on: true, ...JSON.parse(localStorage.getItem('chatAway') || '{}') } } catch { return { on: true } } }
 const nsfwParam = () => (S.content === 'hide' ? { nsfw: '0' } : S.content === 'only' ? { nsfw: 'only' } : {})
 Object.defineProperty(S, 'nsfw', { get: () => S.content !== 'hide' })
 
@@ -1430,6 +1499,7 @@ function applyBlur(box) {
   box._onMask?.()
   box.querySelectorAll('video').forEach((video) => video.pause())
   const risky = isRisky(m)
+  const themed = hasAutumnMask(m)
   const veil = h('button', { class: 'veil', type: 'button', onclick: (e) => {
     e.stopPropagation()
     // 设置成「点开看大图」：页面上一直盖着，只在大图里看
@@ -1438,8 +1508,9 @@ function applyBlur(box) {
     const card = box.closest('.card[data-id],.im-msg[data-id],.ld-post[data-id]')
     if (card) reobserveSeen(card)
   } },
-    h('strong', null, risky ? 'NSFW' : '一键模糊'),
-    h('span', { class: 'veil-why' }, !risky ? '一键模糊已开，所有图都先模糊（按 B 关闭）'
+    h('strong', null, themed ? '图片已遮罩' : risky ? 'NSFW' : '一键模糊'),
+    h('span', { class: 'veil-why' }, themed ? `带有 ${(m.tags || []).filter((t) => AUTUMN_IMAGE_TAGS.includes(t)).map((t) => '#' + t).join(' ') || '秋叶板块'} 标签`
+      : !risky ? '一键模糊已开，所有图都先模糊（按 B 关闭）'
       : m.spoiler ? '发布者标了「慎点」' : `带有 ${(m.tags || []).filter((t) => S.nsfwTags.includes(t)).map((t) => '#' + t).join(' ') || '敏感'} 标签`),
     h('span', null, maskTap() === 'view' && !box.classList.contains('social-post') ? '点一下打开大图看（页面上一直盖着）' : '点一下查看，再点遮住恢复'))
   const cover = h('button', { class: 'recover', type: 'button', title: '重新遮住（直接点图也行）', onclick: (e) => {
@@ -1464,10 +1535,10 @@ const refreshBlur = () => {
   document.documentElement.toggleAttribute('data-blur-all', S.blurAll)
   document.querySelectorAll('[data-blur]').forEach(applyBlur)
   FISH?.pip?.document.querySelectorAll('[data-blur]').forEach(applyBlur)
-  document.querySelectorAll('[data-risky]').forEach((el) => el.classList.toggle('blur', S.blurAll || (S.content !== 'show' && el.dataset.risky === '1')))
+  document.querySelectorAll('[data-risky]').forEach((el) => el.classList.toggle('blur', S.blurAll || el.dataset.autumnMask === '1' || (S.content !== 'show' && el.dataset.risky === '1')))
 }
 // 小缩略图（图集封面、锚点、我的）用：data-risky 标记，随设置刷新
-const thumbBlur = (cls, risky) => ({ 'data-risky': risky ? '1' : '0', class: cls + (S.blurAll || (S.content !== 'show' && risky) ? ' blur' : '') })
+const thumbBlur = (cls, risky, autumnMask = false) => ({ 'data-risky': risky ? '1' : '0', 'data-autumn-mask': autumnMask ? '1' : '0', class: cls + (S.blurAll || autumnMask || (S.content !== 'show' && risky) ? ' blur' : '') })
 
 function setContent(mode) {
   const before = nsfwParam().nsfw
@@ -2319,7 +2390,7 @@ function decoEditor(initialTrial=null, initialCategory) {
 // @ 显示「昵称(@用户名)」：从已加载的群成员、资料卡缓存里找昵称
 const NICKS = new Map()
 const nickOf = (u) => NICKS.get(u.toLowerCase()) || USERS.get(u)?.name || ''
-const rememberNicks = (list) => (list || []).forEach((x) => { if (x?.username && x.name && x.name !== x.username) NICKS.set(x.username.toLowerCase(), x.name) })
+const rememberNicks = (list) => (list || []).forEach((x) => { if (x?.username && !x.anon && x.name && x.name !== x.username) NICKS.set(x.username.toLowerCase(), x.name) })
 const COARSE = matchMedia('(pointer: coarse)').matches
 const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'
 function profileShowcaseItems(u){
@@ -2446,7 +2517,7 @@ function moreMenu(m, anchor, key) {
     item('复制链接', 'copy', () => copyText(url)),
     S.me && item('转发到群聊', 'chat', () => forwardMeme(m, anchor)),
     m.image && item('打开原图', 'image', () => open(m.image, '_blank', 'noopener')),
-    isRisky(m) && (UNBLUR.has(m.id) ? item('这帖恢复模糊', 'eyeOff', () => setUnblur(m, false)) : item('这帖不再模糊（只对我）', 'eye', () => setUnblur(m, true))),
+    (isRisky(m) || hasAutumnMask(m)) && (UNBLUR.has(m.id) ? item('这帖恢复模糊', 'eyeOff', () => setUnblur(m, false)) : item('这帖不再模糊（只对我）', 'eye', () => setUnblur(m, true))),
     m.can_manage && m.spoiler && item('取消「慎点」（所有人都不再默认模糊）', 'eye', async () => {
       try {
         const r = await api(`/memes/${m.id}`, { method: 'PATCH', body: { spoiler: false } })
@@ -2481,6 +2552,7 @@ function mediaVideo(im, { auto = false, onOpen = null } = {}) {
   const live = im.k === 'l'
   const v = h('video', { src: im.v, poster: im.u || null, playsinline: true, preload: 'metadata', width: im.w || null, height: im.h || null,
     style: im.w && im.h ? { aspectRatio: `${im.w} / ${im.h}` } : null, controls: !live, muted: live, autoplay: auto || live })
+  if (im.view_only) { v.setAttribute('controlslist','nodownload'); v.addEventListener('contextmenu', e=>e.preventDefault()) }
   let disposed = false, waitingTimer
   const label = h('span', {}, '')
   const retry = h('button', { type: 'button', class: 'btn sm', onclick: async (e) => {
@@ -2530,9 +2602,11 @@ function openViewer(m, start = 0, { doc = document, seq = null, onClose = null }
   if (S.viewer) S.viewer.close(true)
   closePop()
   markSeen(m)
+  const viewOnly = !!m.autumn_view_only
   let imgs = m.images?.length ? m.images.slice() : [{ u: m.image, w: m.width, h: m.height }]
   let i = start
   const img = h('div', { class: 'vw-img' })
+  if (viewOnly) img.addEventListener('contextmenu', e=>e.preventDefault())
   const count = h('span', { class: 'vw-count' })
   const openRaw = h('a', { class: 'btn-icon', target: '_blank', rel: 'noopener noreferrer', title: '原图', 'aria-label': '原图' }, icon('ext'))
   const prev = h('button', { class: 'vw-nav prev', 'aria-label': '上一张', onclick: (e) => { e.stopPropagation(); go(-1) } }, icon('chevL'))
@@ -2600,7 +2674,7 @@ function openViewer(m, start = 0, { doc = document, seq = null, onClose = null }
   const endDrag = () => { drag = null; img.classList.remove('dragging') }
   img.addEventListener('pointerup', endDrag)
   img.addEventListener('pointercancel', endDrag)
-  img.addEventListener('dragstart', (e) => { if (zoomed) e.preventDefault() })
+  img.addEventListener('dragstart', (e) => { if (zoomed || viewOnly) e.preventDefault() })
   // 拖完松手产生的 click 不算「点空白关闭」
   img.addEventListener('click', (e) => { if (dragged) { dragged = false; e.stopPropagation() } }, true)
   // 手机双指捏合
@@ -2636,7 +2710,7 @@ function openViewer(m, start = 0, { doc = document, seq = null, onClose = null }
     const im = imgs[i]
     const src = raw && im.o ? im.o : im.u
     img.replaceChildren(im.v ? mediaVideo(im, { auto: true }) : memeImg(src, { width: im.w || null, height: im.h || null }))
-    origBtn.hidden = !im.o
+    origBtn.hidden = viewOnly || !im.o
     origBtn.textContent = raw ? '看打码版' : '看原图'
     origBtn.setAttribute('aria-pressed', raw && im.o ? 'true' : 'false')
     openRaw.href = im.v || src
@@ -2671,7 +2745,7 @@ function openViewer(m, start = 0, { doc = document, seq = null, onClose = null }
       h('span', { class: 'vw-title' }, m.title || ''), count, h('span', { class: 'grow' }),
       origBtn, zoomBtn,
       !S.modal && m.id > 0 && h('a', { class: 'btn btn-ghost sm', href: memeHref(m), 'data-link': '', onclick: close }, '详情与评论'),
-      openRaw,
+      !viewOnly && openRaw,
       h('button', { class: 'btn-icon vw-close', 'aria-label': '关闭', onclick: close }, icon('close'))),
     h('div', { class: 'vw-stage' }, img, prev, next))
   const root = h('div', { class: 'viewer', role: 'dialog', 'aria-label': '看大图', onclick: (e) => { if (tapClose(e)) close() } }, frame)
@@ -2723,7 +2797,7 @@ function renderDetail(panel, meme) {
     m.images.map((im, i) => h('figure', null,
       im.v ? mediaVideo(im, { onOpen: () => openViewer(m, i) })
         : h('button', { class: 'stage-img', type: 'button', onclick: (e) => peekOrig(e, im) || openViewer(m, i), 'aria-label': im.o ? '已打码，点一下看原图' : '看大图' },
-          memeImg(im.u, { loading: 'lazy', width: im.w, height: im.h }), cellMark(im))))))
+          memeImg(im.u, { loading: 'lazy', width: im.w, height: im.h, viewOnly: im.view_only }), cellMark(im))))))
   if (stage) { stage.dataset.blur = m.id; applyBlur(stage) }
   panel.replaceChildren(...nodes(stage, side))
 
@@ -2749,7 +2823,7 @@ function renderDetail(panel, meme) {
     m.title && h('h2', { class: 'detail-title' }, m.title),
     m.content && h('div', { class: 'detail-content md' }, richText(m.content, { md: true })),
     m.tags.length > 0 && h('div', { class: 'detail-tags' },
-      m.tags.map((t) => h('a', { class: 'chip', href: `/t/${encodeURIComponent(t)}`, 'data-link': '' }, '#' + t))),
+      m.tags.map((t) => h('a', { class: 'chip', href: `/t/${encodeURIComponent(t)}`, 'data-link': '' }, '#' + t)),autumnTagLinks(m.autumn_tags)),
     m.source_url && !socialLink(m.source_url) && h('a', { class: 'origin', href: m.source_url, target: '_blank', rel: 'noopener' },
       h('span', { class: 'origin-mark' }, source.mark),
       h('span', { class: 'origin-text' },
@@ -2907,11 +2981,18 @@ function openChatMsg(gid, id) {
   if (!S.skin && DOCK.open && DOCK.pane?.group.id === gid) { CHAT.jump = null; return DOCK.pane.jumpTo(id) }
   openGroup(gid)
 }
+function openChatActivity(gid,kind,id) {
+  const pane=[...CHAT.panes].find(p=>p.group.id===gid&&p.el.isConnected&&p.st.done&&(p.el.offsetParent||p.el.ownerDocument!==document))
+  if(pane)return pane.openActivity(kind,id)
+  CHAT.activity={gid,kind,id}
+  openGroup(gid)
+}
 function notifRow(n) {
   const selfAt = !!S.me && n.user_id === S.me.id && (n.kind === 'chat_at' || n.kind === 'mention')
   const who = selfAt ? '你' : n.name || n.username || (n.user_id < -5e12 ? 'L站用户' : '有人')
   if(n.kind==='skin_alert')return h('a',{class:'notif-row'+(n.unread?' unread':''),href:n.url,target:'_blank',rel:'noopener noreferrer',onclick:()=>{readNotif(n);closePop()}},h('i',{class:'notif-dot','aria-hidden':'true'}),icon('bell'),h('div',{class:'notif-main'},h('strong',null,'装扮投稿状态'),h('div',{class:'notif-val clip'},n.val),h('time',{class:'muted'},fmtTime(n.at))))
   if(n.kind==='pet_refund')return h('button',{class:'notif-row'+(n.unread?' unread':''),type:'button',onclick:()=>{if(n.unread){n.unread=false;NOTIF.unread=Math.max(0,NOTIF.unread-1);syncNotifBadge()}closePop();import('/pet-refund.js?v=472f7fbf').then((m)=>m.openRefund({onDone:()=>location.pathname==='/pets'?location.reload():null}))}},h('i',{class:'notif-dot','aria-hidden':'true'}),icon('bell'),h('div',{class:'notif-main'},h('strong',null,'鱼鱼谷 · 今日可一键回收'),h('div',{class:'notif-val muted'},n.val),h('time',{class:'muted'},'今天 24 点前有效')))
+  if(n.kind==='chat_poll')return h('button',{class:'notif-row'+(n.unread?' unread':''),type:'button',onclick:()=>{readNotif(n);closePop();openChatActivity(n.gid,'polls',n.meme_id)}},h('i',{class:'notif-dot','aria-hidden':'true'}),icon('vote'),h('div',{class:'notif-main'},h('strong',null,(n.group_name||'群聊')+' · 投票待办'),h('div',{class:'notif-val clip'},n.val),h('time',{class:'muted'},fmtTime(n.at))))
   if(n.kind==='release')return h('button',{class:'notif-row'+(n.unread?' unread':''),type:'button',onclick:()=>{readNotif(n);closePop();releaseNoticeDetail(n.val)}},h('i',{class:'notif-dot','aria-hidden':'true'}),icon('bell'),h('div',{class:'notif-main'},h('strong',null,'系统更新 · 请刷新界面'),h('div',{class:'notif-val clip'},n.val),h('time',{class:'muted'},fmtTime(n.at))))
   if(n.kind==='farm_conflict')return h('a',{class:'notif-row'+(n.unread?' unread':''),href:'/farm?panel=conflict',onclick:e=>{e.preventDefault();readNotif(n);closePop();navigate('/farm?panel=conflict')}},h('i',{class:'notif-dot','aria-hidden':'true'}),icon('shield'),h('div',{class:'notif-main'},h('strong',null,'农场攻防'),h('div',{class:'notif-val muted'},n.val),h('time',{class:'muted'},fmtTime(n.at))))
   if(n.kind==='ai_alert'){
@@ -3984,7 +4065,7 @@ function anchorsMenu(anchor) {
         const lb = dayLabel(a.day)
         return h('div', { class: 'anchor-row' },
           h('a', { class: 'anchor-go', href: `/?from=${a.day}&focus=${a.id}`, 'data-link': '', onclick: closePop },
-            h('span', thumbBlur('anchor-thumb', a.spoiler), memeImg(a.thumb, { loading: 'lazy' })),
+            h('span', thumbBlur('anchor-thumb', a.spoiler, a.autumn_mask), memeImg(a.thumb, { loading: 'lazy', viewOnly: !!a.autumn_mask })),
             h('span', { class: 'anchor-text' }, h('strong', null, a.note || a.title || '没写备注'), h('span', { class: 'muted' }, `${lb.main} ${lb.sub} 的图`))),
           h('button', { class: 'btn-icon ghost sm', title: '删除锚点', 'aria-label': '删除锚点', onclick: async () => { await removeAnchor(a.id); closePop(); anchorsMenu(anchor) } }, icon('close')))
       }))
@@ -4061,7 +4142,7 @@ async function renderSeries() {
     list.removeAttribute('aria-hidden')
     list.replaceChildren(...rows.map((s) => h('a', { class: 'series-card', href: `/s/${encodeURIComponent(s.name)}${params.size ? '?' + params : ''}`, 'data-link': '' },
       h('div', { class: 'covers n' + Math.min(4, s.covers.length) },
-        s.covers.map((c) => h('div', thumbBlur('cv', c.spoiler), memeImg(c.src, { loading: 'lazy', alt: '' })))),
+        s.covers.map((c) => h('div', thumbBlur('cv', c.spoiler, c.autumn_mask), memeImg(c.src, { loading: 'lazy', alt: '', viewOnly: !!c.autumn_mask })))),
       h('div', { class: 'series-body' },
         h('strong', null, s.name),
         s.desc && h('span', { class: 'series-desc' }, s.desc),
@@ -4108,7 +4189,8 @@ function renderCommunityHub() {
   const nav = h('nav', { class: 'community-hub-tabs', 'aria-label': '社区共建' }, COMMUNITY_TABS.map(([key, label]) =>
     h('a', { class: 'seg' + (key === tab ? ' on' : ''), href: communityHref(key), 'data-link': '', 'aria-current': key === tab ? 'page' : null }, label)))
   const panel = h('div', { class: 'community-hub-panel' })
-  main.replaceChildren(h('div', { class: 'community-hub' },
+  const directory = tab === 'skins' && !p.get('skin')
+  main.replaceChildren(h('div', { class: directory ? 'community-hub community-hub--skin-directory' : 'community-hub' },
     pageHead('社区共建', null, links), nav, panel))
   if (tab === 'feedback') { renderRoad(panel, p); return }
   async function showPanel() {
@@ -4118,6 +4200,7 @@ function renderCommunityHub() {
       if (!panel.isConnected) return
       await renderCommunityPanel(panel, {
         tab, skin: p.get('skin'), kind: p.get('kind'), issue: issueNumber(p.get('issue')), syncAvailable: S.communityHubSync,
+        catalogAnchor: p.get('anchor'), catalogFocus: history.state?.workshopFocus, navigate, onPageLeave,
         onFeedback(skinId, source) {
           if (!panel.isConnected) return
           const work = feedbackWork(skinId, source)
@@ -4643,7 +4726,7 @@ async function renderMe() {
     entry('账号安全','登录方式、绑定账号与安全设置','lock',{href:'/me/account'}),
     entry('52B 集卡包','查看已获得的角色卡片与卡包进度','sparkle',{onclick:e=>owner52CardsDialog(e.currentTarget)}),
     entry('生成邀请码','主站激活邀请码、邀请记录与奖励','users',{href:'/me/invites'}),
-    !document.documentElement.hasAttribute('data-newbie')&&entry('寄给我的想念',S.me.miss_gifts?`有 ${S.me.miss_gifts} 份新的礼物等你看`:'你不在的时候，朋友们送来的礼物','heart',{href:'/autumn/mine'}),
+    S.me.autumn_access&&!document.documentElement.hasAttribute('data-newbie')&&entry('寄给我的想念',S.me.miss_gifts?`有 ${S.me.miss_gifts} 份新的礼物等你看`:'你不在的时候，朋友们送来的礼物','heart',{href:'/autumn/mine'}),
     !document.documentElement.hasAttribute('data-newbie')&&entry('好久不见','设置很久没来时，是否出现在「好久不见」','leaf',{onclick:async()=>{
       try{
         const {opt_out}=await api('/autumn/home')
@@ -4662,7 +4745,12 @@ async function renderMe() {
   const wallet=h('section',{class:'me-wallet'});mountWallet(wallet,{onLeave:onPageLeave})
   const logout=h('button',{class:'btn btn-ghost me-logout',type:'button',onclick:async e=>{
     const button=e.currentTarget;button.disabled=true
-    try{await api('/auth/logout',{method:'POST'});location.href='/'}catch(err){button.disabled=false;toast(err.message,'err')}
+    try {
+      // 先尝试提交已经读到的位置，连接不可用时仍能及时退出。
+      await Promise.race([chatReads.flush(undefined, { departing: true }), new Promise(resolve => setTimeout(resolve, 1000))])
+      await api('/auth/logout',{method:'POST'})
+      location.href='/'
+    } catch (err) { button.disabled=false;toast(err.message,'err') }
   }},icon('logout','i tiny'),'退出登录')
   const categories=settingsSections({h,label:'个人中心分类',initial:section,onSelect:key=>{
     const query=new URLSearchParams(location.search);key==='content'?query.delete('section'):query.set('section',key)
@@ -4751,7 +4839,7 @@ async function renderPuzzles() {
     const st = h('div', { class: 'pcard-stats' }, stats(m))
     onPageLeave(watchItem(m.id, (x) => st.replaceChildren(...stats(x))))
     return h('a', { class: 'pcard' + (open ? '' : ' done'), href: `/m/${m.id}`, 'data-link': '' },
-      h('div', thumbBlur('pcard-media', m.sensitive ?? m.spoiler), memeImg(m.thumb || m.image, { loading: 'lazy', alt: '' })),
+      h('div', thumbBlur('pcard-media', m.sensitive ?? m.spoiler, hasAutumnMask(m)), memeImg(m.thumb || m.image, { loading: 'lazy', alt: '' })),
       h('div', { class: 'pcard-body' },
         h('div', { class: 'pcard-top' }, statusPill(pz.status), h('span', { class: 'reward-tag' }, r.emoji, ' ', r.label)),
         h('div', { class: 'pcard-title' }, puzzleName(m)),
@@ -4934,7 +5022,7 @@ function meRow(raw) {
     const author=x.author_nick||x.author_name||'佚名'
     row.classList.toggle('undone', undone)
     row.replaceChildren(
-      h('a', { ...thumbBlur('me-thumb', x.sensitive ?? x.spoiler), href, 'data-link': '', 'aria-label':'查看'+(x.title||'帖子') }, x.thumb||x.image?memeImg(x.thumb || x.image, { loading: 'lazy' }):h('span',{class:'me-text-thumb'},icon(x.kind==='text'?'quote':'image'),x.kind==='text'?'文字':'内容'),
+      h('a', { ...thumbBlur('me-thumb', x.sensitive ?? x.spoiler, hasAutumnMask(x)), href, 'data-link': '', 'aria-label':'查看'+(x.title||'帖子') }, x.thumb||x.image?memeImg(x.thumb || x.image, { loading: 'lazy' }):h('span',{class:'me-text-thumb'},icon(x.kind==='text'?'quote':'image'),x.kind==='text'?'文字':'内容'),
         x.image_count > 1 && h('span', { class: 'n' }, x.image_count)),
       h('div', { class: 'me-main' },
         h('a', { class: 'me-title', href, 'data-link': '' }, x.title || x.text || '无题'),
@@ -5677,11 +5765,10 @@ function puzzleForm() {
 
 // 图上右键：放大看 / 全屏看 / 原图 / 复制链接（按住 Shift 右键还是浏览器自己的菜单）
 document.addEventListener('contextmenu', (e) => {
-  if (e.shiftKey) return
   const cell = e.target.closest?.('.media .cell, .stage figure')
   const box = cell?.closest('[data-blur]')
   const m = box && ITEMS.get(Number(box.dataset.blur))
-  if (!m) return
+  if (!m || (e.shiftKey && !m.autumn_view_only)) return
   e.preventDefault()
   const i = Math.max(0, [...box.querySelectorAll('.cell, figure')].indexOf(cell))
   imageMenu(m, i, e)
@@ -5696,9 +5783,9 @@ function imageMenu(m, i, e) {
   openPop(anchor, h('div', { class: 'menu-list' },
     item('放大看图', 'search', () => openViewer(m, i)),
     item('全屏看图', 'image', () => { openViewer(m, i); S.viewer?.root.requestFullscreen?.().catch(() => {}) }),
-    item('新标签页打开原图', 'ext', () => open(url, '_blank', 'noopener')),
-    im.k !== 'v' && !im.v && item(/\.gif(?:\?|$)/i.test(url) ? '复制图片（静态）' : '复制原图', 'copy', () => copyImage(url, doc)),
-    item('复制图片链接', 'copy', () => copyText(new URL(url, location.href).href)),
+    !m.autumn_view_only && item('新标签页打开原图', 'ext', () => open(url, '_blank', 'noopener')),
+    !m.autumn_view_only && im.k !== 'v' && !im.v && item(/\.gif(?:\?|$)/i.test(url) ? '复制图片（静态）' : '复制原图', 'copy', () => copyImage(url, doc)),
+    !m.autumn_view_only && item('复制图片链接', 'copy', () => copyText(new URL(url, location.href).href)),
     !S.modal && item('查看详情', 'chat', () => navigate(memeHref(m)))))
 }
 
@@ -5772,12 +5859,12 @@ async function openEdit(m0) {
   const title = h('input', { class: 'input' + (isText ? ' title-input' : ''), maxlength: 80, placeholder: isText ? '起个标题（选填）' : '一句话配文（选填）', value: m.title || '' })
   const content = h('textarea', { class: 'input' + (isText ? ' text-editor' : ''), rows: isText ? 12 : 4, maxlength: isText ? 10000 : 2000, placeholder: isText ? '正文' : '出处、背景…（选填）' })
   content.value = m.content || ''
-  const tags = tagPicker(m.tags || [])
+  const tags = tagPicker(m.tags || [],m.autumn_tags || [])
   const spoiler = h('input', { type: 'checkbox' })
   spoiler.checked = !!m.spoiler
   const ai = imageAiControl(m.ai_off)
   const mediaSig = () => JSON.stringify(tray.items.map((it) => it.kept?.u || it.url))
-  const snap = () => JSON.stringify([title.value, content.value, tags.value(), spoiler.checked, ai.input.checked, mediaSig()])
+  const snap = () => JSON.stringify([title.value, content.value, tags.fields(), spoiler.checked, ai.input.checked, mediaSig()])
   const init = snap()
   const initMedia = mediaSig()
   const save = h('button', { class: 'btn btn-primary' }, '保存')
@@ -5787,7 +5874,7 @@ async function openEdit(m0) {
     save.disabled = true
     save.textContent = tray.busy() ? '等上传完…' : '保存中…'
     try {
-      const body = { title: title.value, content: content.value, tags: tags.value(), spoiler: spoiler.checked }
+      const body = { title: title.value, content: content.value, ...tags.fields(), spoiler: spoiler.checked }
       if (ai.changed() && !ai.input.disabled) body.ai_off = !ai.input.checked
       if (mediaSig() !== initMedia) Object.assign(body, { items: await tray.media(), layout: 'carousel' })
       save.textContent = '保存中…'
@@ -5917,7 +6004,7 @@ function openCompose(opts) {
       // 每一帖记住是哪几个托盘项：发出去的那几张在托盘上标「已发 No.x」，失败重试只发没标的
       const its = plan(tray.items)
       const groups = plan(items)
-      const base = { title: title.value, content: content.value, tags: tags.value(), spoiler: spoiler.checked, layout: 'carousel', ai_off: ai.off() }
+      const base = { title: title.value, content: content.value, ...tags.fields(), spoiler: spoiler.checked, layout: 'carousel', ai_off: ai.off() }
       if (tray.items.every((it) => it.posted)) { tray.items.forEach((it) => { it.posted = 0 }); posted = [] }
       for (const [i, g] of groups.entries()) {
         if (its[i].every((it) => it.posted)) continue
@@ -6027,7 +6114,7 @@ function openShareCompose(initial = '') {
   submit.onclick=async()=>{
     if(loading||!loaded||loaded!==input.value)return
     submit.disabled=true;read.disabled=true;input.disabled=true;submit.textContent='发布中…'
-    try{const r=await api('/memes',{method:'POST',body:{share_url:loaded,title:title.value,content:content.value,tags:tags.value(),spoiler:spoiler.checked}});closeModal(false);S.bgKey=null;S.wallFresh=true;toast(r.existed?'已发布，已打开原帖':'已发布','ok');navigate('/m/'+r.id)}
+    try{const r=await api('/memes',{method:'POST',body:{share_url:loaded,title:title.value,content:content.value,...tags.fields(),spoiler:spoiler.checked}});closeModal(false);S.bgKey=null;S.wallFresh=true;toast(r.existed?'已发布，已打开原帖':'已发布','ok');navigate('/m/'+r.id)}
     catch(e){status.textContent=e.message;submit.disabled=false;read.disabled=false;input.disabled=false;submit.textContent='发布'}
   }
   const guard=()=>input.value.trim()||title.value.trim()||content.value.trim()?{text:'这里有没发出去的分享内容，要保留草稿吗？',keep:()=>{S.shareDraft={el:panel,guard,resume:watchRemoval,focus:()=>focusEditorOnOpen(input,panel)}}}:null
@@ -6081,7 +6168,7 @@ function openTextCompose() {
     try {
       const items = await tray.media()
       submit.textContent = '发布中…'
-      await api('/memes', { method: 'POST', body: { kind: 'text', title: title.value, content: content.value, items, tags: tags.value(), spoiler: spoiler.checked, layout: 'grid' } })
+      await api('/memes', { method: 'POST', body: { kind: 'text', title: title.value, content: content.value, items, ...tags.fields(), spoiler: spoiler.checked, layout: 'grid' } })
       toast('已发布', 'ok')
       postedHint(spoiler.checked)
       closeModal(false)
@@ -6120,7 +6207,7 @@ function openTextCompose() {
   focusEditorOnOpen(content, panel)
 }
 
-const TAG_PRESETS = ['梗图', 'meme', '段子', 'NSFW', '打码', '番号', '短文', '吃瓜', '鸡汤']
+const TAG_PRESETS = ['梗图', 'meme', '段子', 'NSFW', '打码', '番号', '短文', '吃瓜', '鸡汤', ...AUTUMN_IMAGE_TAGS]
 const TAG_MAX = 5
 // 站里已有的标签（标签栏那些），发帖、转帖都能直接点
 let ALL_TAGS = null
@@ -6132,8 +6219,14 @@ async function allTags() {
   } catch { return [] }
   return ALL_TAGS
 }
-function tagPicker(initial = []) {
+function makeAutumnTagPicker(options={}) { return createAutumnTagPicker({h,api,toast,confirm:window.siteConfirm,...options}) }
+function autumnTagLinks(list) {
+  return list?.map(t=>h('a',{class:'chip',href:'/autumn/tagged?'+new URLSearchParams({subtag:t.id}),'data-link':''},t.name))
+}
+function tagPicker(initial = [], initialAutumn = []) {
   const sel = [...initial].slice(0, TAG_MAX)
+  const hasParent=()=>sel.some(t=>AUTUMN_IMAGE_TAGS.includes(t))
+  const autumn=makeAutumnTagPicker({initial:initialAutumn,visible:hasParent()})
   let extra = []
   allTags().then((x) => { extra = x; draw() })
   const row = h('div', { class: 'tag-pick', role: 'group', 'aria-label': `标签，最多 ${TAG_MAX} 个` })
@@ -6165,10 +6258,12 @@ function tagPicker(initial = []) {
       ...sel.filter((x) => !TAG_PRESETS.includes(x) && !extra.includes(x)).map((x) => chip(x, true)),
       h('button', { class: 'chip' + (custom.hidden ? '' : ' on'), type: 'button', 'aria-expanded': custom.hidden ? 'false' : 'true',
         onclick: () => { custom.hidden = !custom.hidden; if (!custom.hidden) custom.focus() } }, icon('plus', 'i tiny'), '自定义'))
-    note.textContent = `${sel.length} / ${TAG_MAX}` + (isNsfw() ? ' · 带 NSFW / 番号 标签的图默认会模糊' : '')
+    autumn.show(hasParent())
+    note.textContent = `${sel.length} / ${TAG_MAX}` + (sel.some((t) => AUTUMN_IMAGE_TAGS.includes(t)) ? ' · 图片默认遮罩，并收录到「死如秋叶 → 标签图片」'
+      : isNsfw() ? ' · 带 NSFW / 番号 标签的图默认会模糊' : '')
   }
   draw()
-  return { el: h('div', { class: 'tag-picker' }, row, custom, note), value: () => sel.join(' ') }
+  return { el: h('div', { class: 'tag-picker' }, row, custom, note, autumn.el), value: () => sel.join(' '), fields:()=>({tags:sel.join(' '),autumn_tag_ids:autumn.value()}) }
 }
 
 // 文本框上方的格式按钮：粗体、剧透、折叠、表情（都是站里认的写法）
@@ -7555,12 +7650,21 @@ function bossDoc() {
 
 // 消息工具栏：手机长按消息出，点别处收；电脑鼠标停 1 秒才出，移走就收。小窗的 document 也要挂一份
 const TOOL_SEL = '.im-msg, .cm-msg:not(.pending):not(.gone)'
-// 工具栏贴着消息内容的右边出（不再钉在整行最右边，宽屏上鼠标够不着）
+// 工具栏靠着消息正文，自己的消息靠右时把工具栏放在正文左边。
 function placeTools(msg) {
   const t = msg.querySelector(':scope > .cm-tools')
   const main = msg.querySelector(':scope > .cm-main')
   if (!t || !main) return
   const mr = msg.getBoundingClientRect()
+  if (msg.classList.contains('mine') && msg.closest('[data-chat-own-right]')) {
+    const body = main.querySelector(':scope > :not(.cm-head, .cm-ref-row)') || main
+    const bounds = body.getBoundingClientRect()
+    const before = bounds.left - mr.left - t.offsetWidth - 6
+    t.style.left = (before >= 8 ? before : Math.max(8, bounds.right - mr.left - t.offsetWidth)) + 'px'
+    t.style.right = 'auto'
+    t.style.top = before >= 8 ? bounds.top - mr.top + 'px' : ''
+    return
+  }
   let right = 0
   for (const k of main.children) right = Math.max(right, k.getBoundingClientRect().right)
   const left = Math.max(48, Math.min(right - mr.left + 6, msg.clientWidth - t.offsetWidth - 8))
@@ -7615,15 +7719,91 @@ function bindMsgTools(doc) {
 bindMsgTools(document)
 
 // ---------- 群聊 ----------
-// 默认群自主申请，管理员审批后加入；建群、拉人只有管理员能做。打开的群 3 秒轮询一次，未读数 30 秒刷一次
-const CHAT = { groups: [], dmUnread: 0, canManage: false, loaded: false, subs: new Set(), panes: new Set(), at: 0 }
+// 群消息、群列表（未读 / 最新一条 / 已读 / 私信数）和 @ 已读回执都走 WebSocket 推送；首屏、历史、发送、编辑、撤回、回应、搜索、已读、详情
+// 也优先经同一连接的群聊 RPC 调原 HTTP 处理器。连不上或反复断开时（重连按 1s→30s 退避）才回到 HTTP：
+// 群消息每 3 秒轮询，群列表每 30 秒刷新，回执每 20 秒刷新；写入丢了回包时用原命令标识经 /api/chat-rpc/v1 重试。
+const CHAT = { groups: [], dmUnread: 0, canManage: false, loaded: false, subs: new Set(), panes: new Set(), at: 0, inboxLive: false }
+chatRealtime = createChatRealtime(() => S.me?.id, (group, ids, generation, signal) => {
+  const query = new URLSearchParams({ ids: ids.join(','), generation })
+  return api(`/chat/groups/${group}/realtime-messages?${query}`, { signal, cache: 'no-store' })
+})
+const chatReads = createChatReadQueue({
+  getUser: () => S.me?.id,
+  send: (id, upto, { userId, keepalive, departing }) => api(`/chat/groups/${id}/read`, {
+    method: 'POST', body: { id: upto, reader_id: userId }, keepalive, httpOnly: departing, signal: AbortSignal.timeout?.(12000),
+  }),
+  onConfirmed: confirmChatRead,
+})
+const chatPacketOwner = new WeakMap()
+const CHAT_RESUME_IDLE_MS = 60000
+let chatInactiveAt = document.hidden ? Date.now() : null
+function markChatInactive() {
+  chatInactiveAt ??= Date.now()
+}
+function resumeChatAfterIdle() {
+  if (document.hidden || chatInactiveAt === null) return
+  const idle = Date.now() - chatInactiveAt
+  chatInactiveAt = null
+  if (idle >= CHAT_RESUME_IDLE_MS) chatRealtime.resume({ reconnect: true })
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) markChatInactive()
+  else resumeChatAfterIdle()
+})
+addEventListener('blur', markChatInactive)
+addEventListener('focus', resumeChatAfterIdle)
+addEventListener('offline', () => chatRealtime.pause())
+addEventListener('online', () => { chatRealtime.resume(); void chatReads.flush() })
+addEventListener('pagehide', () => { void chatReads.flush(undefined, { departing: true }); chatRealtime.pause() })
+addEventListener('pageshow', () => {
+  chatInactiveAt = document.hidden ? Date.now() : null
+  chatRealtime.resume()
+})
 const onChat = (fn) => { CHAT.subs.add(fn); return () => CHAT.subs.delete(fn) }
+function chatCommandId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+}
 // 免打扰的群只算 @ 我的
 const groupUnread = () => CHAT.groups.reduce((a, g) => a + (g.muted ? (g.at_me || 0) : (g.unread || 0)), 0)
 const chatUnread = () => groupUnread() + CHAT.dmUnread
 const findGroup = (id) => CHAT.groups.find((g) => g.id === id)
 const pinnedGroup = () => CHAT.groups.find((g) => g.pinned)
 const findGone = (id) => (CHAT.gone || []).find((g) => g.id === id)
+const chatMentionPattern = () => S.me && new RegExp('@' + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.-])', 'i')
+const chatMentionsMe = (m, pattern) => m.at_me || pattern?.test(stripQuotes(m.body || ''))
+function confirmChatRead(id, upto) {
+  const group = findGroup(id)
+  if (group && upto > (group.last_read || 0)) {
+    const latest = group.latest?.id || 0
+    group.last_read = upto
+    if (latest <= upto) {
+      group.unread = 0
+      group.at_me = 0
+    } else {
+      // 只有连续覆盖剩余消息的面板能重算未读。关闭面板后由群列表刷新补齐。
+      const pane = [...CHAT.panes].find(p => p.group.id === id && p.st.done && !p.st.after &&
+        p.st.first <= upto && p.st.items.at(-1)?.id >= latest)
+      if (pane) {
+        const left = pane.st.items.filter(m => m.id > upto && !m.mine && !m.deleted)
+        const mention = chatMentionPattern()
+        group.unread = left.length
+        group.at_me = left.filter(m => chatMentionsMe(m, mention)).length
+      } else {
+        // 渐进已读（没滑到底、或在跳转窗口里）：按面板记的最新楼层估剩余未读，@ 数取面板里还没看的
+        const reader = [...CHAT.panes].find(p => p.group.id === id && p.st.total > 0)
+        const floor = reader?.st.items.find(m => m.id === upto)?.floor
+        if (floor) {
+          group.unread = Math.min(100, Math.max(0, reader.st.total - floor))
+          group.at_me = Math.min(20, reader.st.mentions.filter(x => x.kind === 'at' && x.id > upto).length)
+        }
+      }
+    }
+    trackGroupDelivery(group)
+    CHAT.subs.forEach(fn => fn())
+  }
+  chatNotifSeen(id, upto)
+}
 // 只保存消息编号与视口偏移，不缓存聊天正文；同一浏览器按账号、群隔离。
 const CHAT_POS = {
   all() { try { const a = JSON.parse(localStorage.getItem('chatReading:v1')); return a && typeof a === 'object' && !Array.isArray(a) ? a : {} } catch { return {} } },
@@ -7677,14 +7857,14 @@ function goneView(x, { onBack } = {}) {
 }
 const goneAsGroup = (x) => ({ id: x.id, name: x.kind === 'left'||x.kind==='new' ? x.name : '群聊', gone: x, members: 0, latest: null, unread: 0 })
 const chatPollRequests = new Map()
-async function loadChatPoll(path) {
+async function loadChatPoll(path, generation) {
   const userId = S.me?.id
   if (!userId) throw new Error('请先登录')
-  const key = `${userId}:${path}`
+  const key = JSON.stringify([userId, generation, path])
   let pending = chatPollRequests.get(key)
   if (!pending) {
-    // 仅共享同账号、完整游标相同的进行中轮询；完成或失败后立即清理。
-    pending = api(path).finally(() => {
+    // 仅共享账号、权限代次及完整游标相同的进行中轮询，结束后立即清理。
+    pending = api(path, { httpOnly: true, signal: AbortSignal.timeout?.(12000) }).finally(() => {
       if (chatPollRequests.get(key) === pending) chatPollRequests.delete(key)
     })
     chatPollRequests.set(key, pending)
@@ -7695,7 +7875,55 @@ async function loadChatPoll(path) {
   return structuredClone(data)
 }
 let groupsRequestSeq = 0, groupsAppliedSeq = 0
+let groupDeliveryRevision = 0
+const groupDeliveryAt = new WeakMap()
+const trackGroupDelivery = (group) => groupDeliveryAt.set(group, ++groupDeliveryRevision)
 let groupsInFlight = null, groupsRetryAt = 0, groupsRetryUser = null, groupsAppliedUser = null
+// 群列表快照（HTTP 或 WebSocket 推送）：本地在快照之后收到的消息 / 已读更靠后时保留本地的
+function applyGroups(d, userId, deliveryRevision) {
+  if (groupsAppliedUser === userId && deliveryRevision < groupDeliveryRevision) {
+    for (const group of d.groups) {
+      const current = findGroup(group.id)
+      if (!(groupDeliveryAt.get(current) > deliveryRevision)) continue
+      const newerMessage = (current.latest?.id || 0) > (group.latest?.id || 0)
+      const newerRead = (current.last_read || 0) > (group.last_read || 0)
+      if (!newerMessage && !newerRead) continue
+      if (newerMessage) group.latest = current.latest
+      group.last_read = Math.max(group.last_read || 0, current.last_read || 0)
+      group.unread = current.unread
+      group.at_me = current.at_me
+      groupDeliveryAt.set(group, groupDeliveryAt.get(current))
+    }
+  }
+  groupsAppliedUser = userId
+  Object.assign(CHAT, { groups: d.groups, dmUnread: Math.max(0, Number(d.dm_unread)||0), gone: d.gone || [], canManage: d.can_manage, canCreate: !!d.can_create, loaded: true, at: Date.now() })
+}
+// 登录后订阅群列表推送；推送连着就不再定时拉 /chat/groups。服务端生成快照时不知道本地收到了哪些消息，
+// 所以本地收到过消息的群一律按「可能更新」合并（只在本地的最新一条或已读更靠后时保留本地）。
+let stopInbox = null, inboxUser = null
+function ensureChatInbox() {
+  const userId = S.me?.id
+  if (inboxUser === userId && (stopInbox || !userId)) return
+  stopInbox?.()
+  stopInbox = null
+  CHAT.inboxLive = false
+  inboxUser = userId
+  if (!userId) return
+  stopInbox = chatRealtime.watchInbox({
+    groups(d) {
+      if (S.me?.id !== userId) return
+      // 进行中的 HTTP 快照比推送旧，作废它
+      groupsAppliedSeq = ++groupsRequestSeq
+      groupsRetryAt = 0
+      applyGroups(d, userId, 0)
+      CHAT.inboxLive = true
+      CHAT.subs.forEach((fn) => fn())
+    },
+    fallback() { CHAT.inboxLive = false },
+    // 会话失效或服务端不支持：退回 HTTP；下一轮 ensureChatInbox 不再重订（换账号时才重订）
+    revoked() { CHAT.inboxLive = false; stopInbox = null },
+  }) || null
+}
 async function loadGroups({ background = false } = {}) {
   const userId = S.me?.id
   if (!userId) return CHAT.groups
@@ -7705,15 +7933,15 @@ async function loadGroups({ background = false } = {}) {
     if ((groupsRetryUser === userId && Date.now() < groupsRetryAt) || (groupsAppliedUser === userId && Date.now() - CHAT.at <= 30000)) return CHAT.groups
   }
   const seq = ++groupsRequestSeq
+  const deliveryRevision = groupDeliveryRevision
   const promise = (async () => {
     try {
       const d = await api('/chat/groups')
       // 后发的成功请求若先返回，不能再让旧快照覆盖群名、未读数和成员状态。
       if (S.me?.id !== userId || seq < groupsAppliedSeq) return CHAT.groups
       groupsAppliedSeq = seq
-      groupsAppliedUser = userId
       groupsRetryAt = 0
-      Object.assign(CHAT, { groups: d.groups, dmUnread: Math.max(0, Number(d.dm_unread)||0), gone: d.gone || [], canManage: d.can_manage, canCreate: !!d.can_create, loaded: true, at: Date.now() })
+      applyGroups(d, userId, deliveryRevision)
     } catch {
       // 失败不更新业务快照；仅合并自动重试，手动刷新和群成员操作不受此限制。
       if (S.me?.id === userId && seq >= groupsAppliedSeq) { groupsRetryUser = userId; groupsRetryAt = Date.now() + 30000 }
@@ -7725,15 +7953,17 @@ async function loadGroups({ background = false } = {}) {
   try { return await promise }
   finally { if (groupsInFlight?.promise === promise) groupsInFlight = null }
 }
+// HTTP 回退：各面板的 poll() 在自己的订阅连着时直接返回；群列表推送连着时不拉
 setInterval(() => {
+  ensureChatInbox()
   if (!S.me || document.hidden) return
   CHAT.panes.forEach((p) => { if (!p.st.ownPoll) p.poll() })
-  if (Date.now() - CHAT.at > 30000) loadGroups({ background: true })
+  if (!CHAT.inboxLive && Date.now() - CHAT.at > 30000) loadGroups({ background: true })
 }, 3000)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !S.me) return
   CHAT.panes.forEach((p) => { if (!p.st.ownPoll) p.poll() })
-  loadGroups()
+  if (!CHAT.inboxLive) loadGroups()
 })
 function syncChatBadges() {
   const n = chatUnread()
@@ -7774,9 +8004,9 @@ function richBody(text = '', opts = {}) {
     last = m.index + m[0].length
   }
   out.push(richText(text.slice(last).replace(/^\n+/, ''), opts))
-  // 站内链接和 No.1234 引用都带一张预览卡，最多两张
-  const own = new RegExp(location.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/m/(\\d+)|(?<![\\w.])No\\.(\\d{1,7})(?!\\d)', 'g')
-  const ids = [...new Set([...text.replace(QUOTE_RE, '').matchAll(own)].map((x) => Number(x[1] || x[2])))].slice(0, 2)
+  // 群聊只给显式的 No.1234 引用加卡片；其他场景保留站内链接的预览。
+  const own = opts.chat ? /https?:\/\/[^\s<>"')\]]+|(?<![\w.])No\.(\d{1,7})(?!\d)/g : new RegExp(location.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/m/(\\d+)|(?<![\\w.])No\\.(\\d{1,7})(?!\\d)', 'g')
+  const ids = [...new Set([...text.replace(QUOTE_RE, '').matchAll(own)].filter((x) => x[1] || x[2]).map((x) => Number(x[1] || x[2])))].slice(0, 2)
   return [...out, ...ids.map((id) => opts.inlineRefs ? inlineQuote('m:' + id) : onebox(id))]
 }
 // 公告引用：不展示旧快照，不递归展开被引用内容里的引用。
@@ -8582,11 +8812,16 @@ const sendOnEnter = (ta, fn) => {
 
 // 输入 @ 弹出群成员（群里没有的再去全站搜），↑↓ 选、回车 / Tab 补全，Esc 关
 const MEMBERS = new Map()
+function cachedGroupMembers(gid) {
+  const entry = MEMBERS.get(gid)
+  if (entry && entry.userId === S.me?.id && entry.owner === !!S.me?.owner) return entry
+}
 function groupMembers(gid) {
-  const c = MEMBERS.get(gid)
+  const c = cachedGroupMembers(gid)
   if (c && (c.pending || Date.now() - c.at < 300000)) return c.p
-  const entry = { at: Date.now(), pending: true, data: c?.data, p: null }
+  const entry = { userId: S.me?.id, owner: !!S.me?.owner, at: Date.now(), pending: true, data: c?.data, p: null }
   entry.p = api(`/chat/groups/${gid}/members?view=mention`).then((d) => {
+    if (cachedGroupMembers(gid) !== entry) return null
     entry.data = d.members; entry.at = Date.now(); rememberNicks(d.members); return d.members
   }).catch(() => { if (MEMBERS.get(gid) === entry) MEMBERS.delete(gid); return null }).finally(() => { entry.pending = false })
   MEMBERS.set(gid, entry)
@@ -8637,7 +8872,7 @@ function mentionPicker(ta, g, recent = () => []) {
     // 帖子评论里没有群：用默认群的成员，再不够就全站搜
     const gid = g?.id || CHAT.groups.find((x) => x.is_default)?.id || CHAT.groups[0]?.id
     // 已到达的成员/消息作者同步显示；慢成员请求不阻塞全站搜索。
-    let members = (gid && MEMBERS.get(gid)?.data) || recent()
+    let members = (gid && cachedGroupMembers(gid)?.data) || recent()
     let users = [], memberPending = !!gid, searchPending = false, failed = false
     sel = 0
     const render = () => {
@@ -8730,24 +8965,48 @@ function packetAffectsBagBadge(message) {
 }
 // 一个群的消息区 + 输入框：站内群聊页、飞书伪装、LINUX DO 聊天抽屉共用，外观由各自的 CSS 决定
 function chatPane(g, { onHead, targetDocument = document } = {}) {
-  const st = { first: 0, last: 0, more: true, busy: false, olderFailed: false, since: 0, items: [], unreadAt: null, sentRead: 0, stick: true, done: false }
+  const st = { first: 0, last: 0, more: true, busy: false, olderFailed: false, since: 0, items: [], unreadAt: null, stick: true, done: false,
+    // 未读导航：total 最新楼层；readFloor / seenUpto 已看到的楼层和消息；markAfter 之后是「以下是新消息」；back 跳转来源；mentions 未看的 @我 / 回复我
+    total: 0, readFloor: 0, seenUpto: 0, markAfter: null, markFloor: 0, markAt: 0, markReached: true, back: [], mentions: [], mentionsMore: false }
+  const userId = S.me?.id
   let historySince = 0, historyFloor = 0
   const positionKey = `${S.me?.id || 0}:${g.id}`
-  let positionTimer = 0
-  let aiPanel, aiLoading, guessPanel, guessLoading, huancaiPanel, huancaiLoading, gamePanel, gameLoading, vipPanel, vipLoading, sideMode='', bagTimer=0, bagLast=0, bagBusy=false, bagQueued=false
-  async function openGuess(mid = 0) {
-    sideMode='guess';huancaiPanel?.close();gamePanel?.close()
+  let positionTimer = 0, lastPosition = null, readingRecovery = null
+  let botPanel, botLoading, aiPanel, aiLoading, guessPanel, guessLoading, activityPanel, activityLoading, huancaiPanel, huancaiLoading, gamePanel, gameLoading, vipPanel, vipLoading, sideMode='', bagTimer=0, bagLast=0, bagBusy=false, bagQueued=false
+  // BOT 空间（取代原来的猜词分屏）：群机器人相关消息在侧栏单独显示，见 /chat-bot-space.js
+  function loadBotSpace() {
+    botLoading ||= import('/chat-bot-space.js?v=0bd953b2').then(({ createBotSpace }) => {
+      if (!st.destroyed) botPanel = createBotSpace({ pane: el, chat: chatColumn, scroller, opener: botOpen, group: g, me: S.me, h, icon, api, toast, confirm: window.siteConfirm,
+        render: (m, space) => chatMsg(m, { pane: botSpacePane(space) }), onJump: id => api_.jumpTo(id), live: () => !!st.realtimeLive })
+      if (botPanel) botPanel.onRouting = () => { if (active()) reloadReading() } // 标记 / 移回后历史归属变了，主消息流重新读一遍
+    }).catch(error => { botLoading = null; throw error })
+    return botLoading
+  }
+  async function openBotSpace() {
+    activityPanel?.close();sideMode='bot';huancaiPanel?.close();gamePanel?.close()
     try {
-      guessLoading ||= import('/guess-room.js?v=472f7fbf').then(({ createGuessRoom }) => {
-        if (!st.destroyed) guessPanel = createGuessRoom({ pane: el, chat: chatColumn, scroller, opener: guessOpen, gid: g.id, userId: S.me?.id, h, icon, api, onMode:null,
-          create: anchor => redpackDialog(anchor, { group:g, autoGuess:{amount:''}, onSent:()=>{poll();guessPanel?.refresh(true)} }) })
-      }).catch(error => { guessLoading = null; throw error })
-      await guessLoading
-      if (!st.destroyed&&sideMode==='guess') guessPanel.open(mid)
+      await loadBotSpace()
+      if (!st.destroyed&&sideMode==='bot') botPanel.open()
     } catch (error) { if (!st.destroyed) toast(error.message, 'err') }
   }
+  // 侧栏里的消息用群聊同一个渲染函数，操作落到侧栏自己（发言、回复、@ 都留在 BOT 空间）
+  const botSpacePane = (space) => ({ group: g, send: t => space.send(t), atUser: n => space.atUser(n), setReply: m => space.setReply(m), quoteMsg: m => space.setReply(m),
+    setEdit: () => toast('BOT 空间里的消息暂不支持编辑，可以撤回后重发'), recalled: () => space.refresh(), poll: () => space.refresh(), update: () => space.refresh(),
+    updateFields: () => space.refresh(), actionTicket: () => null, jumpTo: id => space.jumpTo(id), gallery: (m, i) => galleryOf(space.items(), m, i), openActivity })
+  async function openActivity(kind,mid=0) {
+    if(!S.me)return
+    if(sideMode==='bot')botPanel?.close()
+    sideMode=kind;huancaiPanel?.close();gamePanel?.close()
+    try {
+      activityLoading ||= import('/chat-activities.js?v=da0a7368').then(({createChatActivities})=>{
+        if(!st.destroyed)activityPanel=createChatActivities({pane:el,chat:chatColumn,scroller,openers:{polls:pollsOpen,rollcalls:rollcallsOpen},group:g,h,icon,api,toast,confirm:window.siteConfirm,onSent:()=>{poll();loadNotifs()}})
+      }).catch(error=>{activityLoading=null;throw error})
+      await activityLoading
+      if(!st.destroyed&&sideMode===kind)activityPanel.open(kind,mid)
+    }catch(e){if(!st.destroyed)toast(e.message,'err')}
+  }
   function openHuancai(){navigate('/huancai')}
-  function openGameMode(mode){if(mode==='outside'){toast('VIP聊天已下线');return}return openGuess()}
+  function openGameMode(mode){if(mode==='outside'){toast('VIP聊天已下线');return}}
   async function openAi(anchor, mode = 'summary', range = '200') {
     try {
       aiLoading ||= import('/ai-chat.js?v=472f7fbf').then(({ createAiChat }) => {
@@ -8766,7 +9025,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   // 消息列表视图：主列表和历史消息层各一个，共用 renderRow 渲染和 pane 根上的事件委托（按消息所在的列表找视图）
   // 以后再加一种消息列表，只要 VIEWS.set(容器, 视图)，右键 / 左滑 / 操作条就都有了
   const VIEWS = new WeakMap()
-  let listRevision = 0
+  let listRevision = 0, permissionRevision = 0
   let histEl = null // 历史消息层（historyView）
   let histView = null
   let histMotion = null
@@ -8774,29 +9033,46 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   const mainView = { box: list, scrollRoot: scroller, get items() { return st.items }, rows, pane: null, unreadAt: () => st.unreadAt, find: (id) => st.items.find((x) => x.id === id) }
   VIEWS.set(list, mainView)
   const pendingSlot = () => scroller.append(pending)
-  // 新消息提示：有「以下是新消息」分隔线且还没看到就先跳到分隔线，否则到底部
-  const pill = h('button', { class: 'cm-pill', type: 'button', hidden: true, onclick: () => {
-    closeHist()
-    const mark = list.querySelector('.cm-unread')
-    if (mark && mark.offsetTop - 40 > scroller.scrollTop + 4) {
-      scroller.scrollTo({ top: mark.offsetTop - 40, behavior: REDUCED.matches ? 'auto' : 'smooth' })
-      pill.hidden = true
-      st.newN = 0
-    } else requestBottom()
-  } })
   const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80
   const exactBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 3
+  function readingPosition(view) {
+    const { box, scrollRoot } = view
+    const children = box.children
+    if (!box.isConnected || !scrollRoot.clientHeight || !children.length) return null
+    // 二分查找视口第一行，历史层与主列表可使用不同的定位容器。
+    const top = scrollRoot.getBoundingClientRect().top + scrollRoot.clientTop
+    let lo = 0, hi = children.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (children[mid].getBoundingClientRect().bottom <= top) lo = mid + 1
+      else hi = mid
+    }
+    const row = children[lo], id = Number(row.dataset.row)
+    if (!Number.isSafeInteger(id) || id <= 0) return null
+    const rect = row.getBoundingClientRect()
+    return { id, offset: rect.top - top, height: rect.height, width: scrollRoot.clientWidth }
+  }
+  function placeReadingPosition(view, position) {
+    const { scrollRoot, rows, items } = view
+    const row = rows.get(position.id) || rows.get(items.find(m => m.id >= position.id)?.id) || rows.get(items.at(-1)?.id)
+    if (!row) return false
+    const rect = row.getBoundingClientRect()
+    const offset = Math.abs((position.width || 0) - scrollRoot.clientWidth) > 20 && position.height > 0
+      ? Math.min(0, position.offset / position.height) * rect.height : position.offset
+    // 主列表经 focusChatRow 定位：滚动锚点控制器在列表还空时记的是「在底部」，不登记的话下一次尺寸变化会把视口拽回这一段的底部
+    if (scrollRoot === scroller) focusChatRow(scroller, row, offset + scrollRoot.clientTop)
+    else scrollRoot.scrollTop += rect.top - scrollRoot.getBoundingClientRect().top - scrollRoot.clientTop - offset
+    return true
+  }
   function savePosition() {
     clearTimeout(positionTimer)
-    if (!st.done || st.restoring || st.destroyed || !scroller.isConnected || !scroller.clientHeight || !st.items.length) return
-    // 二分查找视口第一行，避免每次滚动逐条测量整个历史窗口。
-    const children = list.children, top = scroller.scrollTop
-    let lo = 0, hi = children.length - 1
-    while (lo < hi) { const mid = (lo + hi) >> 1, r = children[mid]; if (r.offsetTop + r.offsetHeight <= top) lo = mid + 1; else hi = mid }
-    const r = children[lo], id = Number(r?.dataset.row)
-    if (!Number.isSafeInteger(id) || id <= 0) return
-    CHAT_POS.set(positionKey, { id, offset: r.offsetTop - top, height: r.offsetHeight, width: scroller.clientWidth,
-      tail: st.items.at(-1).id, bottom: !st.after && exactBottom(), at: Date.now() })
+    if (!st.done || st.restoring || st.destroyed || !scroller.isConnected) return
+    const position = readingPosition(mainView)
+    if (!position) return
+    lastPosition = position
+    CHAT_POS.set(positionKey, { ...position, tail: st.items.at(-1).id, bottom: !histEl && !st.after && exactBottom(), at: Date.now(),
+      // 跳到最新前没看完的位置：服务端已读已经推到最新，下次进群 ↑ 仍能回来接着看
+      mark: st.markAfter != null && !st.markReached ? { after: st.markAfter, floor: st.markFloor, at: st.markAt } : null })
   }
   const queuePosition = () => { clearTimeout(positionTimer); positionTimer = setTimeout(savePosition, 400) }
   const pauseFollow = () => {
@@ -8828,52 +9104,252 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   })
   scroller.addEventListener('pointerup', () => { draggingScrollbar = false })
   scroller.addEventListener('pointercancel', () => { draggingScrollbar = false })
-  // 「N 条新消息」：记住是哪几条，往下滑看到一条就减一条，全看到了就收起
-  st.newIds = []
-  const recount = () => {
-    if (!st.newIds.length) { pill.hidden = true; st.newN = 0; drawDown(); return }
-    const edge = scroller.scrollTop + scroller.clientHeight
-    const live = new Set(st.items.filter((m) => !m.deleted).map((m) => m.id))
-    st.newIds = [...new Set(st.newIds)].filter((id) => { const r = rows.get(id); return live.has(id) && r?.isConnected && r.offsetTop + Math.min(r.offsetHeight, 40) > edge })
-    st.newN = st.newIds.length
-    pill.hidden = !st.newN || !!st.after
-    if (st.newN) pill.textContent = `${st.newN} 条待阅读 ↓`
+  // 右下角跳转按钮（主列表、历史层、/chat、抽屉、小窗、飞书 / LD 皮肤共用这一个 pane），从上到下：
+  // ↑ 回到「以下是新消息」（在上方、这次还没看到时）；@ 下一条没看的 @我 / 回复我；↓ 最新（刚跳走过就先回跳转前的位置）
+  // 滚动跟随：只有「页面看得见、没失焦、没开历史层、贴着底部」时来新消息才跟着滚；否则只记数
+  const fmtN = (n) => n > 99 ? '99+' : String(n)
+  const fabBtn = (cls, onclick, ...kids) => h('button', { class: 'cm-fab-btn ' + cls, type: 'button', hidden: true, onclick }, ...kids)
+  const markN = h('i', { class: 'cm-fab-n' }), markTip = h('span', { class: 'cm-fab-tip' })
+  const markBtn = fabBtn('cm-fab-mark', () => goMark(), icon('chevU', 'i'), markTip, markN)
+  const atN = h('i', { class: 'cm-fab-n' })
+  const atBtn = fabBtn('cm-fab-at', () => nextMention(), h('b', { 'aria-hidden': 'true' }, '@'), atN)
+  const downN = h('i', { class: 'cm-fab-n' })
+  const downBtn = fabBtn('cm-fab-down', () => goDown(), icon('chevD', 'i'), downN)
+  stage.append(h('div', { class: 'cm-fab' }, markBtn, atBtn, downBtn))
+  const setN = (el, n, more = false) => { el.hidden = !(n > 0); el.textContent = n > 0 ? fmtN(n) + (more && n <= 99 ? '+' : '') : '' }
+  const label = (btn, text) => { btn.title = text; btn.setAttribute('aria-label', text) }
+  const rowTop = (r) => r.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+  const floorOf = (id) => st.items.find((m) => m.id === id)?.floor || 0
+  // 视口里第一条和最后一条（露出 24px 以上）消息的 id；二分查找，不逐条测量
+  function visibleRange() {
+    const kids = list.children, box = scroller.getBoundingClientRect()
+    if (!kids.length || !box.height) return [0, 0]
+    let lo = 0, hi = kids.length - 1, first = -1, last = -1
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (kids[mid].getBoundingClientRect().bottom > box.top + 24) { first = mid; hi = mid - 1 } else lo = mid + 1 }
+    lo = 0; hi = kids.length - 1
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (kids[mid].getBoundingClientRect().top < box.bottom - 24) { last = mid; lo = mid + 1 } else hi = mid - 1 }
+    return [Number(kids[first]?.dataset.row) || 0, Number(kids[last]?.dataset.row) || 0]
+  }
+  // 离加载边界还剩多远就预加载下一页：至少 600px 或一屏半
+  function ahead() { return Math.max(600, scroller.clientHeight * 1.5) }
+  // 没看的条数按楼层算：跳转窗口外、还没加载的也算进去
+  const unreadBelow = () => Math.max(0, st.total - st.readFloor)
+  function drawDown() {
+    if (st.gliding) return
+    const atLatest = !st.after && nearBottom() && !st.followPaused
+    const back = backTarget()
+    const n = atLatest && !histEl ? 0 : unreadBelow()
+    // 断线恢复前在跳转窗口里：重载期间也留着，点了直接回最新
+    const recovering = !st.done && !!readingRecovery?.hadAfter
+    // 历史层开着时只在有新消息时出（点了回到当前聊天的最新）
+    downBtn.hidden = histEl ? !n : atLatest && !back && !recovering
+    setN(downN, n)
+    label(downBtn, back ? '回到跳转前的位置' : n ? `回到最新，${fmtN(n)} 条未读` : '回到最新')
+    downBtn.classList.toggle('back', !!back)
+    drawMark()
+    drawAt()
+  }
+  // 「以下是新消息」画在 markAfter 之后第一条别人的消息上；起点不在当前这段里就先不画
+  function placeMark() {
+    const old = st.unreadAt, a = st.markAfter
+    let id = -1
+    if (a != null && st.items.length && (st.items[0].id <= a || !st.more)) id = st.items.find((m) => m.id > a && !m.mine)?.id ?? -1
+    if (id > 0) { const m = st.items.find((x) => x.id === id); st.markFloor = m.floor || st.markFloor; st.markAt = m.created_at }
+    if (id === old) return
+    st.unreadAt = id
+    for (const x of [old, id]) { const i = x > 0 ? st.items.findIndex((m) => m.id === x) : -1; if (i >= 0) redraw(i) }
+  }
+  function setMark(after, at = 0) {
+    const next = st.items.find((m) => m.id > after && !m.mine)
+    Object.assign(st, { markAfter: after, markReached: false, markTipShown: false,
+      markFloor: next?.floor || (floorOf(after) ? floorOf(after) + 1 : 0), markAt: next?.created_at || at })
+    placeMark()
+  }
+  function markPos() {
+    if (st.markAfter == null || st.markReached || !st.items.length) return null
+    const r = st.unreadAt > 0 && rows.get(st.unreadAt)
+    if (!r?.isConnected) return st.markAfter < st.items[0].id && st.more ? 'above' : null
+    const a = r.getBoundingClientRect(), box = scroller.getBoundingClientRect()
+    return a.bottom <= box.top + 8 ? 'above' : a.top >= box.bottom - 8 ? 'below' : 'visible'
+  }
+  // ↑ 第一次出现先展开成带文字的胶囊，3 秒后收成圆按钮
+  let tipTimer = 0
+  function drawMark() {
+    const pos = histEl || !st.done ? null : markPos()
+    if (pos === 'visible') { st.markReached = true; queuePosition() }
+    const show = pos === 'above'
+    const n = st.markFloor > 0 ? Math.max(0, st.total - st.markFloor + 1) : 0
+    const when = st.markAt ? clock(st.markAt) : ''
+    setN(markN, n)
+    markTip.textContent = (n ? `${n.toLocaleString('zh-CN')} 条未读` : '回到未读') + (when ? ` · ${when} 起` : '')
+    label(markBtn, `回到未读起点${when ? `（${when} 起${n ? `，${fmtN(n)} 条` : ''}）` : ''}`)
+    if (show && markBtn.hidden && !st.markTipShown) {
+      st.markTipShown = true
+      markBtn.classList.add('open')
+      clearTimeout(tipTimer)
+      tipTimer = setTimeout(() => markBtn.classList.remove('open'), 3000)
+    }
+    markBtn.hidden = !show
+  }
+  function drawAt() {
+    const n = histEl ? 0 : st.mentions.length
+    atBtn.hidden = !n
+    setN(atN, n, st.mentionsMore)
+    if (n) label(atBtn, `下一条${st.mentions[0].kind === 'reply' ? '回复我' : ' @我'}的消息（还有 ${fmtN(n)}${st.mentionsMore ? '+' : ''} 条）`)
+  }
+  // 跳转来源：点引用 / ↑ / @ 跳走前记下视口第一条，↓ 先回到这里；往下看到或越过它就作废
+  function pushBack() {
+    if (!st.after && nearBottom()) return // 在最新处跳走的，↓ 本来就回最新
+    const [id] = visibleRange(), r = rows.get(id)
+    if (!(id > 0)) return
+    const offset = r ? r.getBoundingClientRect().top - scroller.getBoundingClientRect().top : 0
+    st.back = [...st.back.filter((x) => x.id !== id), { id, offset }].slice(-10)
+  }
+  function backTarget() {
+    if (!st.back.length) return null
+    const [, last] = visibleRange()
+    if (last > 0) st.back = st.back.filter((x) => x.id > last)
+    return st.back.at(-1) || null
+  }
+  // 看到哪条读到哪条（不必滑到最底）：按视口里最后一条推进已读，顺带划掉看过的 @
+  let seenFrame = 0, readTimer = 0
+  const seenSoon = () => { if (!seenFrame) seenFrame = requestAnimationFrame(() => { seenFrame = 0; trackSeen() }) }
+  function trackSeen() {
+    if (st.gliding || !st.done || st.restoring || st.destroyed || histEl || doc.hidden || st.blur || !scroller.clientHeight || !scroller.isConnected) return
+    const [first, last] = visibleRange()
+    if (!(last > 0)) return
+    const prev = st.seenUpto
+    if (last > prev) {
+      st.seenUpto = last
+      st.readFloor = Math.max(st.readFloor, floorOf(last))
+      clearTimeout(readTimer)
+      readTimer = setTimeout(markRead, 600)
+    }
+    if (st.mentions.length) {
+      const left = st.mentions.filter((x) => !(rows.has(x.id) && x.id <= last && (x.id >= first || x.id > prev)))
+      if (left.length !== st.mentions.length) { st.mentions = left; drawAt() }
+    }
+  }
+  // 远距离跳转：瞬间换到目标后让内容从目标方向滑入一小段（像 Telegram），不用滚过几千像素；系统减少动态效果时不播
+  function glide(dir) {
+    if (!dir || REDUCED.matches || !list.animate) return
+    const d = Math.round(Math.min(scroller.clientHeight * 0.3, 200)) * Math.sign(dir)
+    // 位移期间 translateY 会撑大可滚动区域，「是否在最新处」要等动画结束再判断
+    st.gliding = true
+    list.animate([{ transform: `translateY(${d}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.7,.2,1)' })
+      .finished.catch(() => {}).finally(() => { st.gliding = false; if (!st.destroyed) onScroll() })
+  }
+  // 把某行放进视口：at 为离顶部的距离，不给就居中；近的平滑滚过去，远的瞬移再滑入
+  function reveal(row, at, dir = 0) {
+    const offset = at ?? Math.max(0, (scroller.clientHeight - row.offsetHeight) / 2)
+    const delta = rowTop(row) - offset - scroller.scrollTop
+    if (!dir && Math.abs(delta) < scroller.clientHeight * 1.5 && !REDUCED.matches) return scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: 'smooth' })
+    focusChatRow(scroller, row, offset)
+    glide(dir || Math.sign(delta))
+  }
+  // 在主列表里定位到某条：已加载的滚过去，没加载的换成它附近一段（↑、@、↓ 回跳转前都走这里）
+  async function goTo(id, { at = null, flash = true } = {}) {
+    closeHist()
+    while (st.busy && !st.destroyed) await new Promise((r) => setTimeout(r, 60))
+    if (st.destroyed) return false
+    let dir = 0
+    if (!rows.has(id)) {
+      dir = st.items.length && id < st.items[0].id ? -1 : 1
+      await openWindow(id)
+    }
+    const row = rows.get(id) || rows.get(st.items.find((m) => m.id >= id)?.id)
+    if (!row) return false
+    pauseFollow()
+    wakeWindowContent(row)
+    reveal(row, at, dir)
+    const el = flash && row.querySelector('.cm-msg')
+    if (el) flashMsg(el, st.items.find((m) => m.id === id))
+    seenSoon()
+    drawDown()
+    return true
+  }
+  async function goMark() {
+    if (st.markAfter == null) return
+    pushBack()
+    st.markReached = true
+    if (st.unreadAt > 0 && rows.has(st.unreadAt)) return goTo(st.unreadAt, { at: 40, flash: false })
+    closeHist()
+    while (st.busy && !st.destroyed) await new Promise((r) => setTimeout(r, 60))
+    await openWindow(Math.max(1, st.markAfter))
+    const row = st.unreadAt > 0 && rows.get(st.unreadAt)
+    if (row) { pauseFollow(); reveal(row, 40, -1); seenSoon() }
     drawDown()
   }
-  // 滚动跟随（主列表、历史层、/chat、抽屉、小窗、飞书 / LD 皮肤共用这一个 pane）：
-  // 只有「页面看得见、没失焦、没开历史层、贴着底部」时来新消息才跟着滚；否则只记数，右下角给「回到底部」
-  const downN = h('i', { class: 'cm-down-n', hidden: true })
-  const downBtn = h('button', { class: 'cm-down', type: 'button', hidden: true, title: '回到底部', 'aria-label': '回到底部',
-    onclick: requestBottom }, icon('chevD', 'i tiny'), h('span', null, '回到底部'), downN)
-  stage.append(downBtn)
-  function drawDown() {
-    const n = st.newIds.length
-    // 跳转窗口（下面还有没加载的）用「回到最新消息」；历史层里有新消息才出（点了回到当前聊天的底部）
-    downBtn.hidden = st.after || (histEl ? !n : nearBottom() && !st.followPaused)
-    downN.hidden = !n
-    downN.textContent = n > 99 ? '99+' : n
-    downBtn.setAttribute('aria-label', n ? `回到底部，${n} 条新消息` : '回到底部')
+  // @：从最早一条没看的开始，跳过去就算看过
+  async function nextMention() {
+    const x = st.mentions[0]
+    if (!x) return
+    pushBack()
+    st.mentions = st.mentions.slice(1)
+    drawAt()
+    if (!await goTo(x.id)) toast('这条消息找不到了')
+    if (st.mentions.length < 3 && st.mentionsMore) loadMentions(x.id)
+  }
+  async function loadMentions(after) {
+    if (!S.me || st.loadingMentions) return
+    st.loadingMentions = true
+    try {
+      const d = await api(`/chat/groups/${g.id}/mentions?after=${Math.max(0, after)}`)
+      if (st.destroyed) return
+      const have = new Set(st.mentions.map((x) => x.id))
+      st.mentions = [...st.mentions, ...d.items.filter((x) => !have.has(x.id))].sort((a, b) => a.id - b.id)
+      st.mentionsMore = !!d.more
+      trackSeen() // 已经在视口里的直接划掉
+      drawAt()
+    } catch {} finally { st.loadingMentions = false }
+  }
+  const repliesMe = (m) => !!m.reply_to && (m.reply_to.me ?? m.reply_to.username === S.me?.username)
+  const mentionsMe = (m) => !!S.me && !m.mine && !m.deleted && !m.system_kind && (repliesMe(m) || !!chatMentionsMe(m, chatMentionPattern()))
+  function noteMentions(items) {
+    const fresh = items.filter((m) => m.id > st.seenUpto && mentionsMe(m) && !st.mentions.some((x) => x.id === m.id))
+    if (!fresh.length) return
+    st.mentions.push(...fresh.map((m) => ({ id: m.id, at: m.created_at, kind: repliesMe(m) ? 'reply' : 'at' })))
+    drawAt()
+  }
+  // ↓：刚跳走过就先回跳转前的位置，否则一次到最新
+  function goDown() {
+    const back = backTarget()
+    if (back) { st.back = st.back.filter((x) => x !== back); return goTo(back.id, { at: back.offset, flash: false }) }
+    keepResume()
+    requestBottom()
+  }
+  // 跳到最新前：这次有未读、而且现在看到的地方离最新还有不少（超过约一屏），
+  // 就把「以下是新消息」挪到视口最后一条之后，↑ 能回来接着看；只是在翻旧记录（没有未读起点）就不记
+  function keepResume() {
+    if (st.markAfter == null || (!st.after && nearBottom())) return
+    const [, last] = visibleRange()
+    const f = floorOf(last)
+    if (!last || !f || st.total - f <= 20) return
+    if (last <= st.markAfter) { st.markReached = false; return } // 还没往下读到原起点，保持不动
+    setMark(last, st.items.find((m) => m.id === last)?.created_at)
   }
   function requestBottom() {
     if (st.destroyed) return
     closeHist()
+    if (readingRecovery && !st.done && !st.forceLatest) return backToLatest(true)
     // 翻页完成后再跳到最新，避免正在加载时丢掉点击。
     if (st.busy) { st.bottomRequested = true; return }
     if (st.after) return backToLatest()
-    toBottom()
+    const far = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > scroller.clientHeight * 1.5
+    toBottom(!far)
+    if (far) glide(1)
   }
-  function finishChatPage() {
+  function finishChatPage(revision) {
+    if (revision !== listRevision) return
     st.busy = false
     if (!st.bottomRequested || st.destroyed) return
     st.bottomRequested = false
     queueMicrotask(requestBottom)
   }
-  const toBottom = () => {
+  const toBottom = (smooth = false) => {
     if (st.after) return requestBottom()
-    focusChatBottom(scroller)
-    pill.hidden = true
-    st.newN = 0
-    st.newIds = []
+    if (smooth === true && !REDUCED.matches) scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
+    else focusChatBottom(scroller)
     st.followPaused = false
     st.stick = true
     drawDown()
@@ -8893,9 +9369,15 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     st.backAt = Date.now()
     st.awayEnd = st.backAt / 1000
     if (st.backAt - st.hiddenAt > 60000) setTimeout(showAway, 1500) // 等切回来那次轮询拉完
+    seenSoon()
   }
   const onVis = () => {
-    if (doc.hidden) { savePosition(); if (!st.blur) { st.hiddenAt = Date.now(); st.awayEnd = 0; dropAway(); st.awayDismissed = false } return }
+    if (doc.hidden) {
+      savePosition()
+      if (active()) void chatReads.flush(g.id)
+      if (!st.blur) { st.hiddenAt = Date.now(); st.awayEnd = 0; dropAway(); st.awayDismissed = false }
+      return
+    }
     if (st.blur && doc.hasFocus()) st.blur = false // 有的浏览器切回标签页不发 focus
     if (!st.blur) back()
     guessPanel?.refresh()
@@ -8907,41 +9389,40 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   const onFocus = () => { if (!st.blur) return; st.blur = false; if (!doc.hidden) back() }
   win?.addEventListener('blur', onBlur)
   win?.addEventListener('focus', onFocus)
-  doc.defaultView?.addEventListener('pagehide', savePosition)
-  // 「你离开的 x 分钟里有 N 条新消息」：速览 / 从第一条看 / 导出
+  const onPageHide = () => {
+    savePosition()
+    if (active()) void chatReads.flush(g.id, { departing: true })
+  }
+  doc.defaultView?.addEventListener('pagehide', onPageHide)
+  // 「离开 x 分钟」的统计：写进「以下是新消息」分隔线，附速览和 AI 摘要，不再盖在消息上
   st.awayIds = []
-  let awayEl = null
+  let awayNote = null
   const awayMsgs = () => { const ids = new Set(st.awayIds); return st.items.filter((m) => ids.has(m.id) && !m.deleted) }
-  const dropAway = () => { awayEl?.remove(); awayEl = null; st.awayIds = []; st.awayMark = false; st.awayDismissed = true }
-  const meRe = () => S.me && new RegExp('@' + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.-])', 'i')
-  let awayT = 0
+  const redrawMarkRow = () => { const i = st.unreadAt > 0 ? st.items.findIndex((m) => m.id === st.unreadAt) : -1; if (i >= 0) redraw(i) }
+  const dropAway = () => { const had = !!awayNote; awayNote = null; st.awayIds = []; st.awayMark = false; st.awayDismissed = true; if (had) redrawMarkRow() }
+  // @ 和回复分开数：回复里带 @ 只算回复
+  const awaySplit = (ms) => {
+    const re = chatMentionPattern()
+    const repMe = ms.filter(repliesMe)
+    return { repMe, atMe: ms.filter((m) => !repMe.includes(m) && chatMentionsMe(m, re)) }
+  }
   function showAway() {
     const ms = awayMsgs()
-    const ap = awayPrefs()
-    if (!ap.on) return
-    if (ms.length < 3) { awayEl?.remove(); awayEl = null; return }
+    if (!awayPrefs().on || ms.length < 3) { if (awayNote) { awayNote = null; redrawMarkRow() } return }
     if (doc.hidden || !scroller.isConnected) return
-    clearTimeout(awayT)
-    if (ap.sec > 0) awayT = setTimeout(() => { awayEl?.remove(); awayEl = null }, ap.sec * 1000)
     const mins = Math.max(1, Math.round(((st.awayEnd ? st.awayEnd * 1000 : Date.now()) - (st.awayStart || st.hiddenAt)) / 60000))
-    const people = new Set(ms.filter((m) => !m.system_kind).map((m) => m.user.id)).size
-    const pics = ms.reduce((n, m) => n + (m.media?.length || (m.image ? 1 : 0)), 0)
-    const re = meRe()
-    // @ 和回复分开数：回复里带 @ 只算回复
-    const repMe = ms.filter((m) => S.me && m.reply_to && (m.reply_to.me ?? m.reply_to.username === S.me.username))
-    const atMe = ms.filter((m) => !repMe.includes(m) && re && re.test(stripQuotes(m.body || '')))
-    awayEl?.remove()
-    awayEl = h('div', { class: 'cm-away', role: 'status' },
-      h('span', { class: 'cm-away-t' }, `离开 ${mins} 分钟 · 已加载 `, h('strong', null, ms.length), ' 条期间消息',
-        h('span', { class: 'muted' }, ` · ${people} 人说话${pics ? ` · ${pics} 张图` : ''}`),
-        atMe.length > 0 && h('span', { class: 'cm-away-at' }, ` · @你 ${atMe.length} 次`),
-        repMe.length > 0 && h('span', { class: 'cm-away-at' }, ` · 回复你 ${repMe.length} 次`)),
-      h('span', { class: 'cm-away-acts' },
-        h('button', { class: 'btn btn-ghost sm', type: 'button', onclick: (e) => openAi(e.currentTarget, 'summary', 'away') }, 'AI 摘要'),
-        h('button', { class: 'btn btn-primary sm', type: 'button', onclick: () => digest(ms, atMe, repMe, `离开的 ${mins} 分钟`, true) }, '速览'),
-        h('button', { class: 'btn btn-ghost sm', type: 'button', onclick: () => { jumpTo(ms[0].id); dropAway() } }, '从已加载首条看'),
-        h('button', { class: 'cm-x', type: 'button', 'aria-label': '知道了', onclick: dropAway }, icon('close', 'i tiny'))))
-    el.append(awayEl)
+    const { atMe, repMe } = awaySplit(ms)
+    awayNote = { mins, n: ms.length, people: new Set(ms.filter((m) => !m.system_kind).map((m) => m.user.id)).size,
+      pics: ms.reduce((n, m) => n + (m.media?.length || (m.image ? 1 : 0)), 0), at: atMe.length, rep: repMe.length }
+    redrawMarkRow()
+  }
+  const awayLine = () => {
+    const a = awayNote
+    const quick = () => { const ms = awayMsgs(), { atMe, repMe } = awaySplit(ms); if (ms.length) digest(ms, atMe, repMe, `离开的 ${a.mins} 分钟`, true) }
+    return [h('span', { class: 'cm-unread-away' }, ` · 离开 ${a.mins} 分钟 · ${a.n} 条 · ${a.people} 人说话${a.pics ? ` · ${a.pics} 张图` : ''}`,
+      a.at > 0 && h('b', null, ` · @你 ${a.at} 次`), a.rep > 0 && h('b', null, ` · 回复你 ${a.rep} 次`)),
+    h('button', { class: 'btn-text sm', type: 'button', onclick: quick }, '速览'),
+    h('button', { class: 'btn-text sm', type: 'button', onclick: (e) => openAi(e.currentTarget, 'summary', 'away') }, 'AI 摘要')]
   }
   // 速览：谁说得多、哪几条最热、@我的、有图的；点一条跳过去。也能复制成文本 / 导出 JSON 拿去让 AI 总结
   function digest(ms, atMe, repMe, title, fromAway) {
@@ -9007,9 +9488,9 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   // 常驻入口：选一段聊天记录 → 速览 / 复制给 AI / 导出 JSON。不够就往前多翻几页（最多 1000 条）
   async function pickRange(anchor) {
     if (POP?.key === 'cmrange') return closePop()
-    const re = meRe()
+    const re = chatMentionPattern()
     const isRep = (m) => S.me && m.reply_to && (m.reply_to.me ?? m.reply_to.username === S.me.username)
-    const isAt = (m) => !isRep(m) && re && re.test(stripQuotes(m.body || ''))
+    const isAt = (m) => !isRep(m) && chatMentionsMe(m, re)
     const live = () => st.items.filter((m) => !m.deleted && m.id > 0)
     const go = async (title, test, need) => {
       closePop()
@@ -9053,7 +9534,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       const lb = dayLabel(dayOf(m.created_at))
       kids.push(h('div', { class: 'cm-sep' }, h('span', null, `${lb.main} ${lb.sub}`)))
     }
-    if (view.unreadAt?.() === m.id) kids.push(h('div', { class: 'cm-unread' }, h('span', null, '以下是新消息')))
+    if (view.unreadAt?.() === m.id) kids.push(h('div', { class: 'cm-unread' + (view === mainView && awayNote ? ' away' : '') },
+      h('span', null, '以下是新消息', view === mainView && awayNote ? awayLine() : null)))
     kids.push(chatMsg(m, { cont, pane: view.pane }))
     return kids
   }
@@ -9061,6 +9543,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const kids = renderRowContent(view, m, prev)
     const el = h('div', { class: 'cm-row', 'data-row': m.id }, kids)
     el._mediaKey = JSON.stringify([m.body,m.deleted,m.media,m.image,m.redpack])
+    el._linkPreviews = chatLinkPreviews()
     view.rows.set(m.id, el)
     if (m.at_read) queueMicrotask(() => paintReads(view, m))
     return windowContent(el, () => {
@@ -9076,21 +9559,28 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (old) replaceChatMediaRow(old,renderRow(view, m, view.items[i - 1]))
   }
   const redraw = (i) => redrawIn(mainView, i)
+  function redrawLinkPreviews() {
+    for (const view of [mainView,histView]) {
+      if (view) view.items.forEach((m,i)=>{if (m.body && /https?:\/\/|\/img\//i.test(m.body)) redrawIn(view,i)})
+    }
+  }
   let refreshTitleRaffles = () => {}
   const drawLifetime=new AbortController()
   let drawQueue=Promise.resolve()
-  const add = (items, where, advance = true, fresh = null) => {
+  const add = (items, where, advance = true, fresh = null, absoluteReplies = false) => {
     // 只保留本次入群以后的消息（移植自 kourou25/jinhuan#7）
     items = items.filter(m => m.created_at >= historySince && m.id >= historyFloor)
-    if (where === 'live' && advance && items.length) st.last = Math.max(st.last, ...items.map(m => m.id))
-    items = items.filter((m) => !rows.has(m.id))
+    const last = st.last
+    if (where === 'live' && advance && items.length) st.last = Math.max(last, ...items.map(m => m.id))
+    items = items.filter((m) => !rows.has(m.id) && !(where === 'live' && m.id < st.first && m.id <= last))
     if (!items.length) return
     if (where === 'live' && items.some(m => m.system_kind === 'title_raffle_open' || m.system_kind === 'title_raffle')) refreshTitleRaffles()
     if(where==='live')for(const m of items.filter(m=>m.system_kind==='redpack_due'&&!m.deleted).slice(0,3)){
       drawQueue=drawQueue.then(async()=>{
         if(drawLifetime.signal.aborted||doc.hidden)return
         const {syncPacketDraw}=await import('/redpacket.js?v=472f7fbf')
-        await syncPacketDraw({id:Number(m.system_ref),api,signal:drawLifetime.signal,onUpdate:update})
+        const ticket = actionTicket()
+        await syncPacketDraw({id:Number(m.system_ref),api,signal:drawLifetime.signal,onUpdate:message=>update(message,ticket)})
       }).catch(()=>{})
     }
     rememberNicks(items.map((m) => m.user))
@@ -9120,19 +9610,23 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     }
     st.first = st.items[0].id
     if (where !== 'live') st.last = Math.max(st.last, st.items[st.items.length - 1].id)
+    for (const m of items) if (m.floor > st.total) st.total = m.floor
+    if (st.markAfter != null && !(st.unreadAt > 0 && rows.has(st.unreadAt))) placeMark()
     // 新到的回复（轮询 / 自己刚发的）：已加载的原消息「N 条回复」跟着 +1；历史批次服务端已经算好，不用加
     // 同一批里的原消息、或这次轮询刚从服务端刷新过的原消息，回复数已经包含这条，跳过
-    const counted = where === 'live' ? new Set([...items.map((x) => x.id), ...(fresh || [])]) : null
-    if (where === 'live') items.forEach((m) => {
-      if (m.reply_to && counted.has(m.reply_to.id)) return
-      // 原消息开在历史层里的也一样 +1
-      const hi = m.reply_to && !m.deleted && histView ? histView.items.findIndex((x) => x.id === m.reply_to.id) : -1
-      if (hi >= 0) { histView.items[hi] = { ...histView.items[hi], reply_count: (histView.items[hi].reply_count || 0) + 1 }; redrawIn(histView, hi) }
-      const i = m.reply_to && !m.deleted ? st.items.findIndex((x) => x.id === m.reply_to.id) : -1
-      if (i < 0) return
-      st.items[i] = { ...st.items[i], reply_count: (st.items[i].reply_count || 0) + 1 }
-      redraw(i)
-    })
+    if (where === 'live' && !absoluteReplies) {
+      const counted = new Set([...items.map((x) => x.id), ...(fresh || [])])
+      items.forEach((m) => {
+        if (!m.reply_to || m.deleted || counted.has(m.reply_to.id)) return
+        // 原消息开在历史层里的也一样 +1
+        for (const view of histView ? [mainView, histView] : [mainView]) {
+          const i = view.items.findIndex(x => x.id === m.reply_to.id)
+          if (i < 0) continue
+          view.items[i] = { ...view.items[i], reply_count: (view.items[i].reply_count || 0) + 1 }
+          redrawIn(view, i)
+        }
+      })
+    }
   }
   // 长时间挂在群聊底部时只保留最近一段；更早的消息仍可通过原有 before 游标重新加载。
   const trimLive = (following) => {
@@ -9153,7 +9647,6 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const top = scroller.scrollTop, height = scroller.scrollHeight
     const removed = direction === 'older' ? st.items.splice(-n) : st.items.splice(0, n)
     removed.forEach((m) => { rows.get(m.id)?.remove(); rows.delete(m.id) })
-    st.newIds = st.newIds.filter((id) => rows.has(id))
     st.awayIds = st.awayIds.filter((id) => rows.has(id))
     if (direction === 'older') {
       st.after = st.items.at(-1).id
@@ -9164,7 +9657,6 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       redraw(0)
       scroller.scrollTop = Math.max(0, top - (height - scroller.scrollHeight))
     }
-    drawLatest()
     drawDown()
   }
   function updateReferences(view, source) {
@@ -9177,12 +9669,38 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     })
   }
   // 编辑 / 撤回 / 表情 / 回应 / 转帖 / 轮询 changed：同步原消息和引用它的摘要。
-  const update = (m) => {
+  const active = () => !st.destroyed && S.me?.id === userId
+  let deliveryRevision = 0
+  const messageVersions = new Map()
+  const actionTicket = () => ({ listRevision, deliveryRevision })
+  function latestMessage(m, cursor, started = deliveryRevision) {
+    const previous = messageVersions.get(m.id)
+    if (previous && (isChatCursor(cursor) ? previous.cursor > cursor : previous.revision > started)) return previous.message
+    if (isChatCursor(cursor)) {
+      messageVersions.delete(m.id)
+      messageVersions.set(m.id, { cursor, revision: deliveryRevision, message: m })
+      if (messageVersions.size > 1200) messageVersions.delete(messageVersions.keys().next().value)
+    }
+    return m
+  }
+  function mergeMessages(items, cursor, started) {
+    return items.map(raw => {
+      const m = latestMessage(raw, cursor, started)
+      const ref = messageVersions.get(m.reply_to?.id)
+      return ref?.revision > started || (ref && isChatCursor(cursor) && ref.cursor > cursor)
+        ? refreshMessageReference(m, ref.message) : m
+    })
+  }
+  const update = (m, ticket) => {
+    if (!active() || !m || (ticket && (ticket.listRevision !== listRevision || messageVersions.get(m.id)?.revision > ticket.deliveryRevision))) return
+    const current = mainView.find(m.id) || histView?.find(m.id)
+    if (current?.deleted && !m.deleted) return
     guessPanel?.signal([m])
     histView?.apply(m)
     updateReferences(mainView, m)
     if (histView) updateReferences(histView, m)
     if (st.reply?.id === m.id && m.group_id === g.id) setReply(m.deleted ? null : m, false)
+    if (m.deleted && st.editing?.id === m.id) setEdit(null, false)
     if (packetAffectsBagBadge(m)) refreshBagBadge(true)
     const i = st.items.findIndex((x) => x.id === m.id)
     if (i < 0) return
@@ -9190,24 +9708,34 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     redraw(i)
     redraw(i + 1)
   }
+  function updateFields(m, fields, ticket) {
+    const current = mainView.find(m.id) || histView?.find(m.id) || m
+    update({ ...current, ...fields }, ticket)
+  }
 
   async function older(manual = false) {
-    if (st.busy || !st.more || (st.olderFailed && !manual)) return
+    if (!active() || st.busy || !st.more || (st.olderFailed && !manual)) return
     st.busy = true
+    const revision = listRevision, started = deliveryRevision
     let loaded = false
     try {
       const initial = !st.first && !st.done
-      const saved = initial && !st.forceLatest ? CHAT_POS.get(positionKey) : null
+      const recovery = initial ? readingRecovery : null
+      const saved = initial && !st.forceLatest && !recovery ? CHAT_POS.get(positionKey) : null
       const currentGroup = initial ? findGroup(g.id) || g : g
-      const resume = saved && (!saved.bottom || (currentGroup.latest?.id || 0) > saved.tail) ? saved : null
+      const resume = recovery?.position || (saved && (!saved.bottom || (currentGroup.latest?.id || 0) > saved.tail) ? saved : null)
       const around = initial && !st.forceLatest ? (resume?.id || (currentGroup.unread > 0 ? Math.max(1, currentGroup.last_read || 0) : 0)) : 0
+      if (manual) recovery?.history?.loading()
       const d = await api(`/chat/groups/${g.id}/messages` + (st.first ? `?before=${st.first}` : around ? `?around=${around}` : ''))
-      if (st.destroyed) return
+      if (!active() || revision !== listRevision) return
       if (!scroller.isConnected && st.first) return
-      if (!initial && membershipChanged(d.group)) {
-        st.busy = false
-        await reopenForMembership(d.group)
+      if ((!initial || recovery) && membershipChanged(d, recovery?.generation)) {
+        await reopenForMembership()
         return
+      }
+      if (recovery && (st.reply || st.editing)) {
+        await restoreMessageAction(d.items, revision)
+        if (!active() || revision !== listRevision) return
       }
       if (initial) {
         historySince = d.group.history_since
@@ -9216,147 +9744,352 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         st.stick = false
         st.followPaused = true
         st.since = d.now
-        const lr = d.last_read || 0
-        st.sentRead = lr
-        st.unreadAt = d.items.find((m) => m.id > lr && !m.mine)?.id ?? -1
-        st.newIds = d.items.filter(m => m.id > lr && !m.mine && !m.deleted).map(m => m.id)
+        chatReads.observe(g.id, d.last_read || 0)
+        const lr = chatReads.confirmed(g.id)
+        st.total = Math.max(st.total, d.total || 0)
+        st.readFloor = Math.max(st.readFloor, d.items.findLast((m) => m.id <= lr)?.floor ?? Math.max(0, (d.items[0]?.floor || 1) - 1))
+        st.seenUpto = Math.max(st.seenUpto, lr)
+        // 断线恢复重载时 st.markAfter 不随列表重置，原起点照旧
+        if (!st.forceLatest && !recovery) {
+          // 上次跳到最新前没看完的位置优先（那时服务端已读已推到最新），其次是服务端已读位置；回到最新时保留原起点，↑ 还能回去
+          const kept = saved?.mark && saved.mark.after < lr ? saved.mark : null
+          const after = kept ? kept.after : lr
+          const unread = kept || d.more_after || d.items.some((m) => m.id > lr && !m.mine)
+          if (unread && after < Math.max(currentGroup.latest?.id || 0, d.items.at(-1)?.id || 0)) {
+            Object.assign(st, { markAfter: after, markReached: false, markTipShown: false, markFloor: kept?.floor || 0, markAt: kept?.at || 0 })
+          } else st.markAfter = null
+        }
         st.after = d.more_after ? d.items.at(-1)?.id || 0 : 0
         if (st.after) st.last = Math.max(st.last, currentGroup.latest?.id || 0)
       }
       st.more = d.more
-      add(d.items, initial ? 'bottom' : 'top')
+      add(mergeMessages(d.items, d.realtime_cursor, started), initial ? 'bottom' : 'top')
       topSpin.replaceChildren(st.more ? h('div', { class: 'spinner' }) : h('div', { class: 'cm-begin' }, d.items.length || st.items.length ? `这是「${g.name}」你入群后可见的最早消息` : `「${g.name}」暂无入群后的消息`))
       if (!initial) trimHistory('older')
       if (initial) {
         // 导航插入 pane、手机紧凑头部和同步占位尺寸完成后再恢复，期间不标已读。
-        await new Promise(resolve => requestAnimationFrame(resolve))
-        if (st.destroyed || !scroller.isConnected) return
-        const mark = list.querySelector('.cm-unread')
-        const target = resume && (rows.get(resume.id) || rows.get(d.items.find(m => m.id >= resume.id)?.id) || rows.get(d.items.at(-1)?.id))
-        const place = () => { if (st.userScrollIntent) return; if (target) {
-          const offset = Math.abs((resume.width || 0) - scroller.clientWidth) > 20 && resume.height > 0
-            ? Math.min(0, resume.offset / resume.height) * target.offsetHeight : resume.offset
-          scroller.scrollTop = target.offsetTop - offset
-        } else if (!st.forceLatest && mark) scroller.scrollTop = Math.max(0, mark.offsetTop - 40)
-        else if (!st.after) toBottom() }
+        const nextFrame = () => new Promise(resolve => doc.defaultView.requestAnimationFrame(resolve))
+        await nextFrame()
+        if (!active() || revision !== listRevision || !scroller.isConnected) return
+        // 按行定位分隔线：分隔线所在的行可能已被离屏收起，querySelector('.cm-unread') 会找不到
+        const mark = () => st.unreadAt > 0 ? rows.get(st.unreadAt) : null
+        const fromLatest = st.forceLatest
+        const place = () => {
+          if (st.userScrollIntent) return
+          const sameTail = recovery?.followedTail && !st.after && d.items.at(-1)?.id <= recovery.followedTail
+          if (sameTail && !histEl && !away()) toBottom()
+          else if (resume && placeReadingPosition(mainView, resume)) return
+          else if (!fromLatest && mark()) focusChatRow(scroller, mark(), 40)
+          else if (!st.after && !histEl) toBottom()
+        }
         place()
         // 离屏占位首轮测量可能修正上方行高；在恢复阶段完成一次校准，之后不抢用户滚动。
-        await new Promise(resolve => requestAnimationFrame(resolve))
-        if (st.destroyed || !scroller.isConnected) return
+        await nextFrame()
+        if (!active() || revision !== listRevision || !scroller.isConnected) return
         place()
         st.done = true
         st.restoring = false
         st.forceLatest = false
+        readingRecovery = null
+        recovery?.history?.restore()
+        if (isChatCursor(d.realtime_cursor)) {
+          st.realtimeCursor = d.realtime_cursor
+          st.realtimeMode = d.realtime_mode === 'shadow' ? 'shadow' : 'live'
+          st.realtimeGeneration = d.realtime_generation || undefined
+          connectRealtime()
+        }
+        settleCommands(d.items)
         st.lastHeadScroll = scroller.scrollTop
-        recount()
-        drawLatest()
+        trackSeen()
+        drawDown()
         if (st.stick && !st.followPaused) markRead()
+        // 有未读时取一次从起点往后的 @我 / 回复我，之后靠轮询补
+        if (!fromLatest && st.markAfter != null) loadMentions(st.markAfter)
         queuePosition()
         refreshReads()
         onHead?.(d.group, d.total)
         // 从提醒 / 搜索点进来的：首屏加载完再跳到那条
         if (CHAT.jump?.gid === g.id) { const id = CHAT.jump.id; CHAT.jump = null; setTimeout(() => jumpTo(id)) }
+        if (CHAT.activity?.gid===g.id) { const a=CHAT.activity;CHAT.activity=null;void openActivity(a.kind,a.id) }
       }
       loaded = d.items.length > 0
       st.olderFailed = false
     } catch (e) {
-      if (e.status === 403 && !st.first) { st.busy = false; return lost(e) }
+      if (!active() || revision !== listRevision) return
+      if (e.status === 401 || e.status === 403 || e.status === 404) return lost(e)
       st.olderFailed = true
-      topSpin.replaceChildren(h('button', { class: 'btn-text', onclick: () => older(true) }, e.message + ' · 重试'))
+      const retry = () => older(true)
+      topSpin.replaceChildren(h('button', { class: 'btn-text', onclick: retry }, e.message + ' · 重试'))
+      readingRecovery?.history?.retry(e, retry)
     } finally {
-      finishChatPage()
+      finishChatPage(revision)
     }
-    if (loaded && st.more && scroller.scrollTop < 300 && scroller.isConnected && scroller.clientHeight) requestAnimationFrame(() => older())
+    if (loaded && st.more && scroller.scrollTop < ahead() && scroller.isConnected && scroller.clientHeight) requestAnimationFrame(() => older())
   }
 
-  const membershipChanged = (group) => historySince !== group.history_since || historyFloor !== (group.history_floor || 0)
-  async function reopenForMembership(group) {
-    if (st.busy) return
-    historySince = group.history_since
-    historyFloor = group.history_floor || 0
+  function membershipChanged({ group, realtime_generation: generation }, previous = st.realtimeGeneration) {
+    return historySince !== group.history_since || historyFloor !== (group.history_floor || 0)
+      || (previous && generation && previous !== generation)
+  }
+  async function restoreMessageAction(items, revision) {
+    const target = st.reply || st.editing
+    let message = items.find(m => m.id === target.id)
+    if (!message) {
+      try { ({ message } = await api(`/chat/groups/${g.id}/messages/${target.id}`)) }
+      catch (e) { if (e.status !== 404 && e.status !== 410) throw e }
+    }
+    if (!active() || revision !== listRevision) return
+    if (st.reply === target) setReply(message?.deleted ? null : message, false)
+    if (st.editing === target) {
+      if (message?.can_edit) st.editing = message
+      else setEdit(null, false)
+    }
+  }
+  function closeChatPacket() {
+    const dialog = doc.querySelector('.rpk-dialog[open]')
+    if (dialog && chatPacketOwner.get(dialog) === el) dialog.close()
+  }
+  async function reopenForMembership() {
+    permissionRevision++
+    chatReads.reset(g.id)
+    MEMBERS.delete(g.id)
+    readingRecovery = null
+    lastPosition = null
     closeHist()
-    closePop()
+    closeChatPacket()
+    if (POP?.el.ownerDocument === doc) closePop()
     searchEl?.remove()
     searchEl = null
+    dropAway()
     if (st.reply) setReply(null, false)
-    await backToLatest()
+    if (st.editing) setEdit(null, false)
+    for (const job of [...inflight]) job.settle()
+    await backToLatest(true)
   }
 
-  async function poll() {
-    if (!st.done || st.polling) return
-    if (!scroller.isConnected) return destroy()
-    st.polling = true
-    const revision = listRevision
-    let more = false
-    try {
-      // 每轮最多追5页，其余短暂让出主线程后继续，不等下一次3秒轮询。
-      for (let batch = 0; batch < 5 && scroller.isConnected && st.done; batch++) {
-      const d = await loadChatPoll(`/chat/groups/${g.id}/messages?after=${st.last}&since=${st.since}&include_total=0`)
-      if (st.destroyed || !scroller.isConnected || revision !== listRevision) { more = false; return }
-      if (membershipChanged(d.group)) { more = false; await reopenForMembership(d.group); return }
-      more = !!d.more && d.items.length > 0
-      st.since = d.now
-      guessPanel?.signal(d.items)
-      const wasFollowing = st.stick && !st.followPaused
-      d.changed.forEach(update)
-      if (st.after) { more = false; return } // 在跳转窗口里，最新的消息等回到底部再拉
-      if (d.items.length) {
-        if (d.items.some(packetAffectsBagBadge)) refreshBagBadge(true)
-        const others = d.items.filter((m) => !m.mine && !m.deleted && !rows.has(m.id))
-        const gg = findGroup(g.id)
-        if (gg) {
-          const fresh = others.filter(m => m.id > Math.max(gg.last_read || 0, gg.latest?.id || 0))
-          gg.unread = Math.min(100, (gg.unread || 0) + fresh.length)
-          gg.at_me = Math.min(20, (gg.at_me || 0) + fresh.filter(m => m.at_me || meRe()?.test(stripQuotes(m.body || ''))).length)
-          const last = d.items.at(-1)
-          if (last.id > (gg.latest?.id || 0)) gg.latest = { id: last.id, at: last.created_at, by: last.user.name || last.user.username, text: previewText(last.body || '') }
-          CHAT.subs.forEach(fn => fn())
+  function recoverReading() {
+    if (!active() || readingRecovery) return
+    const position = readingPosition(mainView) || lastPosition || (st.first ? { id: st.first, offset: 0 } : null)
+    const followedTail = !histEl && !st.after && st.stick && !st.followPaused && exactBottom() && !away() ? st.items.at(-1)?.id : 0
+    readingRecovery = { position, followedTail, unreadAt: st.unreadAt, generation: st.realtimeGeneration,
+      hadAfter: !!st.after, history: histView?.suspend() }
+    closeChatPacket()
+    if (POP?.anchor?.closest?.('.cm-pane') === el) closePop()
+    searchEl?.remove()
+    searchEl = null
+    awayNote = null // 分隔线随列表重建，离开统计不跟着恢复
+    if (st.reply) reply.replaceChildren(icon('reply', 'i tiny'), h('span', null, '正在恢复回复'),
+      h('button', { class: 'cm-x', type: 'button', 'aria-label': '取消回复', onclick: () => setReply(null, false) }, icon('close', 'i tiny')))
+    return reloadReading()
+  }
+
+  let transportRevision = 0
+  function setRealtimeLive(live) {
+    if (!!st.realtimeLive === live) return
+    st.realtimeLive = live
+    transportRevision++
+    clearTimeout(st.catchupT)
+  }
+  function stopRealtime() {
+    st.stopRealtime?.()
+    st.stopRealtime = null
+    setRealtimeLive(false)
+  }
+  function connectRealtime() {
+    if (st.stopRealtime || !active() || Date.now() < (st.realtimeRetryAt || 0)) return
+    st.stopRealtime = chatRealtime.watch(g.id, st.realtimeCursor, st.realtimeMode, st.realtimeGeneration, {
+      batch(frame) {
+        if (!active() || !st.done) return
+        st.realtimeCursor = frame.cursor
+        if (st.realtimeMode === 'shadow') {
+          shadowSample(frame, frame.state_cursor ?? frame.cursor, 'socket')
+          return
         }
-        const duringAway = others.filter((m) => !st.awayDismissed && st.hiddenAt && m.created_at >= Math.floor(st.hiddenAt / 1000) && (!st.awayEnd || m.created_at <= st.awayEnd))
-        const gone = others.length > 0 && (away() || duringAway.length > 0)
-        // 来新消息要不要跟着滚：在底部时跟（默认）/ 总是滚到最新 / 不自动滚（只出按钮）
-        const ap = chatAuto()
-        // 开着历史层：正在看旧消息，主列表也不动，只记数
-        const stick = !!scroller.clientHeight && !gone && !histEl && !st.followPaused && (ap === 'always' ? true : ap === 'off' ? false : wasFollowing)
-        // 人不在：从第一条没看的开始画「以下是新消息」（这次离开期间已经画过就不挪）
-        if (gone && !st.awayMark) {
-          list.querySelectorAll('.cm-unread').forEach((el) => el.remove())
-          st.unreadAt = others[0].id
-          st.awayMark = true
-          st.awayStart = st.hiddenAt || Date.now()
+        const stateCursor = frame.state_cursor ?? frame.cursor
+        if (frame.cursor === stateCursor) {
+          setRealtimeLive(true)
+          if (isChatCursor(frame.now)) st.since = Math.max(st.since, frame.now)
         }
-        if (duringAway.length) st.awayIds = [...new Set([...st.awayIds, ...duringAway.map((m) => m.id)])]
-        // 手机网络抖动时 POST 已经到了服务器、回包丢了：轮询拿到同内容的自己的消息，就把「发送中 / 没发出去」那条收掉
-        d.items.forEach((m) => m.mine && inflight.find((j) => !j.done && !j.tray && j.body === (m.body || '') && Number(j.reply?.id||0) === Number(m.reply_to?.id||0) && !(m.media?.length || m.image))?.settle(m))
-        add(d.items, 'live', true, d.changed.map((m) => m.id))
-        trimLive(stick)
-        if (stick && !st.followPaused) toBottom()
-        else {
-          st.stick = false // 图片晚加载也别把人拽到底
-          // 往上翻着看的时候来了新消息：一样出按钮（以前只在离开时才出）
-          st.newIds.push(...others.map((m) => m.id))
-          trimHistory('older')
-          recount()
-        }
-      }
-      if (d.changed.length) recount()
-      if ((d.items.length || d.changed.length) && !doc.hidden && (awayEl || st.backAt - st.hiddenAt > 60000)) showAway()
-      if (!more) break
-      }
-    } catch (e) { more = false; if (e.status === 403) lost(e) } finally {
-      st.polling = false
-      if (more && !st.destroyed && scroller.isConnected) { clearTimeout(st.catchupT); st.catchupT = setTimeout(poll, 250) }
+        applyDelivery(frame, stateCursor, true)
+        if (frame.bot_space > 0) botPanel?.signal() // BOT 空间只推数量，侧栏自己读内容
+      },
+      ready(now) {
+        if (!active() || !st.done || st.realtimeMode === 'shadow') return
+        setRealtimeLive(true)
+        if (isChatCursor(now)) st.since = Math.max(st.since, now)
+        syncReadWatch()
+      },
+      reads(reads) { if (active() && st.done) applyReads(reads) },
+      fallback(detached) {
+        if (detached) {
+          stopRealtime()
+          st.realtimeRetryAt = Date.now() + 10000
+        } else setRealtimeLive(false)
+        if (!doc.hidden) void poll()
+        botPanel?.signal() // 断线：BOT 空间恢复定时兜底
+      },
+      disabled() {
+        stopRealtime()
+        st.realtimeRetryAt = Date.now() + 10000
+        if (!doc.hidden) void poll()
+      },
+      reset() {
+        if (!active()) return
+        const now = Date.now()
+        if (now - (st.realtimeResetAt || 0) < 10000) st.realtimeRetryAt = now + 10000
+        st.realtimeResetAt = now
+        void recoverReading()
+      },
+      revoked() { if (active()) void reopenForMembership() }
+    })
+  }
+
+  const shadowSampler = createChatShadowSampler()
+  function shadowSample(data, cursor, source) {
+    const detail = shadowSampler.sample(data, cursor, source)
+    if (detail) window.dispatchEvent(new CustomEvent('chat-realtime-shadow', { detail }))
+  }
+
+  function settleCommands(items, allowLegacy = false) {
+    for (const m of items) {
+      if (!m.mine || (!m.command_id && !allowLegacy)) continue
+      const job = m.command_id
+        ? inflight.find(j => !j.done && j.commandId === m.command_id)
+        : inflight.find(j => !j.done && !j.tray && j.body === (m.body || '') &&
+          Number(j.reply?.id || 0) === Number(m.reply_to?.id || 0) && !(m.media?.length || m.image))
+      job?.settle(m)
     }
   }
-  // 群里待着的时候被移出 / 在别处退了群：停掉轮询，整块换成「群聊已临时关闭」那张卡
+
+  // HTTP 轮询和实时批次共用阅读状态与消息副作用；实时批次的回复数以服务端状态为准。
+  function applyDelivery({ items, changed }, cursor, realtime = false, started = deliveryRevision) {
+    deliveryRevision++
+    settleCommands(items, !isChatCursor(st.realtimeCursor))
+    settleCommands(changed)
+    changed = mergeMessages(changed, cursor, started)
+    items = mergeMessages(items, cursor, started)
+    const wasFollowing = st.stick && !st.followPaused
+    guessPanel?.signal(items)
+    changed.forEach(m => update(m))
+    for (const m of items) if (m.floor > st.total) st.total = m.floor
+    noteMentions(items)
+    if (items.length) {
+      if (items.some(packetAffectsBagBadge)) refreshBagBadge(true)
+      const isNew = m => !rows.has(m.id) && !(m.id < st.first && m.id <= st.last)
+      const others = items.filter(m => !m.mine && !m.deleted && isNew(m))
+      const gg = findGroup(g.id)
+      const last = items.at(-1)
+      if (gg && last.id > (gg.latest?.id || 0)) {
+        const fresh = others.filter(m => m.id > Math.max(gg.last_read || 0, gg.latest?.id || 0))
+        const mention = chatMentionPattern()
+        gg.unread = Math.min(100, (gg.unread || 0) + fresh.length)
+        gg.at_me = Math.min(20, (gg.at_me || 0) + fresh.filter(m => chatMentionsMe(m, mention)).length)
+        gg.latest = { id: last.id, at: last.created_at, by: last.user.name || last.user.username, text: previewText(last.body || '') }
+        trackGroupDelivery(gg)
+        CHAT.subs.forEach(fn => fn())
+      }
+      if (realtime) items.forEach(m => { if (rows.has(m.id) || histView?.rows.has(m.id)) update(m) })
+      // 在跳转窗口里，最新的消息等往下翻到或回到最新时再画；这里只更新计数和 @
+      if (st.after) { drawDown(); return }
+      const freshParents = changed.map(m => m.id)
+      if (!realtime && isChatCursor(cursor)) {
+        // 追赶期间两路都可能送来新回复，已读取同级或更新快照的父消息已有准确计数。
+        for (const m of items) {
+          const parent = messageVersions.get(m.reply_to?.id)
+          if (parent?.cursor >= cursor) freshParents.push(m.reply_to.id)
+        }
+      }
+      if (!items.some(isNew)) {
+        add(items, 'live', true, freshParents, realtime)
+        if (changed.length) drawDown()
+        return
+      }
+      const duringAway = others.filter(m => !st.awayDismissed && st.hiddenAt && m.created_at >= Math.floor(st.hiddenAt / 1000) && (!st.awayEnd || m.created_at <= st.awayEnd))
+      const gone = others.length > 0 && (away() || duringAway.length > 0)
+      // 离开页面或查看历史时保留视口，继续记下新消息。
+      const ap = chatAuto()
+      const stick = !!scroller.clientHeight && !gone && !histEl && !st.followPaused && (ap === 'always' || (ap !== 'off' && wasFollowing))
+      // 人不在：从第一条没看的开始画「以下是新消息」（这次离开期间已经画过就不挪）
+      const markAway = gone && !st.awayMark
+      if (markAway) {
+        st.awayMark = true
+        st.awayStart = st.hiddenAt || Date.now()
+      }
+      if (duringAway.length) st.awayIds = [...new Set([...st.awayIds, ...duringAway.map(m => m.id)])]
+      add(items, 'live', true, freshParents, realtime)
+      if (markAway) setMark(others[0].id - 1, others[0].created_at)
+      trimLive(stick)
+      if (stick && !st.followPaused) toBottom()
+      else {
+        st.stick = false // 图片晚加载也别把人拽到底
+        // 往上翻着看的时候来了新消息：↓ 上的数字跟着涨
+        trimHistory('older')
+        drawDown()
+      }
+    }
+    if (changed.length) drawDown()
+    if (realtime && items.length) syncReadWatch()
+    if ((items.length || changed.length) && !doc.hidden && (awayNote || st.backAt - st.hiddenAt > 60000)) showAway()
+  }
+
+  async function poll(repair = false) {
+    if (!active() || !st.done || st.polling) return
+    if (!scroller.isConnected) return destroy()
+    if (st.realtimeLive && repair !== true) return
+    const run = st.polling = {}
+    const revision = listRevision, transport = transportRevision
+    let more = false
+    try {
+      // 每轮最多追 5 页，剩余消息稍后继续补拉。
+      for (let batch = 0; batch < 5 && scroller.isConnected && st.done; batch++) {
+        const started = deliveryRevision
+        const d = await loadChatPoll(`/chat/groups/${g.id}/messages?after=${st.last}&since=${st.since}&include_total=0`, st.realtimeGeneration)
+        if (!active() || !scroller.isConnected || revision !== listRevision || transport !== transportRevision) { more = false; return }
+        if (membershipChanged(d)) {
+          more = false
+          await reopenForMembership()
+          return
+        }
+        if (isChatCursor(d.realtime_cursor)) {
+          const mode = d.realtime_mode === 'shadow' ? 'shadow' : 'live'
+          if (typeof WebSocket === 'function' && (!isChatCursor(st.realtimeCursor) || st.realtimeMode !== mode)) {
+            more = false
+            await recoverReading()
+            return
+          }
+          if (mode === 'shadow') shadowSample(d, d.realtime_cursor, 'http')
+          connectRealtime()
+        } else if (isChatCursor(st.realtimeCursor)) {
+          stopRealtime()
+          st.realtimeCursor = null
+        }
+        more = !st.after && !!d.more && d.items.length > 0
+        st.since = Math.max(st.since, d.now)
+        applyDelivery(d, d.realtime_cursor, false, started)
+        if (!more) break
+      }
+    } catch (e) {
+      more = false
+      if (active() && revision === listRevision && transport === transportRevision && (e.status === 401 || e.status === 403 || e.status === 404)) void lost(e)
+    } finally {
+      if (st.polling === run) {
+        st.polling = false
+        if (more && active() && scroller.isConnected) { clearTimeout(st.catchupT); st.catchupT = setTimeout(() => poll(repair), 250) }
+      }
+    }
+  }
+  // 被移出或退出群聊时立即收起历史与输入框，等群列表确认后显示对应状态。
   async function lost(e) {
     if (st.lost) return
     st.lost = true
-    st.done = false
+    chatReads.reset(g.id)
+    MEMBERS.delete(g.id)
     destroy()
+    el.replaceChildren(h('div', { class: 'chat-empty' }, icon('chat'), h('p', null, e.message)))
     await loadGroups()
+    if (S.me?.id !== userId || !el.isConnected) return
     const x = findGone(g.id)
-    el.replaceChildren(x ? goneView(x) : h('div', { class: 'chat-empty' }, icon('chat'), h('p', null, e.message)))
+    if (x) el.replaceChildren(goneView(x))
   }
 
   // 跳到某条消息：不在已加载的范围里，就把中间的历史一次拉下来再跳
@@ -9373,22 +10106,30 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       const el = row.querySelector('.cm-msg')
       if (!el) return false
       if (view !== histView) closeHist()
+      // 主列表里跳：记下跳转来源给 ↓，远的瞬移后滑入
+      const delta = view === mainView ? rowTop(row) - scroller.scrollTop : 0
+      if (view === mainView) pushBack()
       pauseFollow()
       settleChatFocus(view.scrollRoot,el)
+      if (Math.abs(delta) > scroller.clientHeight * 1.5) glide(Math.sign(delta))
       flashMsg(el, view.find(id))
+      drawDown()
       return true
     }
     const hit = () => hitIn(histView) || hitIn(mainView)
     if (hit()) return
-    while (st.busy) await new Promise((r) => setTimeout(r, 80))
-    if (hit()) return
+    while (st.busy && active()) await new Promise((r) => setTimeout(r, 80))
+    if (!active() || hit()) return
     return historyView(id)
   }
   // 历史消息层：盖在消息列表上，前后各 25 条，要看更多点「更早 / 更晚」，不会无限往上翻
   function closeHist() { if (!histEl) return; histMotion?.destroy(); histMotion = null; histEl.remove(); histEl = null; histView = null; drawDown();bubbleMotion.refresh() }
   async function historyView(id) {
     closeHist()
-    const box = h('div', { class: 'cm-hist-list' }, h('div', { class: 'cm-hist-loading', role: 'status', 'aria-label': '正在加载历史消息' }, h('div', { class: 'spinner', 'aria-hidden': 'true' })))
+    const box = h('div', { class: 'cm-hist-list' })
+    const loading = () => box.replaceChildren(h('div', { class: 'cm-hist-loading', role: 'status', 'aria-label': '正在加载历史消息' }, h('div', { class: 'spinner', 'aria-hidden': 'true' })))
+    const retry = (e, run) => box.replaceChildren(h('button', { class: 'btn-text cm-hist-more', type: 'button', onclick: run }, e.message + ' · 重试'))
+    loading()
     const title = h('span', { class: 'cm-hist-t' }, '历史消息')
     const close = closeHist
     histEl = h('div', { class: 'cm-hist', role: 'region', 'aria-label': '历史消息' },
@@ -9412,7 +10153,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     hv.pane = { ...api_, gallery: (m, i) => galleryOf(hv.items, m, i) }
     VIEWS.set(rowsBox, hv)
     const historyMotion = histMotion = createChatBubbleVisibility({list:rowsBox,scrollRoot:box,document:doc,isLive:()=>!st.destroyed&&histView===hv})
-    onRemoval(rowsBox,()=>historyMotion.destroy())
+    // 补拉期间消息容器会暂时移开，动效观察器跟随历史层外壳的生命周期。
+    onRemoval(histEl,()=>historyMotion.destroy())
     const draw = () => {
       hv.rows.clear()
       rowsBox.replaceChildren(...hv.items.map((m, i) => renderRow(hv, m, hv.items[i - 1])))
@@ -9425,17 +10167,21 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     }
     // 历史层允许双向翻阅，但只保留附近 150 条；裁掉的一侧仍可从边界重新加载。
     const HISTORY_WINDOW = 150
-    let extending = false
+    let extending = false, fetchRevision = 0, anchor = id, lastHistoryPosition = null
+    const current = (revision) => active() && histView === hv && revision === fetchRevision
     const extend = async (dir) => {
       if (extending) return
       const edge = dir === 'up' ? hv.items[0]?.id : hv.items[hv.items.length - 1]?.id
       if (!edge) return
       extending = true
+      const revision = fetchRevision
       try {
+        const started = deliveryRevision
         const d = await api(`/chat/groups/${g.id}/messages?around=${edge}`)
-        if (histView !== hv) return
+        if (!current(revision)) return
+        if (membershipChanged(d)) { await reopenForMembership(); return }
         const have = new Set(hv.items.map((m) => m.id))
-        const fresh = d.items.filter((m) => !have.has(m.id))
+        const fresh = mergeMessages(d.items, d.realtime_cursor, started).filter(m => !have.has(m.id))
         const oldTop = hv.rows.get(edge)?.getBoundingClientRect().top
         if (dir === 'up') {
           hv.items = [...fresh.filter((m) => m.id < edge), ...hv.items]
@@ -9455,89 +10201,150 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         draw()
         const newTop = hv.rows.get(edge)?.getBoundingClientRect().top
         if (oldTop != null && newTop != null) box.scrollTop += newTop - oldTop
-      } catch (e) { toast(e.message, 'err') } finally { extending = false }
+      } catch (e) {
+        if (!current(revision)) return
+        if (e.status === 401 || e.status === 403 || e.status === 404) void lost(e)
+        else toast(e.message, 'err')
+      } finally { if (current(revision)) extending = false }
     }
-    try {
-      const d = await api(`/chat/groups/${g.id}/messages?around=${id}`)
-      if (histView !== hv) return
-      hv.items = d.items
-      hv.more = d.more
-      hv.after = !!d.more_after
-      const t = d.items.find((m) => m.id === id)
-      if (!t) { close(); return toast(id < (d.items[0]?.id || Infinity) ? '原消息早于你入群的时间，看不到原文' : '原消息找不到了') }
-      title.textContent = '历史消息 · ' + fullDate(t.created_at)
-      draw()
-      const r = hv.rows.get(id)?.querySelector('.cm-msg')
-      if(r)settleChatFocus(box,r)
-      if (r) flashMsg(r, t)
-    } catch (e) { if (histView === hv) close(); toast(e.message, 'err') }
+    async function load(position = null) {
+      const revision = ++fetchRevision
+      const started = deliveryRevision
+      loading()
+      try {
+        const d = await api(`/chat/groups/${g.id}/messages?around=${anchor}`)
+        if (!current(revision)) return
+        if (membershipChanged(d)) { await reopenForMembership(); return }
+        hv.items = mergeMessages(d.items, d.realtime_cursor, started)
+        hv.more = d.more
+        hv.after = !!d.more_after
+        const exact = hv.items.find(m => m.id === anchor)
+        const target = exact || (position && (hv.items.find(m => m.id >= anchor) || hv.items.at(-1)))
+        if (!target) {
+          close()
+          return toast(anchor < (d.items[0]?.id || Infinity) ? '原消息早于你入群的时间，看不到原文' : '原消息找不到了')
+        }
+        title.textContent = '历史消息 · ' + fullDate(target.created_at)
+        draw()
+        if (position) {
+          placeReadingPosition(hv, position)
+          const top = box.scrollTop
+          doc.defaultView.requestAnimationFrame(() => {
+            if (current(revision) && box.scrollTop === top) placeReadingPosition(hv, position)
+          })
+        } else {
+          const row = hv.rows.get(anchor)?.querySelector('.cm-msg')
+          if (row) { settleChatFocus(box, row); flashMsg(row, target) }
+        }
+      } catch (e) {
+        if (!current(revision)) return
+        if (e.status === 401 || e.status === 403 || e.status === 404) void lost(e)
+        else retry(e, () => load(position))
+      }
+    }
+    hv.suspend = () => {
+      const position = readingPosition(hv) || lastHistoryPosition || { id: anchor, offset: 0 }
+      lastHistoryPosition = position
+      anchor = position.id
+      fetchRevision++
+      extending = false
+      title.textContent = '历史消息'
+      hv.rows.clear()
+      hv.items = []
+      rowsBox.replaceChildren()
+      loading()
+      return {
+        restore: () => { if (histView === hv) void load(position) },
+        loading: () => { if (histView === hv) loading() },
+        retry: (e, run) => { if (histView === hv) retry(e, run) },
+      }
+    }
+    await load()
   }
   // 跳转窗口：清空列表，只放 id 前后各 25 条
-  const resetList = () => { listRevision++; rows.clear(); list.replaceChildren(); st.items = []; st.first = 0; st.last = 0; st.olderFailed = false; st.newIds = []; pill.hidden = true; st.unreadAt = -1 }
+  const resetList = () => { listRevision++; rows.clear(); list.replaceChildren(); st.items = []; st.first = 0; st.last = 0; st.olderFailed = false; st.unreadAt = -1 }
   async function openWindow(id) {
     st.busy = true
+    let revision = listRevision
+    const started = deliveryRevision
     try {
       const d = await api(`/chat/groups/${g.id}/messages?around=${id}`)
+      if (!active() || revision !== listRevision) return
+      if (membershipChanged(d)) { await reopenForMembership(); return }
       resetList()
+      revision = listRevision
       st.more = d.more
       st.after = d.more_after ? d.items[d.items.length - 1]?.id || 0 : 0
       st.last = Math.max(st.last, d.items[d.items.length - 1]?.id || 0)
-      add(d.items, 'bottom')
+      add(mergeMessages(d.items, d.realtime_cursor, started), 'bottom')
       topSpin.replaceChildren(st.more ? h('div', { class: 'spinner' }) : h('div', { class: 'cm-begin' }, `这是「${g.name}」你入群后可见的最早消息`))
-      drawLatest()
-    } catch (e) { toast(e.message, 'err') } finally { finishChatPage() }
+      drawDown()
+    } catch (e) { if (active() && revision === listRevision) toast(e.message, 'err') } finally { finishChatPage(revision) }
   }
-  // 跳转窗口里往下翻：接着要后面的
+  // 跳转窗口里往下翻：一次接 100 条（以前按 around 每次只有 25 条）
   async function newer() {
     if (!st.after || st.busy) return
     st.busy = true
+    const revision = listRevision, started = deliveryRevision, from = st.after
     try {
-      const d = await api(`/chat/groups/${g.id}/messages?around=${st.after}`)
-      if (st.destroyed || !scroller.isConnected) return
-      const items = d.items.filter((m) => m.id > st.after)
+      const d = await api(`/chat/groups/${g.id}/messages?after=${from}&include_total=0`)
+      if (!active() || revision !== listRevision || !scroller.isConnected || st.after !== from) return
+      if (membershipChanged(d)) { await reopenForMembership(); return }
+      const items = mergeMessages(d.items, d.realtime_cursor, started).filter(m => m.id > from)
       add(items, 'bottom')
-      st.newIds.push(...items.filter(m => m.id > st.sentRead && !m.mine && !m.deleted).map(m => m.id))
-      st.after = d.more_after ? items[items.length - 1]?.id || 0 : 0
+      st.after = d.more && items.length ? items[items.length - 1].id : 0
       trimHistory('newer')
-      drawLatest()
-      recount()
-    } catch {} finally { finishChatPage() }
+      drawDown()
+      seenSoon()
+      if (!st.after && st.realtimeLive && started !== deliveryRevision) {
+        // 翻到最新一页的请求期间，订阅可能已收到更晚的消息。
+        st.last = st.items.at(-1)?.id || 0
+        void poll(true)
+      }
+    } catch (e) {
+      if (active() && revision === listRevision && (e.status === 401 || e.status === 403 || e.status === 404)) void lost(e)
+    } finally { finishChatPage(revision) }
   }
-  async function backToLatest() {
-    if (st.busy || st.destroyed) return
+  function reloadReading(forceLatest = false) {
+    stopRealtime()
+    st.realtimeCursor = null
+    st.realtimeGeneration = null
+    st.busy = false
+    st.polling = false
+    clearTimeout(st.catchupT)
+    messageVersions.clear()
+    shadowSampler.clear()
+    st.done = false
+    st.restoring = false
     st.after = 0
     st.more = true
     resetList()
-    drawLatest()
-    st.done = false
+    drawDown()
+    topSpin.replaceChildren(h('div', { class: 'spinner' }))
     st.userScrollIntent = false
-    st.forceLatest = true
-    await older()
+    st.forceLatest = forceLatest
+    return older()
+  }
+  async function backToLatest(replacing = false) {
+    if (!active() || (st.busy && !replacing)) return
+    if (readingRecovery) readingRecovery = { generation: readingRecovery.generation }
+    await reloadReading(true)
+    if (active()) glide(1)
   }
   async function latestAfterSend() {
     const deadline=Date.now()+5000
     while(st.busy&&!st.destroyed&&Date.now()<deadline)await new Promise(r=>setTimeout(r,50))
     if(st.destroyed)return
-    if(st.busy){drawLatest();return}
+    if(st.busy){drawDown();return}
     await backToLatest()
     if(st.done&&!st.destroyed)toBottom()
   }
   function keepHistoricalReply(message, text = '回复已发送') {
     if (st.destroyed) return
-    if (!st.after) {
-      add([message], 'live', false)
-      if (!histEl) { st.newIds.push(message.id); recount() }
-      else drawDown()
-    } else drawLatest()
+    if (!st.after) add([message], 'live', false, null, st.realtimeLive)
+    drawDown()
     toast(text, 'ok')
   }
-  const latestBtn = h('button', { class: 'cm-pill cm-latest', type: 'button', hidden: true, onclick: requestBottom }, '回到最新消息 ↓')
-  const drawLatest = () => {
-    latestBtn.hidden = !st.after
-    const unread = (findGroup(g.id) || g).unread || 0
-    latestBtn.textContent = (unread ? `${unread > 99 ? '99+' : unread} 条未读 · ` : '') + '回到最新消息 ↓'
-  }
-  const offUnread = onChat(drawLatest)
   // 看大图：整个群已加载的图串成一组，左右键能一直翻（历史层传它那一段）
   function gallery(m, i) { return galleryOf(st.items, m, i) }
   function galleryOf(items, m, i) {
@@ -9571,16 +10378,32 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     })
   }
   st.paintReads = (m) => paintReads(mainView, m)
+  // 不只是自己发的：别人 @ 别人的，点也要跟着变绿
+  const pendingReads = () => st.items.filter((m) => m.at_read && Object.values(m.at_read).some((v) => !v) && Date.now() / 1000 - m.created_at < 7 * 86400).map((m) => m.id).slice(-100)
+  function applyReads(reads) {
+    for (const [id, r] of Object.entries(reads || {})) {
+      const m = st.items.find((x) => x.id === Number(id))
+      if (m?.at_read) {
+        // 已读只向前推进；保留推送期间已确认的读点，以及修改后仍存在的 @。
+        m.at_read = Object.fromEntries(Object.entries(m.at_read).map(([name, read]) => [name, read || !!r?.[name]]))
+        paintReads(mainView, m)
+      }
+    }
+  }
+  // 订阅连着时把还没全读的 @ 登记到 WebSocket，有人读了服务端推过来；断开时才按 20 秒走 HTTP
+  function syncReadWatch() {
+    if (!active() || !st.realtimeLive) return false
+    return chatRealtime.watchReads(g.id, pendingReads())
+  }
   async function refreshReads() {
-    // 不只是自己发的：别人 @ 别人的，点也要跟着变绿
-    const ids = st.items.filter((m) => m.at_read && Object.values(m.at_read).some((v) => !v) && Date.now() / 1000 - m.created_at < 7 * 86400).map((m) => m.id).slice(-100)
-    if (!ids.length || doc.hidden) return
+    if (syncReadWatch()) return
+    const ids = pendingReads()
+    if (!active() || !ids.length || doc.hidden) return
+    const ticket = actionTicket()
     try {
       const { reads } = await api(`/chat/groups/${g.id}/reads?ids=${ids.join(',')}`)
-      for (const [id, r] of Object.entries(reads)) {
-        const m = st.items.find((x) => x.id === Number(id))
-        if (m) { m.at_read = r; paintReads(mainView, m) }
-      }
+      if (!active() || ticket.listRevision !== listRevision) return
+      applyReads(reads)
     } catch {}
   }
   st.readT = setInterval(() => { if (scroller.isConnected) refreshReads() }, 20000)
@@ -9589,27 +10412,18 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const nk = NICKS.get(b.dataset.at)
     if (nk && b.textContent.startsWith('@')) b.textContent = `${nk}(${b.textContent})`
   })).catch(() => {})
-  async function markRead() {
-    if (!S.me || !st.done || st.restoring || st.destroyed || st.followPaused || st.blur || scroller.ownerDocument.hidden || !scroller.offsetParent || histEl || st.after || !exactBottom() || st.reading) return
-    const upto = st.items.at(-1)?.id || 0
-    if (upto <= st.sentRead) return
-    st.reading = true
-    try {
-      await api(`/chat/groups/${g.id}/read`, { method: 'POST', body: { id: upto } })
-      st.sentRead = upto
-      const gg = findGroup(g.id)
-      if (gg) {
-        const left = st.items.filter((m) => !m.mine && !m.deleted && m.id > upto)
-        gg.last_read = Math.max(gg.last_read || 0, upto)
-        gg.unread = left.length
-        gg.at_me = left.filter((m) => m.at_me || meRe()?.test(stripQuotes(m.body || ''))).length
-        CHAT.subs.forEach((fn) => fn())
-      }
-      chatNotifSeen(g.id, upto)
-    } catch {} finally { st.reading = false }
+  // 渐进已读：贴着最新时读到最后一条，否则读到看过的最后一条（不必滑到底）；服务端 last_read 只增不减，读队列合并发送
+  function markRead() {
+    if (!userId || !active() || !st.done || st.restoring || st.blur || doc.hidden || !scroller.offsetParent || histEl) return
+    const upto = !st.after && !st.followPaused && exactBottom() ? st.items.at(-1)?.id || 0 : st.seenUpto
+    if (!(upto > 0)) return
+    if (upto > st.seenUpto) st.seenUpto = upto
+    st.readFloor = Math.max(st.readFloor, floorOf(upto))
+    chatReads.queue(g.id, upto)
+    drawDown()
   }
-  scroller.addEventListener('scroll', () => {
-    if (!st.done || st.restoring || st.destroyed || !scroller.clientHeight) return
+  function onScroll() {
+    if (st.gliding || !st.done || st.restoring || st.destroyed || !scroller.clientHeight) return
     const delta=scroller.scrollTop-(st.lastHeadScroll ?? scroller.scrollTop)
     const header=scroller.closest('.chat-body')?.querySelector('.chat-head')
     if(header && innerWidth<=640) {
@@ -9620,13 +10434,14 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (st.followPaused && delta > 0 && exactBottom()) st.followPaused = false
     st.lastHeadScroll=scroller.scrollTop
     st.stick = !st.followPaused && nearBottom() && !st.after
-    if (st.stick) { pill.hidden = true; st.newN = 0; st.newIds = []; if (!awayEl) st.awayMark = false; markRead() }
-    else if (st.newIds.length) recount()
-    if (st.after && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 300) newer()
-    if (scroller.scrollTop < 300) older()
+    if (st.stick) { if (!awayNote) st.awayMark = false; markRead() }
+    seenSoon()
+    if (st.after && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < ahead()) newer()
+    if (scroller.scrollTop < ahead()) older()
     drawDown()
     queuePosition()
-  }, { passive: true })
+  }
+  scroller.addEventListener('scroll', onScroll, { passive: true })
   // 图片或离屏行的尺寸变化时，继续贴底。用户上滑阅读时保留其位置。
   const bottomResize = new doc.defaultView.ResizeObserver(() => {
     if (!st.destroyed && scroller.isConnected && scroller.clientHeight && st.done && !st.restoring && st.stick && !st.followPaused && !histEl && !st.after && !exactBottom()) {
@@ -9655,7 +10470,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (focus && !COARSE) ta.focus()
   }
   // 编辑自己的消息：正文放进输入框，回车保存；Esc 或 × 取消，原来没发的草稿放回去
-  const setEdit = (m) => {
+  const setEdit = (m, focus = true) => {
     if (m) {
       if (!st.editing) st.draft = ta.value
       setReply(null)
@@ -9673,23 +10488,27 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       st.draft = ''
     }
     grow()
-    ta.focus()
-    ta.setSelectionRange(ta.value.length, ta.value.length)
+    if (focus) {
+      ta.focus()
+      ta.setSelectionRange(ta.value.length, ta.value.length)
+    }
   }
   async function saveEdit() {
+    if (readingRecovery) return toast('正在核对要编辑的消息，请稍候')
     const m = st.editing
     const body = ta.value.trim()
     if (body === m.body.trim()) return setEdit(null)
     if (!body && !m.image && !m.media?.length) return toast('内容不能为空，不想要了可以撤回', 'err')
+    const ticket = actionTicket()
     try {
       const { message } = await api(`/chat/messages/${m.id}`, { method: 'PATCH', body: { body } })
-      setEdit(null)
-      update(message)
+      if (active() && st.editing === m && ta.value.trim() === body) setEdit(null)
+      update(message, ticket)
     } catch (e) { toast(e.message, 'err') }
   }
   // 撤回后把原文放回输入框，可以改完直接再发
   const recalled = (m) => {
-    if (!m.body) return
+    if (!active() || !m.body) return
     if (st.editing) setEdit(null)
     const cur = ta.value.trim()
     ta.value = cur ? cur + '\n' + m.body : m.body
@@ -9700,26 +10519,40 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   }
   const ta = richInput({ placeholder: `发消息到 ${g.name}`, label: '消息' })
   let att = attachSlot('chat')
+  function replyWaitingForRecovery() {
+    if (!readingRecovery || !st.reply) return false
+    toast('正在核对要回复的消息，请稍候')
+    return true
+  }
   // 发文件（压缩包、文档…）：选了直接传、直接发，一个文件一条消息
   const fileIn = h('input', { type: 'file', multiple: true, class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true' })
+  fileIn.addEventListener('click', (e) => { if (replyWaitingForRecovery()) e.preventDefault() })
   fileIn.addEventListener('change', async () => {
+    if (replyWaitingForRecovery()) return
     const fs = [...fileIn.files]
+    fileIn.value = ''
+    const permission = permissionRevision
+    const restoring = !!readingRecovery
     const replyTarget=st.reply
     const keepReplyPosition=!!replyTarget&&(!!histEl||!!st.after||!nearBottom())
-    let fromHistory=!!histEl||!!st.after||!!(replyTarget&&!nearBottom())
-    fileIn.value = ''
+    let fromHistory=!restoring&&(!!histEl||!!st.after||!!(replyTarget&&!nearBottom()))
     for (const f of fs) {
       if (f.size > MAX_FILE) { toast(`「${f.name}」超过 20MB`, 'err'); continue }
       const tip = toast(`正在上传 ${f.name}…`)
       try {
         const r = await uploadFile(f, 'chat', 'file')
-        const { message } = await api(`/chat/groups/${g.id}/messages`, { method: 'POST', body: { body: '', reply_to: replyTarget?.id || 0, media: [{ key: r.key, name: f.name }] } })
+        if (!active() || permission !== permissionRevision) return
+        const started = deliveryRevision
+        const { message: saved } = await api(`/chat/groups/${g.id}/messages`, { method: 'POST', body: { command_id: chatCommandId(), body: '', reply_to: replyTarget?.id || 0, media: [{ key: r.key, name: f.name }] } })
+        if (!active() || permission !== permissionRevision) return
+        if (readingRecovery || (restoring && st.after)) continue
+        const message = latestMessage(saved, null, started)
         if((st.reply?.id||0)===(replyTarget?.id||0))setReply(null)
-        if(!keepReplyPosition)closeHist()
+        if(!restoring&&!keepReplyPosition)closeHist()
         const follow = st.stick && !st.followPaused && nearBottom()
         if(keepReplyPosition)keepHistoricalReply(message)
         else if(fromHistory){fromHistory=false;await latestAfterSend()}
-        else {add([message], 'live', false);if (follow && !st.followPaused) toBottom();else drawDown()}
+        else {add([message], 'live', false, null, st.realtimeLive);if (follow && !st.followPaused) toBottom();else drawDown()}
       } catch (e) { toast(`「${f.name}」没发出去：${e.message}`, 'err') }
       void tip
     }
@@ -9729,21 +10562,25 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   // 乐观发送：先在底部画一条「发送中」，输入框立刻清空可以接着打字；失败了给重试 / 撤回
   // only：直接发这段内容（表情包），不动输入框里写了一半的字和待发的图
   async function send(only) {
+    if (replyWaitingForRecovery()) return
     const body = only || ta.value.trim()
     if (!body && !att.items.length) return
     if (!requireLogin('聊天')) return
     // only 只来自「+1 复读」：和回复一样是对眼前这条消息的操作
     const repeat = !!only
-    const fromHistory = !!histEl || !!st.after || !!((st.reply || repeat) && !nearBottom())
+    const restoring = !!readingRecovery
+    const fromHistory = !restoring && (!!histEl || !!st.after || !!((st.reply || repeat) && !nearBottom()))
     const keepReplyPosition = (!!st.reply || repeat) && fromHistory
-    const followSend = st.stick && !st.followPaused && nearBottom() && !histEl && !st.after
+    const followSend = !restoring && st.stick && !st.followPaused && nearBottom() && !histEl && !st.after
+    const permission = permissionRevision
     // 回复或复读旧消息时都保留历史视图，不跳到最新；其余发送继续沿用原来的跳转行为。
-    if (!keepReplyPosition) closeHist()
-    const job = { body, reply: st.reply, tray: !only && att.items.length ? att : null, done: false, tries: 0 }
+    if (!restoring && !keepReplyPosition) closeHist()
+    const job = { commandId: chatCommandId(), body, reply: st.reply, tray: !only && att.items.length ? att : null, done: false, tries: 0 }
     const anonMe = findGroup(g.id)?.anon, role = anonMe?.active && !S.me.owner ? anonMe.identity || { name: '鱼友', avatar: null, anon: { name: '鱼友', generic: true } } : null
     const fake = { id: 0, user: role ? { id: S.me.id, username: role.name, name: role.name, avatar: role.avatar, anon: { ...role.anon, self: true } } : { id: S.me.id, username: S.me.username, name: S.me.name, avatar: S.me.avatar, is_admin: S.me.is_admin, fancy: S.me.fancy },
       body, media: job.tray ? att.local() : null, created_at: Date.now() / 1000, reactions: [], mine: true,
       reply_to: job.reply ? { id: job.reply.id, username: job.reply.user.username, name: job.reply.user.name, avatar: job.reply.user.avatar,
+        anon: job.reply.user.anon, deco: job.reply.user.deco, me: job.reply.mine,
         text: stripQuotes(job.reply.body || '').slice(0, 200), fancy: job.reply.user.fancy, file: job.reply.media?.[0]?.k === 'f' ? job.reply.media[0].n : null,
         image: !!(job.reply.media?.[0]?.u && job.reply.media[0].k !== 'f') || !!job.reply.image, thumb: job.reply.media?.[0]?.k === 'f' ? null : job.reply.media?.[0]?.u || job.reply.image || null } : null }
     const el = chatMsg(fake, { pending: true })
@@ -9756,12 +10593,15 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     job.settle = (message) => {
       if (job.done) return
       job.done = true
-      // 本周第一次发言刚抽到角色：后面的占位消息直接用它
-      if (message?.user?.anon?.self && findGroup(g.id)?.anon) findGroup(g.id).anon.identity = { ...message.user.anon, avatar: message.user.avatar, anon: message.user.anon }
+      // 只有发送时的匿名设置仍有效，才更新之后的发送占位所用的角色。
+      const anon = message?.user?.anon
+      if (anon?.self && active() && permission === permissionRevision && job.anonState && job.anonState === findGroup(g.id)?.anon) {
+        job.anonState.identity = { ...anon, avatar: message.user.avatar, anon }
+      }
       el.remove()
       job.tray?.clear()
       inflight.splice(inflight.indexOf(job) >>> 0, 1)
-      if (message && !st.destroyed) matchRedpackMessage(message, g, api_)
+      if (message && !message.deleted && active()) matchRedpackMessage(message, g, api_)
     }
     inflight.push(job)
     // 托盘交给这条消息，输入框换一个新的
@@ -9771,19 +10611,26 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (followSend && !st.followPaused) toBottom()
     else drawDown()
     const go = async () => {
-      if (job.done || job.busy) return
+      if (job.done || job.busy || !active() || permission !== permissionRevision) return
       job.busy = true
       state.textContent = '发送中…'
       state.classList.remove('err')
       try {
-        const media = job.tray ? await job.tray.media() : undefined
-        // 第二次起带上 retry：服务器在 2 分钟内认出同一条，不会重复入库
-        const { message } = await api(`/chat/groups/${g.id}/messages`, { method: 'POST', body: { body, reply_to: job.reply?.id || 0, media, retry: job.tries++ > 0 || undefined } })
+        const media = job.tray ? (job.media ||= await job.tray.media()) : undefined
+        if (job.done || !active() || permission !== permissionRevision) return
+        const started = deliveryRevision
+        // 重试复用这一条发送的标识。新发送即使内容相同，也使用独立标识。
+        if (!job.tries) job.anonState = findGroup(g.id)?.anon
+        const { message: saved } = await api(`/chat/groups/${g.id}/messages`, { method: 'POST', body: { command_id: job.commandId, body, reply_to: job.reply?.id || 0, media, retry: job.tries++ > 0 || undefined } })
+        if (!active() || permission !== permissionRevision) return
+        const message = latestMessage(saved, null, started)
         if (!job.done) job.settle(message)
+        if (saved?.bot_space) { botSpaceSent(); return }
+        if (readingRecovery || (restoring && st.after)) return
         const stick = followSend && st.stick && !st.followPaused && nearBottom()
         if(keepReplyPosition)keepHistoricalReply(message,repeat?'已复读':'回复已发送')
         else if(fromHistory)await latestAfterSend()
-        else {add([message], 'live', false);if (stick && !st.followPaused) toBottom();else drawDown()}
+        else {add([message], 'live', false, null, st.realtimeLive);if (stick && !st.followPaused) toBottom();else drawDown()}
       } catch (e) {
         if (job.done) return
         if (keepReplyPosition && histEl) toast((repeat ? '复读' : '回复') + '未发送，请回到当前聊天重试', 'err')
@@ -9798,6 +10645,12 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     }
     // 按发送顺序排队提交；单条最多等 15 秒，避免一条卡住拖住后面所有消息
     sendChain = sendChain.then(() => Promise.race([go(), new Promise((r) => setTimeout(r, 15000))])).catch(() => {})
+  }
+  // 指令、@机器人 这类消息归 BOT 空间：不进主消息流，回复也在侧栏
+  function botSpaceSent() {
+    if (botPanel?.opened) { botPanel.signal(); return }
+    toast('这条消息和机器人的回复在「BOT 空间」里', 'ok')
+    botOpen.classList.add('has-bot-news')
   }
   let sendChain = Promise.resolve()
   const inflight = []
@@ -9841,14 +10694,17 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const {openChatFavorites}=await import('/chat-favorites.js?v=472f7fbf')
     if(st.destroyed||!scroller.isConnected)return
     openChatFavorites(anchor,{h,icon,api,openPop,closePop,toast,onRemoval,blurAll:()=>S.blurAll,view:(media)=>{const item={...media,u:mediaUrl(media.u),...(media.v?{v:mediaUrl(media.v)}:{}),...(media.o?{o:mediaUrl(media.o)}:{})};openViewer({id:-1,image:item.u,images:[item],image_count:1,title:'消息收藏',seen_at:1},0,{doc})},send:async job=>{
-      if(st.destroyed||!scroller.isConnected)throw Error('聊天窗口已关闭')
+      if(!active()||!scroller.isConnected)throw Error('聊天窗口已关闭')
+      const permission = permissionRevision
       job.prepared ||= await api(`/chat/favorites/${job.id}/prepare`,{method:'POST',body:{nonce:job.nonce}})
-      if(st.destroyed||!scroller.isConnected)throw Error('聊天窗口已关闭')
-      const {message}=await api(`/chat/groups/${g.id}/messages`,{method:'POST',body:{...job.prepared,retry:job.tries++>0}})
-      if(st.destroyed)return
+      if(!active()||!scroller.isConnected||permission!==permissionRevision)throw Error('聊天窗口已关闭')
+      const started = deliveryRevision
+      const {message:saved}=await api(`/chat/groups/${g.id}/messages`,{method:'POST',body:{...job.prepared,command_id:job.nonce,retry:job.tries++>0}})
+      if(!active()||permission!==permissionRevision)return
+      const message = latestMessage(saved, null, started)
       const follow=st.stick&&!st.followPaused&&nearBottom()&&!histEl
       if(histEl||st.after){closeHist();await latestAfterSend()}
-      else {add([message],'live',false);if(follow)toBottom();else drawDown()}
+      else {add([message],'live',false,null,st.realtimeLive);if(follow)toBottom();else drawDown()}
     }})
   }
   const compose = S.me
@@ -9871,11 +10727,13 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         }}), { key, cls: 'pop-stk', up: true }), { 'data-pop': key }),
         tb('image', '发图片 / 视频', () => att.pick()),
         tb('bookmark', '消息收藏', e => favoriteBoard(e.currentTarget.closest('.cm-compose')||e.currentTarget).catch(e=>toast(e.message,'err'))),
-        tb('redpack', '发红包', (e) => redpackDialog(e.currentTarget.getClientRects().length ? e.currentTarget : compose.querySelector('.cm-mobile-more'), { group: g, onSent: (message) => {
+        tb('redpack', '发红包', (e) => redpackDialog(e.currentTarget.getClientRects().length ? e.currentTarget : compose.querySelector('.cm-mobile-more'), { group: g, actionTicket, onSent: (saved, ticket) => {
+          if (!active() || (ticket && ticket.listRevision !== listRevision)) return
+          const message = latestMessage(saved, null, ticket?.deliveryRevision)
           const follow = st.stick && !st.followPaused && nearBottom() && !histEl, fromHistory=!!histEl||!!st.after
           closeHist()
           if(fromHistory)void latestAfterSend()
-          else {add([message], 'live', false);if (follow && !st.followPaused) toBottom();else drawDown()}
+          else {add([message], 'live', false, null, st.realtimeLive);if (follow && !st.followPaused) toBottom();else drawDown()}
         } }), { class: 'cm-ibtn cm-redpack-btn' }),
         tb('raffle', '抽卡', (e) => instantCardDialog(e.currentTarget)),
         
@@ -9956,7 +10814,37 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     input.focus()
     if (q0) { input.value = q0; run() }
   }
-  function destroy() { drawLifetime.abort(); savePosition(); st.destroyed = true; bottomResize.disconnect(); bubbleMotion.destroy(); histMotion?.destroy(); histMotion = null; aiPanel?.destroy(); guessPanel?.destroy(); huancaiPanel?.destroy(); gamePanel?.destroy(); vipPanel?.destroy(); st.done = false; CHAT.panes.delete(api_); clearTimeout(positionTimer); clearTimeout(awayT); clearTimeout(st.catchupT); st.stopOwnPoll?.(); clearInterval(st.readT); clearInterval(bagTimer); doc.removeEventListener('visibilitychange', onVis); doc.defaultView?.removeEventListener('pagehide', savePosition); win?.removeEventListener('blur', onBlur); win?.removeEventListener('focus', onFocus); doc.defaultView?.removeEventListener('title-raffle-update', refreshTitleRaffles); offNotice(); offUnread() }
+  function destroy() {
+    if (st.destroyed) return
+    if (active()) void chatReads.flush(g.id)
+    drawLifetime.abort()
+    savePosition()
+    st.destroyed = true
+    st.done = false
+    stopRealtime()
+    closeChatPacket()
+    messageVersions.clear()
+    shadowSampler.clear()
+    bottomResize.disconnect()
+    bubbleMotion.destroy()
+    histMotion?.destroy()
+    histMotion = null
+    for (const panel of [botPanel, aiPanel, guessPanel, activityPanel, huancaiPanel, gamePanel, vipPanel]) panel?.destroy()
+    CHAT.panes.delete(api_)
+    clearTimeout(positionTimer)
+    clearTimeout(tipTimer)
+    clearTimeout(readTimer)
+    clearTimeout(st.catchupT)
+    st.stopOwnPoll?.()
+    clearInterval(st.readT)
+    clearInterval(bagTimer)
+    doc.removeEventListener('visibilitychange', onVis)
+    doc.defaultView?.removeEventListener('pagehide', onPageHide)
+    win?.removeEventListener('blur', onBlur)
+    win?.removeEventListener('focus', onFocus)
+    doc.defaultView?.removeEventListener('title-raffle-update', refreshTitleRaffles)
+    offNotice()
+  }
 
   // 群公告：顶上一条，点 × 收起（记住这一版），右上角留个小「公告」随时再打开；公告改了会重新弹出来
   const noticeEl = h('div', { class: 'cm-notice-wrap' })
@@ -9972,7 +10860,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (!x.notice) return noticeEl.replaceChildren()
     if (seen && !noticeOpen) return noticeEl.replaceChildren(h('button', { class: 'cm-notice-mini', type: 'button', title: '看群公告', onclick: () => { noticeOpen = true; drawNotice() } }, icon('pin', 'i tiny'), '公告'))
     const hasRefs = /\[quote[^\]]*(?:msg|m):\d+|No\.\d+|\/m\/\d+/.test(x.notice)
-    const text = h('div', { class: 'cm-notice-t' + (hasRefs ? ' has-refs' : ' clip2'), title: hasRefs ? '' : '点开看全部', onclick: (e) => { if (!hasRefs && !e.target.closest('a, button, .onebox')) text.classList.toggle('clip2') } }, richBody(x.notice, { md: 'lite', inlineRefs: true, groupId: g.id }))
+    const text = h('div', { class: 'cm-notice-t' + (hasRefs ? ' has-refs' : ' clip2'), title: hasRefs ? '' : '点开看全部', onclick: (e) => { if (!hasRefs && !e.target.closest('a, button, .onebox')) text.classList.toggle('clip2') } }, richBody(x.notice, { md: 'lite', inlineRefs: true, groupId: g.id, chat: true }))
     noticeEl.replaceChildren(h('div', { class: 'cm-notice', role: 'note' },
       icon('pin', 'i tiny cm-notice-i'),
       h('div', { class: 'cm-notice-main' }, h('strong', null, '群公告'), x.notice_at && h('span', { class: 'muted sm' }, ' · ' + fmtTime(x.notice_at)), text),
@@ -10010,9 +10898,10 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   }
 
   pendingSlot()
-  stage.append(pill, latestBtn)
-  const guessOpen = h('button', { type:'button', class:'cm-guess-open', title:'猜词专区 / 分屏', 'aria-label':'猜词专区 / 分屏', 'aria-expanded':'false', onclick:()=>openGuess() }, h('img',{src:'/ai-avatar.svg',class:'cm-guess-icon',alt:'',width:24,height:24}), h('span',{class:'cm-guess-label'},'猜词'), h('span',{'aria-hidden':'true'},'↗'))
-  const bagOpen = h('button', {type:'button',class:'cm-bag-open',title:'群红包袋','aria-label':'群红包袋',onclick:e=>redpackDialog(e.currentTarget,{archiveGroup:g,onUpdate:update,onClose:()=>refreshBagBadge(true)})},
+  const botOpen = h('button', { type:'button', class:'cm-guess-open cm-bot-open', title:'BOT 空间 / 分屏', 'aria-label':'BOT 空间 / 分屏', 'aria-expanded':'false', onclick:()=>openBotSpace() }, icon('bot','i tiny'), h('span',{class:'cm-guess-label'},'BOT 空间'), h('span',{'aria-hidden':'true'},'↗'))
+  const activityButton=(kind,label,ic)=>h('button',{type:'button',class:'cm-bag-open cm-activity-open',title:label,'aria-label':label,'aria-expanded':'false',onclick:()=>openActivity(kind)},icon(ic,'i tiny'),h('span',null,label))
+  const rollcallsOpen=activityButton('rollcalls','接龙','list'),pollsOpen=activityButton('polls','投票','vote')
+  const bagOpen = h('button', {type:'button',class:'cm-bag-open',title:'群红包袋','aria-label':'群红包袋',onclick:e=>redpackDialog(e.currentTarget,{archiveGroup:g,onUpdate:update,actionTicket,onClose:()=>refreshBagBadge(true)})},
     icon('packetBag','i tiny'),h('span',null,'群红包袋'),h('span',{class:'cm-bag-alert','aria-hidden':'true'},'还有红包'))
   const updatesOpen=h('button',{type:'button',class:'cm-updates-open',title:'最近更新','aria-label':'最近更新',onclick:async e=>{
     const anchor=e.currentTarget;if(anchor.disabled)return;anchor.disabled=true
@@ -10041,7 +10930,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     finally {bagBusy=false;if(bagQueued){bagQueued=false;refreshBagBadge(true)}}
   }
   const chatColumn = h('div', { class:'cm-chat-column' }, noticeEl, rafflePin, stage, compose)
-  const el = h('div', { class: 'cm-pane' }, h('div',{class:'cm-guess-bar'},bagOpen,guessOpen), chatColumn)
+  const el = h('div', { class: 'cm-pane', 'data-chat-own-right': chatOwnRight() }, h('div',{class:'cm-guess-bar'},bagOpen,botOpen,S.me&&rollcallsOpen,S.me&&pollsOpen), chatColumn)
   onRemoval(el,attachChatMediaScale(el,{uid:S.me?.id,scroller,list}))
   if(g.id===1){const invite=new URL(targetDocument.defaultView.location.href);if(['arena','drawing'].includes(invite.searchParams.get('game')))queueMicrotask(()=>{if(!st.destroyed)openGameMode(invite.searchParams.get('game'),invite.searchParams.get('room')||'')})}
   const syncBagReminder=(event)=>{
@@ -10056,6 +10945,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   window.addEventListener('storage',syncBagReminder)
   onRemoval(el,()=>{window.removeEventListener('packet-bag-reminder-change',syncBagReminder);window.removeEventListener('storage',syncBagReminder);clearInterval(bagTimer)})
   if(S.me)setTimeout(()=>{if(!st.destroyed)syncBagReminder()},0)
+  if(S.me)setTimeout(()=>{if(!st.destroyed)loadBotSpace().catch(()=>{})},1500) // 侧栏关着也要知道有没有新的 BOT 消息（小红点）
   if (g.id === 1) queueMicrotask(refreshTitleRaffles)
   // 在光标处插入 @用户名，前面不是空白就补一个空格；刚插过同一个人不重复插
   const atUser = (username) => {
@@ -10063,7 +10953,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (before.endsWith('@' + username + ' ')) return ta.focus()
     insertAtCursor(ta, (/\S$/.test(before) ? ' ' : '') + '@' + username + ' ')
   }
-  const api_ = { el, poll, destroy, update, setReply, setEdit, recalled, quoteMsg, jumpTo, gallery, search, atUser, openGuess, send: (t) => send(t), focus: () => ta.focus(), group: g, st }
+  const api_ = { el, poll, destroy, update, updateFields, actionTicket, setReply, setEdit, recalled, quoteMsg, jumpTo, gallery, search, atUser, openBotSpace, openActivity, redrawLinkPreviews, send: (t) => send(t), focus: () => ta.focus(), group: g, st }
   mainView.pane = api_
   // 消息上的右键 / 左滑：委托在整个 pane 上（跟着 pane 进小窗 document），按消息所在列表找视图和消息。
   // 发送中的占位不在任何列表里，自然不管
@@ -10125,13 +11015,14 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   el.addEventListener('touchend', swEnd)
   el.addEventListener('touchcancel', swEnd)
   CHAT.panes.add(api_)
+  onRemoval(el, destroy)
   older()
   return api_
 }
 
 // 群聊正文里的图片直链：.png/.jpg/.jpeg/.gif/.webp、站内 /img/、linux.do / ldstatic 的上传图。只认第一个
 // only = 整条（去掉空白）就是这个链接
-const LINK_IMG_RE = /(?:https?:\/\/[^\s<>"')\]]+|(?<![\w/.])\/img\/[^\s<>"')\]]+)/gi
+const LINK_IMG_RE = /https?:\/\/[^\s<>"')\]]+/gi
 const LD_HOST = /(^|\.)(linux\.do|ldstatic\.com)$/i
 function bodyImgUrl(body) {
   const text = stripQuotes(body)
@@ -10139,15 +11030,14 @@ function bodyImgUrl(body) {
     const raw = m[0].replace(/[.,，。!！?？;；:：]+$/, '')
     let u
     try { u = new URL(raw, location.origin) } catch { continue }
-    const same = u.origin === location.origin
-    const ok = /\.(png|jpe?g|gif|webp)$/i.test(u.pathname) || (same && u.pathname.startsWith('/img/'))
+    const ok = /\.(png|jpe?g|gif|webp)$/i.test(u.pathname)
       || (LD_HOST.test(u.hostname) && /^\/(uploads|original|optimized)\//.test(u.pathname))
-    if (!ok || !/^https?:$/.test(u.protocol)) continue
-    return { url: same ? u.pathname + u.search : u.href, only: text.trim() === m[0].trim() }
+    if (!ok || !/^https?:$/.test(u.protocol) || sameSiteHost(u.hostname, location.hostname)) continue
+    return { url: u.href, only: text.trim() === m[0].trim() }
   }
   return null
 }
-// 直链图预览：站内直接加载；linux.do / ldstatic 先直连，不行走 /ext 代理（服务端 EXT_HOSTS 白名单）；
+// 外部直链图预览：linux.do / ldstatic 先直连，不行走 /ext 代理（服务端 EXT_HOSTS 白名单）；
 // 其它外站直连 + no-referrer，加载失败就退回成一个普通链接。点开看大图
 function linkImg(url, extra) {
   const ext = /^https?:\/\//.test(url)
@@ -10184,7 +11074,20 @@ async function redpackDialog(anchor, options) {
   try {
     closePop()
     const { openRedpacket } = await import('/redpacket.js?v=472f7fbf')
-    if (anchor.isConnected) openRedpacket({ anchor, ...options, userId:S.me?.id, h, icon, api, bagReminderSettings:packetBagReminderSettings, uploadCover: async (file,signal) => {
+    const tickets = new WeakMap()
+    const packetApi = options.actionTicket ? async (path, opts) => {
+      const ticket = options.actionTicket()
+      const data = await api(path, opts)
+      if (data.message && typeof data.message === 'object') tickets.set(data.message, ticket)
+      return data
+    } : api
+    if (!anchor.isConnected) return
+    const doc = anchor.ownerDocument
+    if (doc.querySelector('.rpk-dialog')) return
+    openRedpacket({ anchor, ...options, userId:S.me?.id, h, icon, api:packetApi,
+      onUpdate: options.onUpdate && (message => options.onUpdate(message, tickets.get(message))),
+      onSent: options.onSent && (message => options.onSent(message, tickets.get(message))),
+      bagReminderSettings:packetBagReminderSettings, uploadCover: async (file,signal) => {
       const error=checkFile(file)
       if(error || isVid(file))throw Error(error || '封面请选择图片')
       const compact=await shrinkImage(file,{edge:1280,threshold:1024*1024,keepTall:false})
@@ -10193,6 +11096,9 @@ async function redpackDialog(anchor, options) {
       try {const size=await probeMedia(compact,url);if(!size.w || !size.h)throw Error('无法读取这张图片');if(signal?.aborted)throw Error('上传已取消');return await uploadFile(compact,'chat',undefined,signal)}
       finally {URL.revokeObjectURL(url)}
     }, uploadClue: file => uploadFile(file, 'chat') })
+    const dialog = doc.querySelector('.rpk-dialog')
+    const owner = anchor.closest('.cm-pane')
+    if (dialog && owner) chatPacketOwner.set(dialog, owner)
   } catch (e) { toast(e.message, 'err') }
 }
 async function instantCardDialog(anchor,initialTab='draw') {
@@ -10242,14 +11148,16 @@ async function titleRaffleDialog(anchor, packetId = null, raffleId = null, legac
 }
 const REDPACK_AUTO = { queue: [], active: false, seen: new Set(), timer: 0 }
 async function matchRedpackMessage(message,g,pane,attempt=0) {
-  const key=(S.me?.id || 0)+':'+message.id
+  const userId=S.me?.id
+  const key=userId+':'+message.id
   if(REDPACK_AUTO.seen.has(key))return
   REDPACK_AUTO.seen.add(key)
   if(REDPACK_AUTO.seen.size>200)REDPACK_AUTO.seen.delete(REDPACK_AUTO.seen.values().next().value)
   try {
     const d=await api(`/chat/groups/${g.id}/redpacks/matches?message_id=${message.id}`)
-    if(!pane.el.isConnected || !d.items.length)return
+    if(userId!==S.me?.id || pane.st.destroyed || !pane.el.isConnected || !d.items.length)return
     const enqueue=()=>{
+      if(userId!==S.me?.id || pane.st.destroyed)return
       let seen=[];try{seen=JSON.parse(localStorage.getItem('redpackAutoSeen') || '[]')}catch{}
       if(seen.includes(key))return
       let done=[];try{done=JSON.parse(localStorage.getItem('redpackAutoPackets') || '[]')}catch{}
@@ -10277,14 +11185,15 @@ function drainRedpackAuto() {
   if(doc.hidden || doc.querySelector('dialog[open]')){REDPACK_AUTO.timer=setTimeout(drainRedpackAuto,500);return}
   REDPACK_AUTO.queue.shift();REDPACK_AUTO.active=true
   const anchor=next.pane.el.querySelector('[aria-label="发红包"]') || next.pane.el
-  redpackDialog(anchor,{message:next.message,autoOpen:true,onUpdate:next.pane.update,onClose:()=>{REDPACK_AUTO.active=false;drainRedpackAuto()}})
+  redpackDialog(anchor,{message:next.message,autoOpen:true,onUpdate:next.pane.update,actionTicket:next.pane.actionTicket,onClose:()=>{REDPACK_AUTO.active=false;drainRedpackAuto()}})
     .then(()=>{if(!doc.querySelector('.rpk-dialog')){REDPACK_AUTO.active=false;drainRedpackAuto()}})
 }
 // 回应、回复数和装饰更新不重建未变化的播放器，避免轮询时中断视频。
 function replaceChatMediaRow(old,fresh){
   if (old._mediaKey!==fresh._mediaKey) { old.replaceWith(fresh);return }
-  const previous=[...old.querySelectorAll('.cm-social,.cm-media,.cm-car')]
-  const next=[...fresh.querySelectorAll('.cm-social,.cm-media,.cm-car')]
+  const selector=old._linkPreviews===fresh._linkPreviews?'.cm-social,.cm-media,.cm-car':'.cm-media,.cm-car'
+  const previous=[...old.querySelectorAll(selector)]
+  const next=[...fresh.querySelectorAll(selector)]
   old.before(fresh)
   previous.forEach((region,index)=>{
     const target=next[index];if(!target)return
@@ -10308,6 +11217,11 @@ function rankDigest(body){
 }
 function chatMsg(m, { cont, pane, pending } = {}) {
   const who = m.user.name || m.user.username
+  if(['chat_poll','chat_rollcall'].includes(m.system_kind)) {
+    const poll=m.system_kind==='chat_poll',kind=poll?'polls':'rollcalls'
+    return h('div',{class:'ca-message',role:'note'},h('div',{class:'ca-message-body'},icon(poll?'vote':'list'),h('div',null,h('small',null,poll?'群投票':'群接龙'),h('strong',null,m.deleted?'活动已撤回':m.body))),
+      !m.deleted&&h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>pane?pane.openActivity(kind,m.id):openChatActivity(m.group_id,kind,m.id)},poll?'参与投票 / 查看结果':'接龙 / 查看名单'))
+  }
   if(m.system_kind==='title_raffle_open')return h('div',{class:'cm-welcome cm-title-raffle',role:'note'},
     h('span',{class:'cm-welcome-star','aria-hidden':'true'},icon('raffle')),
     h('span',{class:'cm-welcome-copy'},h('strong',null,m.deleted?'称号抽奖已撤回':m.body)),
@@ -10328,7 +11242,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
   if(m.system_kind==='ldc_game')return h('div',{class:'cm-welcome cm-redpack-due',role:'note'},h('span',{class:'cm-welcome-copy'},h('strong',null,m.body)),h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>pane?pane.jumpTo(Number(m.system_ref)):jumpMsg(Number(m.system_ref))},'对应发言'))
   if(['redpack_due','redpack_draw','redpack_result','ldc_winner','ldc_cancel','ldc_expired'].includes(m.system_kind))return h('div',{class:'cm-welcome cm-redpack-due',role:'note'},icon('redpack'),
     h('span',{class:'cm-welcome-copy'},h('strong',null,m.deleted?'红包提醒已撤回':m.system_kind!=='redpack_due'?m.body.split('\n答案释义：')[0]:'红包到点啦！'),!m.deleted&&m.body.includes('\n答案释义：')&&h('span',{class:'cm-answer-meaning'},'答案释义：'+m.body.split('\n答案释义：').slice(1).join('；')),!m.deleted&&m.system_kind==='redpack_due'&&h('span',null,m.body==='[红包到点提醒]'?'红包已到设定时间，打开查看当前结果':m.body)),
-    !m.deleted && h('button',{class:'btn btn-primary sm',type:'button',onclick:e=>redpackDialog(e.currentTarget,{message:{id:Number(m.system_ref)},onUpdate:fresh=>pane?.update(fresh)})},'去看看'))
+    !m.deleted && h('button',{class:'btn btn-primary sm',type:'button',onclick:e=>redpackDialog(e.currentTarget,{message:{id:Number(m.system_ref)},onUpdate:pane?.update,actionTicket:pane?.actionTicket})},'去看看'))
   if (m.system_kind === 'join') return h('div', { class: 'cm-welcome' + (m.deleted ? ' gone' : ''), role: 'note', 'aria-label': m.deleted ? '入群提醒已撤回' : `欢迎 ${who} 加入群聊` },
     m.deleted ? h('span', null, '入群提醒已撤回') : [
       h('span', { class: 'cm-welcome-star', 'aria-hidden': 'true' }, '✦'),
@@ -10353,24 +11267,33 @@ function chatMsg(m, { cont, pane, pending } = {}) {
     if (m.reply_to) ref = chatReference(m.reply_to, pane)
     // 正文里贴了图片直链：显示成图；整条只有这个链接时就不再画文字气泡
     const excerpt=!botMessage && !m.redpack && parseNovelExcerpt(m.body||'')
-    const lnk = !botMessage && !excerpt && m.body ? bodyImgUrl(m.body) : null
+    const previews = chatLinkPreviews()
+    const lnk = previews && !botMessage && !excerpt && m.body ? bodyImgUrl(m.body) : null
     const edited = m.edited_at && h('span', { class: 'cm-edited', title: '编辑于 ' + new Date(m.edited_at * 1000).toLocaleString('zh-CN', { hour12: false }) }, '（已编辑）')
     if (m.road_id) body.push(h('a', { class: 'cm-road', href: `/road?item=${m.road_id}`, 'data-link': '' }, `已转到鞭打 #${m.road_id}`))
     if (m.redpack) body.push(h('button', { type: 'button', class: 'cm-redpack' + (m.redpack.solved ? ' is-open' : ''), 'aria-label': '打开红包',
-      onclick: (e) => pane && ['guess','clues'].includes(m.redpack.ldc_mode) ? pane.openGuess(m.id) : redpackDialog(e.currentTarget, { message: m, claimOnOpen:true, onUpdate: (fresh) => pane?.update(fresh) }) },
+      onclick: (e) => redpackDialog(e.currentTarget, { message: m, claimOnOpen:true, onUpdate:pane?.update, actionTicket:pane?.actionTicket }) },
       m.redpack.cover && deferChatImage(h('img',{class:'cm-redpack-cover',alt:'红包封面',onerror:e=>{if(e.currentTarget.isConnected)e.currentTarget.remove()}}),m.redpack.cover),
       h('span', { class: 'cm-redpack-seal'+((m.redpack.provider==='coin52'||m.redpack.payment_provider==='coin52')?' is-dcoin':''), 'aria-hidden': 'true' }, (m.redpack.provider==='coin52'||m.redpack.payment_provider==='coin52')?dcoinIcon(h):icon('redpack')),
       h('span', { class: 'cm-redpack-copy' }, h('strong', null, m.redpack.prompt || (m.redpack.game==='free_guess'?'一起猜词吧':'给你一个红包')),
-        h('span', null, m.redpack.provider==='coin52'?'红包 · 站内积分':m.redpack.game==='free_guess'?'欢欢猜词 · 无 LDC 奖励':m.redpack.game==='ldc'?`${m.redpack.draw?.kind==='lottery'?'限时抽奖':({fixed:'普通红包',random:'拼手气',guess:'欢欢猜词',clues:'逐步线索'})[m.redpack.ldc_mode]||'本站红包'} · ${(m.redpack.ldc_total/100).toFixed(m.redpack.payment_provider==='coin52'?0:2)} ${m.redpack.payment_provider==='coin52'?'D币':'LDC'}`:m.redpack.provider && m.redpack.provider!=='native' ? `${({hb:'HB',credit:'Credit',fish:'Fish'})[m.redpack.provider]} 红包` : `${({ open: '直接开', phrase: '复读红包', cipher: '解个谜', image: '猜张图' })[m.redpack.mode]}${m.redpack.ldc_total!=null?` · ${(m.redpack.ldc_total/100).toFixed(m.redpack.payment_provider==='coin52'?0:2)} ${m.redpack.payment_provider==='coin52'?'D币':'LDC'}`:''}${m.redpack.solved ? ' · 已拆封' : ''}`),['guess','clues'].includes(m.redpack.ldc_mode)&&h('span',null,m.redpack.ldc_response_mode==='similarity'?`答案 ${m.redpack.ldc_answer_length} 字 · 相关度模式`:'是非问答'),['guess','clues'].includes(m.redpack.ldc_mode)&&h('span',null,'打开分屏参与猜词')),
-      h('span', { class: 'cm-redpack-foot' }, m.redpack.game==='free_guess'?'进入猜词专区':m.redpack.snapshot?.claimed ? '已领取' : ({exhausted:'被抢光啦',expired:'已过期',cancelled:'已取消',registered:'等待开奖',drawing:'正在开奖',not_won:'未中奖',payment_pending:'等待发放',simulation:'模拟奖励',draft:'尚未开放',unconfirmed:'结果待核对'})[m.redpack.snapshot?.state] || (m.redpack.draw?.kind==='lottery'?'参与 / 查看抽奖':m.redpack.provider && m.redpack.provider!=='native' || m.redpack.solved ? '查看红包' : '戳我拆开'), h('span', null, (m.redpack.provider==='coin52'||m.redpack.payment_provider==='coin52')?dcoinIcon(h):m.redpack.game==='free_guess'?'猜词游戏':m.redpack.game==='ldc'||m.redpack.provider && m.redpack.provider!=='native'?'LDC 红包':m.redpack.ldc_count!=null?`${m.redpack.ldc_count} 份奖励 · ${m.redpack.opened} 人拆封`:`${m.redpack.opened} 人拆过`))))
-    const displayBody=excerpt?m.body:m.redpack?m.body:socialMessageText(m.body||'')
+        h('span', null, m.redpack.provider==='coin52'?'红包 · 站内积分':m.redpack.game==='free_guess'?'欢欢猜词 · 无 LDC 奖励':m.redpack.game==='ldc'?`${m.redpack.draw?.kind==='lottery'?'限时抽奖':({fixed:'普通红包',random:'拼手气',guess:'欢欢猜词',clues:'逐步线索'})[m.redpack.ldc_mode]||'本站红包'} · ${(m.redpack.ldc_total/100).toFixed(m.redpack.payment_provider==='coin52'?0:2)} ${m.redpack.payment_provider==='coin52'?'D币':'LDC'}`:m.redpack.provider && m.redpack.provider!=='native' ? `${({hb:'HB',credit:'Credit',fish:'Fish'})[m.redpack.provider]} 红包` : `${({ open: '直接开', phrase: '复读红包', cipher: '解个谜', image: '猜张图' })[m.redpack.mode]}${m.redpack.ldc_total!=null?` · ${(m.redpack.ldc_total/100).toFixed(m.redpack.payment_provider==='coin52'?0:2)} ${m.redpack.payment_provider==='coin52'?'D币':'LDC'}`:''}${m.redpack.solved ? ' · 已拆封' : ''}`),['guess','clues'].includes(m.redpack.ldc_mode)&&h('span',null,m.redpack.ldc_response_mode==='similarity'?`答案 ${m.redpack.ldc_answer_length} 字 · 相关度模式`:'是非问答'),['guess','clues'].includes(m.redpack.ldc_mode)&&h('span',null,'打开红包参与猜词')),
+      h('span', { class: 'cm-redpack-foot' }, m.redpack.game==='free_guess'?'打开红包参与':m.redpack.snapshot?.claimed ? '已领取' : ({exhausted:'被抢光啦',expired:'已过期',cancelled:'已取消',registered:'等待开奖',drawing:'正在开奖',not_won:'未中奖',payment_pending:'等待发放',simulation:'模拟奖励',draft:'尚未开放',unconfirmed:'结果待核对'})[m.redpack.snapshot?.state] || (m.redpack.draw?.kind==='lottery'?'参与 / 查看抽奖':m.redpack.provider && m.redpack.provider!=='native' || m.redpack.solved ? '查看红包' : '戳我拆开'), h('span', null, (m.redpack.provider==='coin52'||m.redpack.payment_provider==='coin52')?dcoinIcon(h):m.redpack.game==='free_guess'?'猜词游戏':m.redpack.game==='ldc'||m.redpack.provider && m.redpack.provider!=='native'?'LDC 红包':m.redpack.ldc_count!=null?`${m.redpack.ldc_count} 份奖励 · ${m.redpack.opened} 人拆封`:`${m.redpack.opened} 人拆过`))))
+    const displayBody=excerpt||m.redpack||!previews ? m.body : socialMessageText(m.body||'')
     if(excerpt)body.push(h('div',{class:'cm-text cm-novel-outer'},novelExcerptCard(excerpt,h),edited))
-    if (botMessage) body.push(h('div', { class: 'cm-text cm-bot-text' }, m.body))
+    if (botMessage && m.body) {
+      const choose = m.system_ref?.startsWith('persona-menu:') && pane?.send &&
+        (m.reply_to?.me ?? m.reply_to?.username === S.me?.username)
+      const [heading, ...options] = m.body.split('\n')
+      body.push(h('div', bubbleView(m.user, 'cm-text cm-bot-text', 'chat', false, m.id), choose
+        ? [heading, h('div', {class:'cm-bot-personas'}, ...options.map(command =>
+          h('button', {class:'btn sm', type:'button', onclick:()=>pane.send(command)}, command.slice('/chat 选择 '.length))))]
+        : linkify(m.body)))
+    }
     else if (!excerpt && (!m.redpack || m.redpack.shared) && displayBody && !lnk?.only) body.push(h('div', stkOnly(displayBody) ? { class:'cm-text stk-only' } : bubbleView(m.user, 'cm-text','chat',false,m.id),
-      (raffleOf(m.user)||personalOf(m.user,'chat')) ? h('span', { class:'ds-copy rt-copy' }, richBody(displayBody, { md:'lite' }), edited) : [richBody(displayBody, { md: 'lite' }), edited]))
+      (raffleOf(m.user)||personalOf(m.user,'chat')) ? h('span', { class:'ds-copy rt-copy' }, richBody(displayBody, { md:'lite', chat:true }), edited) : [richBody(displayBody, { md: 'lite', chat: true }), edited]))
     if (lnk) body.push(linkImg(lnk.url, lnk.only && edited))
     if (m.media_expired) body.push(h('div', { class:'cm-gone', role:'note' }, '附件已超过七天，无法查看'))
-    if (!botMessage && !pending && !excerpt) body.push(...socialCards(m,{h,api,onRemoval,onOpenMedia:openSocialMedia,renderVideo:im=>mediaVideo(im),onPost:(anchor,index)=>m.meme_id?navigate('/m/'+m.meme_id):chatToPost(m,pane,anchor,'social-post-'+m.id,index)}))
+    if (previews && !pending && !excerpt) body.push(...socialCards(m,{h,api,onRemoval,onOpenMedia:openSocialMedia,renderVideo:im=>mediaVideo(im),imageLink:lnk?.url,onPost:(anchor,index)=>m.meme_id?navigate('/m/'+m.meme_id):chatToPost(m,pane,anchor,'social-post-'+m.id,index)}))
     const all = m.redpack && !m.redpack.shared ? [] : m.media?.length ? m.media : m.image ? [{ u: m.image, w: m.width, h: m.height }] : []
     const files = all.filter((x) => x.k === 'f')
     const media = all.filter((x) => x.k !== 'f')
@@ -10613,9 +11536,10 @@ function whoReacted(anchor, path, key, focus) {
 const chatCopy = (m) => copyText(m.body || (m.media?.[0]?.u || m.image) && location.origin + (m.media?.[0]?.u || m.image) || '')
 async function chatDelete(m, pane) {
   if (!m.mine && !await window.siteConfirm(`删除 ${m.user.username} 的这条消息？`)) return
+  const ticket = pane.actionTicket()
   try {
     await api(`/chat/messages/${m.id}`, { method: 'DELETE' })
-    pane.update({ ...m, deleted: true, body: '', image: null, media: null, reactions: [], can_delete: false, can_edit: false })
+    pane.updateFields(m, { deleted: true, body: '', image: null, media: null, reactions: [], can_delete: false, can_edit: false }, ticket)
     if (m.mine) pane.recalled(m)
   } catch (e) { toast(e.message, 'err') }
 }
@@ -10711,9 +11635,10 @@ function chatToPost(m, pane, anchor, key, socialIndex) {
   let as = 'author'
   const go = async (tags) => {
     closePop()
+    const ticket = pane?.actionTicket()
     try {
       const r = await api(`/chat/messages/${m.id}/to-post`, { method: 'POST', body: { tags, as, social_index:socialIndex } })
-      pane?.update({ ...m, meme_id: r.id })
+      pane?.updateFields(m, { meme_id: r.id }, ticket)
       toast(r.existed ? `已经转过了：No.${r.id}` : `已发成帖子 No.${r.id}`, 'ok')
       S.bgKey = null
       S.wallFresh = true
@@ -10725,7 +11650,7 @@ function chatToPost(m, pane, anchor, key, socialIndex) {
   drawSeg()
   const chips = h('div', { class: 'tag-pick' })
   const drawChips = (extra = []) => chips.replaceChildren(
-    ...[...TAG_PRESETS, ...extra].map((t) => h('button', { class: 'chip', type: 'button', onclick: () => go([t]) }, '#' + t)),
+    ...[...TAG_PRESETS.filter(t=>S.me?.autumn_access || !AUTUMN_IMAGE_TAGS.includes(t)), ...extra].map((t) => h('button', { class: 'chip', type: 'button', onclick: () => go([t]) }, '#' + t)),
     h('button', { class: 'chip ghost', type: 'button', onclick: () => go([]) }, '不加标签'))
   drawChips()
   allTags().then(drawChips)
@@ -10818,9 +11743,10 @@ function boostChoices(pick, current) {
 }
 async function chatBoost(m, pane, text) {
   if (!requireLogin()) return
+  const ticket = pane.actionTicket()
   try {
     const { message } = await api(`/chat/messages/${m.id}/boosts`, { method: 'POST', body: { text } })
-    pane.update(message)
+    pane.update(message, ticket)
     if (text.trim()) {
       try { localStorage.setItem('chatBoostRecent:' + S.me.id, JSON.stringify([text.trim(), ...recentBoosts()].filter((t, i, all) => all.indexOf(t) === i).slice(0, 4))) } catch {}
     }
@@ -10858,10 +11784,11 @@ function boostPrompt(m, pane, anchor) {
 }
 async function chatReact(m, emoji, pane) {
   if (!requireLogin()) return
+  const ticket = pane.actionTicket()
   try {
     const { message } = await api(`/chat/messages/${m.id}/reactions`, { method: 'POST', body: { emoji } })
     pushRecent(emoji)
-    pane.update(message)
+    pane.update(message, ticket)
   } catch (e) { toast(e.message, 'err') }
 }
 
@@ -11593,14 +12520,21 @@ function b33ApplyToggle(g) {
 // 群设置 · 匿名身份：开关、自己的角色、抽角色（免费 3 次，之后 10 万 D币；别人正在用的可以花 52 万 D币侵占）
 function anonSettingsSection(g) {
   const box = h('div', { class: 'gp-sec anon-sec' })
+  const userId = S.me?.id
   let theme = ''
   try { theme = localStorage.getItem('anonTheme') || '' } catch {}
   const fmt = (n) => Number(n).toLocaleString('zh-CN')
   const roleCard = (r, note) => h('div', { class: 'anon-role' }, avatar(r.avatar, r.name, 48), h('span', null, h('strong', null, r.name), h('span', { class: 'muted sm' }, note || r.series_name)))
-  const sync = (d) => { const x = findGroup(g.id); if (x) x.anon = { enabled: d.enabled, active: d.active, eligible_at: d.eligible_at, identity: d.identity }; MEMBERS.delete(g.id) }
+  const sync = (d) => {
+    if (S.me?.id !== userId) return false
+    const x = findGroup(g.id)
+    if (x) x.anon = { enabled: d.enabled, active: d.active, eligible_at: d.eligible_at, identity: d.identity }
+    MEMBERS.delete(g.id)
+    return true
+  }
   const call = async (path, body, el, done) => {
     if (el) el.disabled = true
-    try { const d = await api(`/chat/groups/${g.id}/anon${path}`, { method: path ? 'POST' : 'PUT', body }); sync(d); draw(d); if (done) toast(done(d), 'ok') }
+    try { const d = await api(`/chat/groups/${g.id}/anon${path}`, { method: path ? 'POST' : 'PUT', body }); if (sync(d)) { draw(d); if (done) toast(done(d), 'ok') } }
     catch (e) { toast(e.message, 'err'); load() }
   }
   const draw = (data) => {
@@ -11669,11 +12603,11 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
   const botSection = h('div')
   let botPanel
   async function openBots() {
-    if (!admin || botPanel || !current()) return
+    if (botPanel || !current()) return
     try {
-      const { groupChatBots } = await import('/group-chat-bots.js?v=472f7fbf')
+      const { groupChatBots } = await import('/group-chat-bots.js?v=bot-appearance-v1')
       if (!current() || botPanel) return
-      botPanel = groupChatBots({ h, api, groupId: g.id, onChange: () => MEMBERS.delete(g.id) })
+      botPanel = groupChatBots({ h, api, avatar, groupId: g.id, onChange: () => MEMBERS.delete(g.id) })
       botSection.replaceChildren(botPanel.element)
       await botPanel.open()
     } catch (error) {
@@ -11768,7 +12702,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
   }
   const noticeSec = () => {
     const x = findGroup(g.id) || {}
-    if (!admin) return x.notice ? h('div', { class: 'gp-sec' }, h('h3', { class: 'gp-h' }, '群公告'), h('div', { class: 'gp-notice' }, richBody(x.notice, { md: 'lite', inlineRefs: true, groupId: g.id }))) : h('p',{class:'muted'},'本群暂未设置公告。')
+    if (!admin) return x.notice ? h('div', { class: 'gp-sec' }, h('h3', { class: 'gp-h' }, '群公告'), h('div', { class: 'gp-notice' }, richBody(x.notice, { md: 'lite', inlineRefs: true, groupId: g.id, chat: true }))) : h('p',{class:'muted'},'本群暂未设置公告。')
     const ta = h('textarea', { class: 'input', rows: 4, maxlength: 1000, 'aria-label':'群公告', placeholder: '写点群规、活动、提醒…（留空就是不要公告）；写 No.1234 引用帖子' }, x.notice || '')
     return h('div', { class: 'gp-sec' }, field('群公告', ta, '改了之后，所有人进群都会在顶上看到一次'),
       h('div', { class: 'row-end' },
@@ -11788,6 +12722,14 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
   const roleTag = (u) => u.is_admin ? h('span', { class: 'role-tag admin' }, '管理员') : u.role === 'gadmin' ? h('span', { class: 'role-tag gadmin' }, '群管') : null
   const canKick = (u) => admin && !d.anon_roster && u.id !== S.me.id && !u.is_admin && (u.role !== 'gadmin' || S.me.is_admin)
   const canLimit = (u) => S.me?.is_admin && !d.anon_roster && u.id !== S.me.id && !u.is_admin
+  const canMarkBot = (u) => admin && !d.anon_roster && u.id !== S.me.id && !u.is_admin
+  const markBot = async (u) => {
+    if (!await window.siteConfirm(`把 ${u.name || u.username} 标记为 BOT？TA 在「${d.group.name}」的消息（包括以前的）以后只在侧栏「BOT 空间」显示，可以在 BOT 空间里移回群聊。`)) return
+    try {
+      const r = await api(`/chat/groups/${g.id}/bot-space/members/${u.id}`, { method: 'PUT' })
+      toast(r.changed ? `已把 ${u.username} 标记为 BOT` : `${u.username} 已经是 BOT`, 'ok')
+    } catch (e) { toast(e.message, 'err') }
+  }
   const kick = async (u) => {
     if (!await window.siteConfirm(`把 ${u.username} 移出「${d.group.name}」？${d.group.is_default ? '移出后不会再被自动拉回默认群，除非管理员重新拉人。' : ''}`)) return
     try {
@@ -11821,6 +12763,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
     const who = u.name || u.username
     const acts = nodes(
       canLimit(u) && h('button', { class: 'btn-text sm', type: 'button', onclick: () => memberAdmin(u.username) }, '限制'),
+      canMarkBot(u) && h('button', { class: 'btn-text sm', type: 'button', onclick: () => markBot(u) }, '标记 BOT'),
       canKick(u) && h('button', { class: 'btn-text danger sm', type: 'button', onclick: () => kick(u) }, '移出'))
     // 手机上右侧按钮组收起，换成「⋯」菜单（CSS 控制显示哪一个）
     const key = 'gpm' + u.id
@@ -11829,6 +12772,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
       onclick: (e) => openPop(e.currentTarget, h('div', { class: 'menu-list', role: 'menu' },
         item('查看资料', 'user', () => userCard(u, more)),
         canLimit(u) && item('限制…', 'lock', () => memberAdmin(u.username)),
+        canMarkBot(u) && item('标记为 BOT', 'bot', () => markBot(u)),
         canKick(u) && item('移出群聊', 'trash', () => kick(u), 'danger')), { key, align: 'right' }) }, icon('more'))
     return h('div', { class: 'gp-row gp-mem', title: u.bio || null },
       h('button', { class: 'gp-face', type: 'button', 'aria-label': `${who} 的资料`, 'data-pop': 'u' + u.username, onclick: (e) => userCard(u, e.currentTarget) },
@@ -11928,16 +12872,16 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
     const categories=settingsSections({h,label:'群设置分类',onSelect:id=>{if(id==='bots')openBots()},sections:[
       {id:'members',label:'群成员',keywords:'人员 搜索 昵称 用户名 拉人 限制 移出 发言 活跃',nodes:[add,h('div',{class:'gp-mhead'},h('h4',{class:'gp-h'},'成员',count),msort,msearch),listBox,admin&&memberPages,partial]},
       {id:'info',label:'群资料',keywords:'群名 改名 群头像 头像 公告 群规 引用 申请 开放 通道',nodes:[...(findGroup(g.id)?.owner_ctl?[b33ApplyToggle(g)]:[]),rename,avatarSec,noticeSec()]},
-      {id:'bots',label:'群机器人',keywords:'机器人 推送 回调 指令',available:()=>admin,nodes:[botSection]},
+      {id:'bots',label:'群机器人',keywords:'机器人 推送 回调 指令 头像 昵称 气泡 称号',nodes:[botSection]},
       {id:'requests',label:'移出与申请',keywords:'审批 同意 拒绝 退出 移出 拉回 申请',available:()=>admin,nodes:[outsideBox]},
       {id:'resources',label:'水群榜',keywords:'水群 早起 夜聊 排名 榜单',nodes:[h('button',{class:'btn sm',type:'button',onclick:()=>chatRankPanel(g)},'水群榜 · 消息 / 早起 / 夜聊')]},
       {id:'anon',label:'匿名身份',keywords:'匿名 角色 系列 真名 实名 头像',available:()=>!!findGroup(g.id)?.anon,nodes:[anonSec]},
-      {id:'preferences',label:'我的偏好',keywords:'置顶 默认 进入 免打扰 红包 提醒 离开 滚动 气泡 动画 装扮 隐藏 媒体 图片 视频 缩小',nodes:[
+      {id:'preferences',label:'我的偏好',keywords:'置顶 默认 进入 免打扰 红包 提醒 离开 滚动 气泡 动画 装扮 隐藏 媒体 图片 视频 缩小 消息 布局 靠右 左侧',nodes:[
         h('label',{class:'deco-pref-toggle'},pinnedInput,h('span',null,'置顶此群'),pinnedState),
         h('p',{class:'muted sm'},'每个账号可置顶一个群，跨设备同步。置顶群排在最前，打开群聊时默认进入。'),
         h('label',{class:'deco-pref-toggle'},mutedInput,h('span',null,'消息免打扰'),mutedState),
         h('p',{class:'muted sm'},'只影响当前账号在本群的提醒，跨设备同步；开启后只有 @ 我的消息计数和提醒。'),packetBagReminderSettings(g.id),
-        h('h4',null,'本浏览器的阅读与装扮显示'),h('p',{class:'muted sm'},'下列设置立即生效，仅保存在本浏览器。阅读设置用于全部群聊，装扮屏蔽也用于帖子。'),awaySettings(),chatAutoSettings(),chatMediaScaleSettings({uid:S.me?.id,h,onRemoval}),decoHideSettings()]},
+        h('h4',null,'本浏览器的阅读与装扮显示'),h('p',{class:'muted sm'},'下列设置立即生效，仅保存在本浏览器。阅读设置用于全部群聊，装扮屏蔽也用于帖子。'),chatOwnRightSettings(),awaySettings(),chatAutoSettings(),chatLinkSettings(),chatMediaScaleSettings({uid:S.me?.id,h,onRemoval}),decoHideSettings()]},
       {id:'manage',label:'退出与管理',keywords:'退出 退群 解散 删除',nodes:[danger]},
     ]})
     if(section)categories.select(section)
@@ -12029,7 +12973,7 @@ async function forwardMeme(m, anchor) {
   const it = (g) => h('button', { class: 'menu-item', onclick: async () => {
     closePop()
     try {
-      await api(`/chat/groups/${g.id}/messages`, { method: 'POST', body: { body: `${m.title || '分享一张图'}\n${location.origin}/m/${m.id}` } })
+      await api(`/chat/groups/${g.id}/messages`, { method: 'POST', body: { command_id: chatCommandId(), body: `${m.autumn_view_only ? '分享一条限群成员浏览的帖子' : m.title || '分享一张图'}\n${location.origin}/m/${m.id}` } })
       toast(`已转发到「${g.name}」`, 'ok')
       CHAT.panes.forEach((p) => p.group.id === g.id && p.poll())
     } catch (e) { toast(e.message, 'err') }
@@ -12120,11 +13064,11 @@ async function chatPopout(g0, { pip = false } = {}) {
   saveCp()
   bindMsgTools(doc)
   PIPS.add(win)
-  // 自己轮询：主页面在后台时浏览器会压它的计时器，小窗不受影响
+  // 实时订阅与主窗口共享，HTTP 回退保留小窗计时器，主页面隐藏时仍能刷新。
   pane.st.ownPoll = win.setInterval(() => {
     if (doc.hidden) return
     pane.poll()
-    if (Date.now() - CHAT.at > 30000) loadGroups({ background: true })
+    if (!CHAT.inboxLive && Date.now() - CHAT.at > 30000) loadGroups({ background: true })
   }, 3000)
   // 计时器编号只在创建它的窗口内有效，不能让主页面误清同号计时器。
   pane.st.stopOwnPoll = () => { win.clearInterval(pane.st.ownPoll); pane.st.ownPoll = 0 }
@@ -12134,6 +13078,8 @@ async function chatPopout(g0, { pip = false } = {}) {
   doc.addEventListener('pointerdown', popOutside)
   const closeOwnPop = () => { if (POP?.el.ownerDocument === doc) closePop() }
   win.addEventListener('resize', closeOwnPop)
+  doc.addEventListener('click', confirmChatExternalLink, true)
+  doc.addEventListener('auxclick', confirmChatExternalLink, true)
   doc.addEventListener('click', (e) => {
     const a = e.target.closest('a[data-link]')
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
@@ -13197,10 +14143,10 @@ async function renderAutumnRoute(){
   if(!S.me||document.documentElement.hasAttribute('data-newbie')){main.replaceChildren(emptyState('这里什么都没有','页面不存在',goHomeBtn('回首页')));return}
   let left=false;onPageLeave(()=>{left=true});main.replaceChildren(loadingBox())
   try{
-    if(!document.getElementById('autumn-styles'))document.head.append(h('link',{id:'autumn-styles',rel:'stylesheet',href:'/autumn.css?v=472f7fbf'}))
-    const {mountAutumn}=await import('/autumn.js?v=472f7fbf');if(left)return
-    await mountAutumn(main,{user:S.me,api,h,icon,onLeave:onPageLeave,navigate,toast,richText,avatar,fmtTime,confirm:window.siteConfirm})
-  }catch(e){if(!left)main.replaceChildren(emptyState('死如秋叶暂时打不开',e.message,h('button',{class:'btn',onclick:renderAutumnRoute},'重试')))}
+    if(!document.getElementById('autumn-styles'))document.head.append(h('link',{id:'autumn-styles',rel:'stylesheet',href:'/autumn.css?v=8ebbc908'}))
+    const {mountAutumn}=await import('/autumn.js?v=c807e16d');if(left)return
+    await mountAutumn(main,{user:S.me,api,h,icon,onLeave:onPageLeave,navigate,toast,richText,avatar,fmtTime,confirm:window.siteConfirm,memeImg,makeAutumnTagPicker})
+  }catch(e){if(!left)main.replaceChildren(emptyState('死如秋叶暂时打不开',e.message,e.code==='autumn_members_only'?h('a',{class:'btn','data-link':'',href:'/chat'},'打开群聊'):h('button',{class:'btn',onclick:renderAutumnRoute},'重试')))}
 }
 async function renderDouRoute(){
   if(!S.me){main.replaceChildren(emptyState('登录后才能进入「斗」','武侠自动对战，只有自己开启的人才有角色',goHomeBtn('回首页')));return}
@@ -13266,10 +14212,10 @@ const ROUTES = [
   [/^\/t\/(.+)$/, (m) => renderWall({ tag: decodeURIComponent(m[1]) })],
 ]
 
-function navigate(path, { replace = false } = {}) {
+function navigate(path, { replace = false, state } = {}) {
   // 点当前页面的链接（如「回到最新」、再点一次「图廊」）：重新从头显示
   if (!replace && path === location.pathname + location.search) { S.wallFresh = true; S.bgKey = null }
-  history[replace ? 'replaceState' : 'pushState']({ inApp: true }, '', path)
+  history[replace ? 'replaceState' : 'pushState']({ ...state, inApp: true }, '', path)
   route()
 }
 
@@ -13392,6 +14338,8 @@ function renderPage(path, search) {
 }
 
 window.addEventListener('popstate', () => { S.popNav = true; try { route() } finally { S.popNav = false } })
+document.addEventListener('click', confirmChatExternalLink, true)
+document.addEventListener('auxclick', confirmChatExternalLink, true)
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-link]')
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
@@ -13931,8 +14879,8 @@ function meSettings(section, initialTrial=null, initialDecoCategory) {
       } }, '保存')))],
     ['blur', '模糊 / 群聊', 'image', () => h('section', { class: 'set-sec' }, h('h3', null, '模糊 / 打码的图'),
       field('点一下的时候', mask, '帖子和打码图片按此设置；群聊模糊媒体始终在原处揭开或恢复，右键可选择放大查看。'),
-      awaySettings(),
-      chatAutoSettings())],
+      chatOwnRightSettings(), awaySettings(),
+      chatAutoSettings(), chatLinkSettings())],
     ['other', '其他', 'more', () => h('section', { class: 'set-sec' }, h('h3', null, '其他'),
       h('label', { class: 'set-check' }, dock, '右下角显示悬浮群聊'),
       h('button', { class: 'btn btn-ghost sm', type: 'button', onclick: () => { close(); startGuide(true) } }, '重新看一遍新手引导'))],
@@ -13958,31 +14906,63 @@ function meSettings(section, initialTrial=null, initialDecoCategory) {
   dock.addEventListener('change', () => { saveDock({ on: dock.checked }); dockSync() })
 }
 
+const chatOwnRight = () => localStorage.getItem('chatOwnRight') !== 'off'
+function updateChatOwnRight() {
+  const right = chatOwnRight()
+  for (const pane of CHAT.panes) {
+    pane.el.toggleAttribute('data-chat-own-right', right)
+    for (const row of pane.el.querySelectorAll('.cm-msg.tools, .cm-msg:has(.cm-tools:focus-within)')) placeTools(row)
+  }
+}
+window.addEventListener('storage', (e) => { if (e.key === 'chatOwnRight' || e.key === null) updateChatOwnRight() })
+function chatOwnRightSettings() {
+  const input = h('input', { type: 'checkbox', checked: chatOwnRight(), onchange: () => {
+    localStorage.setItem('chatOwnRight', input.checked ? 'on' : 'off')
+    updateChatOwnRight()
+  } })
+  return h('label', { class: 'set-check' }, input, '群聊里自己的消息靠右显示')
+}
+
 // 来新消息时要不要自动滚到最新
 const chatAuto = () => localStorage.getItem('chatAuto') || 'near'
+const chatLinkPreviews = () => localStorage.getItem('chatLinkPreviews') !== 'off'
+const chatConfirmExternal = () => localStorage.getItem('chatConfirmExternal') !== 'off'
+function confirmChatExternalLink(e) {
+  if (e.defaultPrevented || e.button !== (e.type === 'auxclick' ? 1 : 0)) return
+  const anchor = e.target.closest?.('a[href]')
+  if (!anchor?.closest('.cm-msg, .cm-notice-t, .gp-notice') || !chatConfirmExternal()) return
+  let url
+  try { url = new URL(anchor.getAttribute('href'), location.href) } catch { return }
+  if (!/^https?:$/.test(url.protocol) || sameSiteHost(url.hostname, location.hostname)) return
+  e.preventDefault()
+  window.siteOpenExternal(url, anchor.ownerDocument)
+}
+function chatLinkSettings() {
+  const input=h('input',{type:'checkbox',checked:chatLinkPreviews(),onchange:()=>{
+    localStorage.setItem('chatLinkPreviews',input.checked?'on':'off')
+    for (const pane of CHAT.panes) pane.redrawLinkPreviews()
+  }})
+  const confirm=h('input',{type:'checkbox',checked:chatConfirmExternal(),onchange:()=>{
+    localStorage.setItem('chatConfirmExternal',confirm.checked?'on':'off')
+  }})
+  return h('div',null,
+    h('label',{class:'set-check'},input,'显示群聊站外链接预览（含 B 站播放器）'),
+    h('label',{class:'set-check'},confirm,'打开群聊站外链接前确认'))
+}
 function chatAutoSettings() {
   const box = h('div', { class: 'segs small', role: 'radiogroup', 'aria-label': '来新消息时自动滚动' })
   const opts = [['near', '在底部时跟着滚'], ['always', '总是滚到最新'], ['off', '不自动滚']]
   const draw = (v) => box.replaceChildren(...opts.map(([k, l]) => h('button', { class: 'seg' + (k === v ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(k === v),
     onclick: () => { localStorage.setItem('chatAuto', k); draw(k) } }, l)))
   draw(chatAuto())
-  return field('群聊来新消息时', box, '「总是」= 往上翻着看也会被拉到最新；「不自动滚」= 只出「N 条新消息」按钮')
+  return field('群聊来新消息时', box, '「总是」= 往上翻着看也会被拉到最新；「不自动滚」= 只在右下角 ↓ 上显示新消息数')
 }
-// 群聊「你离开的 x 分钟里有 N 条新消息」横条：开关 + 几秒后自动收起。设置页和群设置里共用
+// 群聊离开一会儿回来：「以下是新消息」分隔线上带不带离开期间的统计（速览 / AI 摘要）。设置页和群设置里共用
 function awaySettings() {
-  const p = awayPrefs()
-  const on = h('input', { type: 'checkbox', checked: p.on })
-  const sec = h('input', { class: 'input sm-num', type: 'number', min: 0, max: 600, step: 5, value: p.sec || 0, 'aria-label': '几秒后消失' })
-  const save = () => {
-    localStorage.setItem('chatAway', JSON.stringify({ on: on.checked, sec: Math.max(0, Math.min(600, Number(sec.value) || 0)) }))
-    sec.disabled = !on.checked
-  }
-  sec.disabled = !p.on
-  on.addEventListener('change', save)
-  sec.addEventListener('change', save)
+  const on = h('input', { type: 'checkbox', checked: awayPrefs().on })
+  on.addEventListener('change', () => localStorage.setItem('chatAway', JSON.stringify({ on: on.checked })))
   return h('div', { class: 'away-set' },
-    h('label', { class: 'set-check' }, on, '群聊离开一会儿回来，显示「离开期间有 N 条新消息」'),
-    h('label', { class: 'set-check sub' }, '显示', sec, '秒后自动收起', h('span', { class: 'muted sm' }, '（0 = 一直留着，自己点 × 关）')))
+    h('label', { class: 'set-check' }, on, '群聊离开一会儿回来，在「以下是新消息」上显示离开了多久、几人说话和速览'))
 }
 
 // 新手引导：第一次登录弹一次，设置里能再看
@@ -14372,6 +15352,7 @@ async function bootApplication() {
     const me = await api('/me',{signal:AbortSignal.timeout(12000)})
     if(me.main_activation_required){location.replace('/activate');return}
     S.me = me.user
+    chatRealtime.syncUser()
     S.communityHubSync = me.community_hub_sync === true
     // 注册不满 30 天：只显示图廊、群聊、鱼鱼谷（服务端同样限制）
     document.documentElement.toggleAttribute('data-newbie', !!me.newbie)

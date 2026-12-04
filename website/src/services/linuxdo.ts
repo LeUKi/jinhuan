@@ -11,7 +11,7 @@ type Input = {
   sessionHash: string; userAgent: string; ownerIds: number[]
 }
 type Result = {status: 'ok'; userId: number} | {
-  status: 'disabled' | 'identity-in-use' | 'already-bound' | 'invalid-state'
+  status: 'disabled' | 'identity-in-use' | 'already-bound' | 'invalid-state' | 'registration-closed'
 }
 
 // subject 只用于查身份。绑定后的站内 uid 可以与 Linux.DO id 不同。
@@ -26,6 +26,8 @@ export async function completeLinuxdo(db: D1Database, input: Input): Promise<Res
     if (intent.intent === 'bind' && identity && identity.user_id !== intent.userId) return {status: 'identity-in-use'}
     let uid = intent.intent === 'bind' ? intent.userId : identity?.user_id
     const create = uid === undefined
+    // 2026-11-27 起 Linux.DO 不再注册新账号：已关联的账号照常登录，已登录的账号仍可绑定
+    if (create) return {status: 'registration-closed'}
     if (create) {
       const occupied = await db.prepare('SELECT 1 FROM users WHERE id=?1 UNION ALL SELECT 1 FROM account_retirements WHERE source_id=?1').bind(p.id).first()
       if (!occupied && p.id < 999000000) uid = p.id

@@ -3,12 +3,19 @@ export interface Env {
   BOTTLE_APP_ID?: string
   DB: D1Database
   CHAT_BOT_WEBHOOK_KEY?: string
+  PUBLIC_BOT_CALLBACK?: (url: string, opts: {method: string; signal: AbortSignal; headers: Record<string,string>; body: string}) => Promise<Response>
+  CHAT_REALTIME?: {
+    /** CHAT_REALTIME_GROUPS 解析结果：不填 = 所有群（size 为 Infinity），off = 关闭（size 0） */
+    groups: { has(id: number): boolean; readonly size: number }
+    withSnapshot<T>(read: (db: D1Database) => Promise<T>): Promise<T>
+  }
   MUSIC_ORIGIN?: string
   MUSIC_TOKEN?: string
   PUSH_VAPID_PUBLIC_KEY?: string
   PUSH_VAPID_PRIVATE_KEY?: string
   BUCKET: R2Bucket
   ASSETS: Fetcher
+  PUBLIC_LINK_FETCH?: (href:string,signal:AbortSignal,kind?:'image')=>Promise<Response>
   LINUXDO_CLIENT_ID: string
   LINUXDO_CLIENT_SECRET: string
   ADMIN_USERNAMES?: string

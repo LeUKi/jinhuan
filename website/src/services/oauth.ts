@@ -1,6 +1,7 @@
 // OAuth 2.0 / OIDC 提供方的数据操作：应用、授权请求、授权码、令牌、同意记录。HTTP 部分在 routes/oauth.ts。
 import { randHex, sha256 } from '../lib/crypto'
-import { ACCESS_TTL, CODE_TTL, ID_TOKEN_TTL, REFRESH_TTL, REQUEST_TTL, absolutePicture, displayName, safeEqual, scopeList, type ClientInput } from './oauth-rules'
+import { ACCESS_TTL, CODE_TTL, ID_TOKEN_TTL, NO_RULES, REFRESH_TTL, REQUEST_TTL, absolutePicture, displayName, evaluateAccess, safeEqual, scopeList, type AccessRules, type ClientInput } from './oauth-rules'
+import { isSiteOwner } from './identity-mask'
 import { signJwt } from './oauth-keys'
 import { b64url } from './oauth-keys'
 
@@ -9,45 +10,76 @@ export type OAuthClient = {
   redirect_uris: string; client_type: 'confidential' | 'public'; secret_hash: string | null
   status: 'pending' | 'active' | 'rejected' | 'disabled'; email_allowed: number; review_note: string | null
   reviewed_by: number | null; reviewed_at: number | null; created_at: number; updated_at: number
+  access_groups?: string; access_admin?: AccessRules['admin']; access_min_days?: number; access_min_trust?: number; access_block_silenced?: number
 }
 export type AuthParams = { client_id: string; redirect_uri: string; scope: string; state?: string; nonce?: string; code_challenge?: string; prompt?: string }
-export type OAuthUser = { id: number; username: string; name: string | null; nick: string | null; avatar: string | null; created_at: number }
+export type OAuthUser = { id: number; username: string; name: string | null; nick: string | null; avatar: string | null; created_at: number; trust_level: number; silenced: number; is_admin: number; role: string | null }
 
+// 使用条件：旧库没有这些列时按不限处理
+export function rulesOf(c: OAuthClient): AccessRules {
+  let groups: number[] = []
+  try { const v = JSON.parse(c.access_groups ?? '[]'); if (Array.isArray(v)) groups = v.map(Number).filter((g) => Number.isSafeInteger(g) && g > 0) } catch {}
+  return { groups, admin: c.access_admin ?? NO_RULES.admin, min_days: c.access_min_days ?? 0, min_trust: c.access_min_trust ?? 0, block_silenced: !!c.access_block_silenced }
+}
+const rulesBinds = (r: AccessRules) => [JSON.stringify(r.groups), r.admin, r.min_days, r.min_trust, r.block_silenced ? 1 : 0] as const
+// 当前用户是否满足应用的使用条件；不满足时返回给用户看的说明（不含群名）
+export async function checkAccess(db: D1Database, env: { ADMIN_USER_IDS?: string }, client: OAuthClient, user: OAuthUser, t: number) {
+  const rules = rulesOf(client)
+  if (!rules.groups.length && rules.admin === 'none' && !rules.min_days && !rules.min_trust && !rules.block_silenced) return null
+  const groups = JSON.stringify(rules.groups)
+  const [member, created] = await Promise.all([
+    rules.groups.length ? db.prepare('SELECT group_id FROM chat_members WHERE user_id=? AND group_id IN (SELECT value FROM json_each(?))').bind(user.id, groups).all<{ group_id: number }>() : Promise.resolve({ results: [] as { group_id: number }[] }),
+    rules.admin === 'site_or_group' ? db.prepare(rules.groups.length ? 'SELECT id FROM chat_groups WHERE created_by=? AND id IN (SELECT value FROM json_each(?))' : 'SELECT id FROM chat_groups WHERE created_by=? LIMIT 1').bind(...(rules.groups.length ? [user.id, groups] : [user.id])).all<{ id: number }>() : Promise.resolve({ results: [] as { id: number }[] }),
+  ])
+  return evaluateAccess(rules, {
+    siteAdmin: isSiteOwner(env, user) || user.is_admin === 1 || user.role === 'admin',
+    groupAdminRole: user.role === 'gadmin',
+    memberOf: member.results.map((r) => Number(r.group_id)),
+    createdGroups: created.results.map((r) => Number(r.id)),
+    accountDays: (t - Number(user.created_at || t)) / 86400,
+    trust: Number(user.trust_level || 0),
+    silenced: !!user.silenced,
+  })
+}
 export const clientRedirects = (c: Pick<OAuthClient, 'redirect_uris'>): string[] => { try { const v = JSON.parse(c.redirect_uris); return Array.isArray(v) ? v : [] } catch { return [] } }
 // 对外展示的应用信息（不含密钥哈希）
 export const publicClient = (c: OAuthClient) => ({
   client_id: c.client_id, name: c.name, icon_url: c.icon_url, homepage: c.homepage, description: c.description,
   redirect_uris: clientRedirects(c), client_type: c.client_type, status: c.status, email_allowed: !!c.email_allowed,
-  review_note: c.review_note, reviewed_at: c.reviewed_at, created_at: c.created_at, updated_at: c.updated_at,
+  review_note: c.review_note, reviewed_at: c.reviewed_at, created_at: c.created_at, updated_at: c.updated_at, access: rulesOf(c),
 })
 
 export const getClient = (db: D1Database, id: unknown) =>
   typeof id === 'string' && /^jh_[a-f0-9]{24}$/.test(id) ? db.prepare('SELECT * FROM oauth_clients WHERE client_id=?').bind(id).first<OAuthClient>() : Promise.resolve(null)
 
 // 已注销（停用）、已合并、机器人账号都不能授权，也不能继续用旧令牌
-export const activeUser = (db: D1Database, uid: number) => db.prepare(`SELECT id,username,name,nick,avatar,created_at FROM users u
+export const activeUser = (db: D1Database, uid: number) => db.prepare(`SELECT id,username,name,nick,avatar,created_at,trust_level,silenced,is_admin,role FROM users u
  WHERE id=? AND disabled=0 AND kind='user' AND NOT EXISTS(SELECT 1 FROM account_retirements r WHERE r.source_id=u.id)`).bind(uid).first<OAuthUser>()
 
 const newSecret = () => 'jhs_' + randHex(32)
-export async function createClient(db: D1Database, ownerId: number, input: ClientInput, t: number) {
+export async function createClient(db: D1Database, ownerId: number, input: ClientInput, rules: AccessRules, t: number) {
   const client_id = 'jh_' + randHex(12)
   const secret = input.client_type === 'confidential' ? newSecret() : null
-  await db.prepare(`INSERT INTO oauth_clients(client_id,owner_id,name,icon_url,homepage,description,redirect_uris,client_type,secret_hash,status,created_at,updated_at)
-   VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?)`).bind(client_id, ownerId, input.name, input.icon_url, input.homepage, input.description,
-    JSON.stringify(input.redirect_uris), input.client_type, secret ? await sha256(secret) : null, t, t).run()
+  await db.prepare(`INSERT INTO oauth_clients(client_id,owner_id,name,icon_url,homepage,description,redirect_uris,client_type,secret_hash,status,created_at,updated_at,
+   access_groups,access_admin,access_min_days,access_min_trust,access_block_silenced)
+   VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`).bind(client_id, ownerId, input.name, input.icon_url, input.homepage, input.description,
+    JSON.stringify(input.redirect_uris), input.client_type, secret ? await sha256(secret) : null, t, t, ...rulesBinds(rules)).run()
   return { client_id, client_secret: secret }
 }
-// 修改：回调地址或类型变了要重新审核（已停用 / 已拒绝的保持原状态，由站长处理）
-export async function updateClient(db: D1Database, client: OAuthClient, input: ClientInput, t: number) {
-  const sensitive = JSON.stringify(input.redirect_uris) !== client.redirect_uris || input.client_type !== client.client_type
+// 修改：回调地址、类型变了或使用条件放宽了要重新审核（已停用 / 已拒绝的保持原状态，由站长处理）。站长自己改不用重审
+export async function updateClient(db: D1Database, client: OAuthClient, input: ClientInput, rules: AccessRules, t: number, looser: boolean, byOwner = false) {
+  const sensitive = !byOwner && (JSON.stringify(input.redirect_uris) !== client.redirect_uris || input.client_type !== client.client_type || looser)
   let secret: string | null = null, secretHash = client.secret_hash
   if (input.client_type === 'public') secretHash = null
   else if (!secretHash) { secret = newSecret(); secretHash = await sha256(secret) }
   const status = sensitive && client.status === 'active' ? 'pending' : client.status
-  await db.prepare(`UPDATE oauth_clients SET name=?,icon_url=?,homepage=?,description=?,redirect_uris=?,client_type=?,secret_hash=?,status=?,updated_at=? WHERE client_id=?`)
-    .bind(input.name, input.icon_url, input.homepage, input.description, JSON.stringify(input.redirect_uris), input.client_type, secretHash, status, t, client.client_id).run()
+  await db.prepare(`UPDATE oauth_clients SET name=?,icon_url=?,homepage=?,description=?,redirect_uris=?,client_type=?,secret_hash=?,status=?,updated_at=?,
+   access_groups=?,access_admin=?,access_min_days=?,access_min_trust=?,access_block_silenced=? WHERE client_id=?`)
+    .bind(input.name, input.icon_url, input.homepage, input.description, JSON.stringify(input.redirect_uris), input.client_type, secretHash, status, t, ...rulesBinds(rules), client.client_id).run()
   return { client_secret: secret, status }
 }
+export const saveRules = (db: D1Database, clientId: string, rules: AccessRules, t: number) => db.prepare(
+  'UPDATE oauth_clients SET access_groups=?,access_admin=?,access_min_days=?,access_min_trust=?,access_block_silenced=?,updated_at=? WHERE client_id=?').bind(...rulesBinds(rules), t, clientId).run()
 export async function rotateSecret(db: D1Database, client: OAuthClient, t: number) {
   if (client.client_type !== 'confidential') return null
   const secret = newSecret()

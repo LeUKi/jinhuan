@@ -5,7 +5,7 @@ const FLAG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const plain = (t) => t.replace(/```[\s\S]*?```/g, '').replace(/^#{1,3}\s+/gm, '').replace(/^>\s?/gm, '').replace(/\*\*|~~|`/g, '').replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1').replace(/^\s*[-*+]\s+/gm, '').replace(/\s+/g, ' ').trim()
 
 export async function mountAutumn(main, ctx) {
-  const { user, api, h, icon, navigate, toast, onLeave, richText, avatar, fmtTime, confirm } = ctx
+  const { user, api, h, icon, navigate, toast, onLeave, richText, avatar, fmtTime, confirm, memeImg, makeAutumnTagPicker } = ctx
   let left = false
   const dialogs = new Set()
   onLeave(() => { left = true; for (const d of dialogs) d.remove(); dialogs.clear() })
@@ -38,6 +38,7 @@ export async function mountAutumn(main, ctx) {
   }
   const fail = (e, retry) => body.replaceChildren(h('div', { class: 'empty' }, h('div', { class: 'empty-title' }, '暂时打不开'), h('p', null, e.message), h('div', { class: 'empty-acts' }, h('button', { class: 'btn btn-primary sm', type: 'button', onclick: retry }, '重试'))))
 
+  const linkedTags=(tags,base)=>tags?.map(t=>h('a',{class:'au-chip',href:base+'?'+new URLSearchParams({subtag:t.id}),'data-link':''},t.name))
   if (missPage) {
     if (sub || path === '/autumn/miss') return notFound()
     const { createMiss } = await import('/autumn-miss.js?v=472f7fbf')
@@ -45,7 +46,72 @@ export async function mountAutumn(main, ctx) {
     const miss = createMiss({ body, home, api, h, icon, toast, onLeave, avatar, fmtTime, confirm, openDialog, fail, isLeft: () => left })
     return key === 'mine' ? miss.mine() : miss.wall()
   }
+  if (key === 'tagged') return sub ? notFound() : taggedPictures()
   return board()
+
+  function subtagFilter(current,change) {
+    const select=h('select',{class:'input au-subtag','aria-label':'细分标签筛选',onchange:()=>change(select.value)},h('option',{value:''},'全部细分标签'))
+    api('/autumn/tags').then(d=>{if(!left){select.append(...d.tags.map(t=>h('option',{value:t.id},t.name)));select.value=current;if(!select.value)select.value=''}}).catch(()=>{})
+    return select
+  }
+  function taggedPictures() {
+    const tags = home.image_tags || []
+    const params=new URLSearchParams(location.search), selected=params.get('tag'), subtag=params.get('subtag')||''
+    const href=(tag,subtag)=>{const q=new URLSearchParams();if(tag)q.set('tag',tag);if(subtag)q.set('subtag',subtag);return '/autumn/tagged'+(q.size?'?'+q:'')}
+    const tag = tags.includes(selected) ? selected : ''
+    const grid = h('div', { class: 'au-grid' })
+    const more = h('button', { class: 'btn btn-ghost au-more', type: 'button', hidden: true, onclick: () => load(next) }, '加载更多')
+    const status = h('p', { class: 'au-loading', role: 'status' })
+    let next = null
+    body.replaceChildren(
+      h('div', { class: 'au-bar' }, h('p', { class: 'au-intro' }, '收录其他板块带「死如秋叶」或「生如夏花」标签的图片帖。图片默认遮罩，可点开查看。')),
+      h('nav', { class: 'au-chips', 'aria-label': '按标签筛选' }, ['', ...tags].map((t) => h('a', {
+        class: 'au-chip' + (t === tag ? ' on' : ''), 'aria-current': t === tag ? 'page' : null,
+        href: href(t,subtag), 'data-link': '',
+      }, t || '全部')),subtagFilter(subtag,v=>navigate(href(tag,v)))), grid, status, more)
+    return load(null)
+
+    async function load(before) {
+      more.disabled = true
+      status.hidden = false
+      status.textContent = '正在加载…'
+      const query = new URLSearchParams()
+      if (tag) query.set('tag', tag)
+      if (subtag) query.set('subtag',subtag)
+      if (before) query.set('before', before)
+      try {
+        const data = await api('/autumn/tagged?' + query)
+        if (left) return
+        grid.append(...data.items.map(taggedCard))
+        next = data.next
+        more.hidden = !next
+        more.textContent = '加载更多'
+        status.hidden = grid.childElementCount > 0
+        status.textContent = status.hidden ? '' : '还没有带这个标签的图片帖。'
+      } catch (e) {
+        if (left) return
+        status.textContent = e.message
+        more.hidden = false
+        more.textContent = '重试'
+      } finally { more.disabled = false }
+    }
+
+    function taggedCard(p) {
+      const title = p.title || `图片帖 #${p.id}`
+      const cover = h('div', { class: 'au-cover au-tag-cover masked' }, memeImg(p.image, { loading: 'lazy', viewOnly: true }))
+      const reveal = h('button', { type: 'button', 'aria-label': '显示图片：' + title, onclick: () => {
+        const masked = cover.classList.toggle('masked')
+        reveal.textContent = masked ? '点击查看图片' : '遮住图片'
+        reveal.setAttribute('aria-label', (masked ? '显示图片：' : '遮住图片：') + title)
+      } }, '点击查看图片')
+      cover.append(reveal)
+      return h('article', { class: 'au-card pic' }, cover,
+        h('div', { class: 'au-card-main' }, h('span', { class: 'au-cat' }, p.tags.map((t) => '#' + t).join(' ')), h('div',{class:'au-chips au-subtag-links'},linkedTags(p.autumn_tags,'/autumn/tagged')),
+          h('h2', null, h('a', { href: `/m/${p.id}`, 'data-link': '' }, title)),
+          h('footer', null, h('span', { class: 'muted' }, fmtTime(p.created_at)), h('span', { class: 'grow' }),
+            h('a', { href: `/m/${p.id}`, 'data-link': '' }, '查看原帖'))))
+    }
+  }
 
   // ==================== 图文栏目 ====================
   async function board() {
@@ -76,17 +142,17 @@ export async function mountAutumn(main, ctx) {
     function dayText(at) { const d = new Date((at + 28800) * 1000).toISOString().slice(0, 10), t = new Date(Date.now() + 288e5).toISOString().slice(0, 10); return d === t ? '今天' : d }
     function when(p) { return h('time', { class: 'muted' }, p.anon ? dayText(p.at) : fmtTime(p.at)) }
     function picture(m, attrs = {}) {
-      const img = h('img', { src: m.u, loading: 'lazy', decoding: 'async', alt: '', width: m.w || null, height: m.h || null, ...attrs })
+      const img = h('img', { src: m.u, loading: 'lazy', decoding: 'async', alt: '', draggable:false, oncontextmenu:e=>e.preventDefault(), width: m.w || null, height: m.h || null, ...attrs })
       img.addEventListener('error', () => img.replaceWith(h('span', { class: 'au-img-bad' }, '图片已不可用')))
       return img
     }
 
     async function list() {
-      const q = new URLSearchParams(location.search), st = { category: catName.has(q.get('category')) ? q.get('category') : '', mine: q.get('mine') === '1' }
+      const q = new URLSearchParams(location.search), st = { category: catName.has(q.get('category')) ? q.get('category') : '', mine: q.get('mine') === '1', subtag:q.get('subtag')||'' }
       const chips = h('div', { class: 'au-chips', role: 'group', 'aria-label': '分类' }), grid = h('div', { class: 'au-grid' }), more = h('button', { class: 'btn btn-ghost au-more', type: 'button', hidden: true, onclick: () => load() }, '再看一些')
       const pick = (patch) => {
         Object.assign(st, patch)
-        const s = new URLSearchParams(Object.entries({ category: st.category, mine: st.mine ? '1' : '' }).filter(([, v]) => v)).toString()
+        const s = new URLSearchParams(Object.entries({ category: st.category, subtag:st.subtag, mine: st.mine ? '1' : '' }).filter(([, v]) => v)).toString()
         history.replaceState(history.state, '', base + (s ? '?' + s : '')); draw(); next = ''; load(true)
       }
       const chip = (label, on, fn) => h('button', { class: 'au-chip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), onclick: fn }, label)
@@ -96,7 +162,7 @@ export async function mountAutumn(main, ctx) {
         const my = ++seq
         more.disabled = true
         try {
-          const r = await api(`${base}/posts?` + new URLSearchParams(Object.entries({ category: st.category, mine: st.mine ? '1' : '', before: next }).filter(([, v]) => v)))
+          const r = await api(`${base}/posts?` + new URLSearchParams(Object.entries({ category: st.category, subtag:st.subtag, mine: st.mine ? '1' : '', before: next }).filter(([, v]) => v)))
           if (left || my !== seq) return
           if (reset) grid.replaceChildren()
           grid.append(...r.items.map((p, i) => card(p, reset && i === 0 && !st.mine && r.items.length > 2)))
@@ -106,14 +172,14 @@ export async function mountAutumn(main, ctx) {
         more.disabled = false
       }
       draw()
-      body.replaceChildren(h('div', { class: 'au-bar' }, h('p', { class: 'au-intro' }, cfg.intro), h('div', { class: 'au-bar-acts' }, cfg.mod && h('a', { class: 'btn btn-ghost sm', href: base + '/reports', 'data-link': '' }, '处理举报'), h('a', { class: 'btn btn-primary sm', href: base + '/new', 'data-link': '' }, icon('pen', 'i tiny'), '写一篇'))), chips, grid, more)
+      body.replaceChildren(h('div', { class: 'au-bar' }, h('p', { class: 'au-intro' }, cfg.intro), h('div', { class: 'au-bar-acts' }, cfg.mod && h('a', { class: 'btn btn-ghost sm', href: base + '/reports', 'data-link': '' }, '处理举报'), h('a', { class: 'btn btn-primary sm', href: base + '/new', 'data-link': '' }, icon('pen', 'i tiny'), '写一篇'))), chips,subtagFilter(st.subtag,v=>pick({subtag:v})),grid,more)
       load(true)
     }
     function card(p, lead) {
       const href = `${base}/p/${p.pid}`
       return h('article', { class: `au-card c-${p.category}${lead ? ' lead' : ''}${p.cover ? ' pic' : ''}` },
-        p.cover && h('a', { class: 'au-cover' + (strict ? ' veil' : ''), href, 'data-link': '', tabindex: '-1', 'aria-hidden': 'true' }, picture(p.cover), p.media_count > 1 && h('i', null, p.media_count + ' 图')),
-        h('div', { class: 'au-card-main' }, h('span', { class: 'au-cat' }, catName.get(p.category) || ''), h('h2', null, h('a', { href, 'data-link': '' }, p.title)), p.excerpt && h('p', { class: 'au-ex' }, plain(p.excerpt)),
+        p.cover && h('a', { class: 'au-cover' + (strict ? ' au-veil' : ''), href, 'data-link': '', tabindex: '-1', 'aria-hidden': 'true' }, picture(p.cover), p.media_count > 1 && h('i', null, p.media_count + ' 图')),
+        h('div', { class: 'au-card-main' }, h('span', { class: 'au-cat' }, catName.get(p.category) || ''), h('h2', null, h('a', { href, 'data-link': '' }, p.title)),h('div',{class:'au-chips au-subtag-links'},linkedTags(p.autumn_tags,base)),p.excerpt && h('p', { class: 'au-ex' }, plain(p.excerpt)),
           p.link_count > 0 && h('span', { class: 'au-res-n' }, icon('link', 'i tiny'), `${p.link_count} 个资源`),
           h('footer', null, who(p, 22), when(p), h('span', { class: 'grow' }), h('span', { class: 'au-n' }, icon('heart', 'i tiny'), p.likes), h('span', { class: 'au-n' }, icon('chat', 'i tiny'), p.comments))))
     }
@@ -127,13 +193,13 @@ export async function mountAutumn(main, ctx) {
       like.onclick = async () => { like.disabled = true; try { Object.assign(p, await api(`${base}/posts/${pid}/like`, { method: 'PUT', body: { on: !p.liked } })); drawLike() } catch (e) { toast(e.message, 'err') } like.disabled = false }
       drawLike()
       const gallery = p.media.length > 0 && h('div', { class: 'au-pics n' + Math.min(p.media.length, 4) }, p.media.map((m, i) => {
-        const b = h('button', { type: 'button', class: strict ? 'veil' : '', 'aria-label': strict ? '点击显示图片' : '看大图', onclick: () => { if (b.classList.contains('veil')) { b.classList.remove('veil'); b.setAttribute('aria-label', '看大图') } else lightbox(p.media, i) } }, picture(m))
+        const b = h('button', { type: 'button', class: strict ? 'au-veil' : '', 'aria-label': strict ? '点击显示图片' : '看大图', onclick: () => { if (b.classList.contains('au-veil')) { b.classList.remove('au-veil'); b.setAttribute('aria-label', '看大图') } else lightbox(p.media, i) } }, picture(m))
         return b
       }))
       const comments = h('section', { class: 'au-comments', 'aria-label': '评论' })
       body.replaceChildren(h('article', { class: 'au-article c-' + p.category },
         h('a', { class: 'au-back', href: base, 'data-link': '' }, icon('chevL', 'i tiny'), '返回' + cfg.label),
-        h('header', null, h('span', { class: 'au-cat' }, catName.get(p.category) || ''), h('h1', null, p.title), h('div', { class: 'au-by' }, who(p, 30), when(p), p.mine && p.anon && h('span', { class: 'au-mine' }, '你的匿名帖，只有你看得到这个标记'))),
+        h('header', null, h('span', { class: 'au-cat' }, catName.get(p.category) || ''), h('h1', null, p.title),h('div',{class:'au-chips au-subtag-links'},linkedTags(p.autumn_tags,base)), h('div', { class: 'au-by' }, who(p, 30), when(p), p.mine && p.anon && h('span', { class: 'au-mine' }, '你的匿名帖，只有你看得到这个标记'))),
         p.body && h('div', { class: 'au-prose md' }, richText(p.body, { md: true })), gallery,
         p.links.length > 0 && h('section', { class: 'au-links', 'aria-label': '资源' }, p.links.map((l) => h('a', { class: 'au-link', href: l.url, target: '_blank', rel: 'noopener noreferrer nofollow', referrerpolicy: 'no-referrer' },
           h('span', { class: 'au-link-ic', 'aria-hidden': 'true' }, (new URL(l.url).hostname.replace(/^www\./, '')[0] || '?').toUpperCase()), h('span', { class: 'au-link-t' }, h('strong', null, l.title), l.note && h('span', null, l.note), h('small', null, new URL(l.url).hostname)), icon('ext', 'i tiny')))),
@@ -190,6 +256,7 @@ export async function mountAutumn(main, ctx) {
     function editor() {
       const rid = uuid(), shots = [], linkRows = []
       let category = cfg.categories[0][0], busy = false
+      const autumnTags=makeAutumnTagPicker()
       const title = h('input', { class: 'input au-title', maxlength: 80, placeholder: '标题', required: true, 'aria-label': '标题' })
       const ta = h('textarea', { class: 'input au-ta', rows: 14, maxlength: 20000, 'aria-label': '正文', placeholder: '写下你的体会。空一行就是新的一段；上面的按钮可以加小标题、引用和列表。' })
       const count = h('span', { class: 'muted sm' })
@@ -239,7 +306,7 @@ export async function mountAutumn(main, ctx) {
         try {
           await Promise.all(shots.map((s) => s.job))
           if (shots.some((s) => s.err)) throw new Error('有图片没传上去，请移除后重试')
-          const r = await api(`${base}/posts`, { method: 'POST', body: { request_id: rid, title: title.value, body: ta.value, category, anon: anon.checked, media: shots.map((s) => s.out),
+          const r = await api(`${base}/posts`, { method: 'POST', body: { request_id: rid, title: title.value, body: ta.value, category, autumn_tag_ids:autumnTags.value(), anon: anon.checked, media: shots.map((s) => s.out),
             links: linkRows.filter((l) => l.url.value.trim()).map((l) => ({ url: l.url.value, title: l.title.value, note: l.note.value })), ...(checks.length ? { confirms: checks.map((x) => x.i.checked), rules_version: cfg.rules_version } : {}) } })
           toast('发布了', 'ok'); navigate(`${base}/p/${r.pid}`, { replace: true })
         } catch (err) { toast(err.message, 'err'); busy = false; pub.disabled = false; pub.textContent = '发布' }
@@ -249,7 +316,7 @@ export async function mountAutumn(main, ctx) {
       h('h3', null, '图片'), h('p', { class: 'muted sm' }, '会自动去掉拍摄地点、设备等信息。'), fileIn, tray, h('h3', null, '资源'), linksEl,
       !strict && h('section', { class: 'au-notice soft' }, rulesList()),
       h('label', { class: 'au-switch' }, anon, h('span', null, '匿名发布', h('small', null, '其他人看不到是谁发的，时间只显示到天，你在这篇下面的回复显示为「匿名楼主」。仅在处理举报时，站长可以查看作者，并会留下记录。'))),
-      checks.map((x) => x.el), h('div', { class: 'row-end' }, pub)))
+      autumnTags.el, checks.map((x) => x.el), h('div', { class: 'row-end' }, pub)))
     }
     // 画到画布上重新编码：缩小体积，顺带去掉拍摄信息（服务端还会再清一次）。动图原样上传
     async function slim(f) {
@@ -274,7 +341,7 @@ export async function mountAutumn(main, ctx) {
         d.items.length ? d.items.map((r) => {
           const name = h('span', { class: 'au-mine' })
           return h('article', { class: 'au-rep' }, h('header', null, h('strong', null, r.reason), h('span', { class: 'muted' }, `${r.kind === 'post' ? '帖子' : '评论'} · 举报人 ${r.reporter} · ${fmtTime(r.at)}`), r.hidden && h('span', { class: 'au-op' }, '已先隐藏')),
-            r.note && h('p', null, '说明：', r.note), h('blockquote', null, h('b', null, r.title), h('p', null, r.body), r.media.length > 0 && h('div', { class: 'au-pics' }, r.media.map((m) => { const b = h('button', { type: 'button', class: 'veil', onclick: () => b.classList.remove('veil') }, picture(m)); return b }))),
+            r.note && h('p', null, '说明：', r.note), h('blockquote', null, h('b', null, r.title), h('p', null, r.body), r.media.length > 0 && h('div', { class: 'au-pics' }, r.media.map((m) => { const b = h('button', { type: 'button', class: 'au-veil', onclick: () => b.classList.remove('au-veil') }, picture(m)); return b }))),
             h('div', { class: 'row-end' }, r.anon && d.owner && h('button', { class: 'btn-text sm', type: 'button', onclick: async (e) => { if (!await confirm('查看这条匿名内容的作者？本次查看会留下记录。')) return; const b = e.target; try { const x = await api(`${base}/reports/${r.id}/reveal`, { method: 'POST', body: {} }); name.textContent = `作者：${x.name}（@${x.username}）`; b.remove() } catch (err) { toast(err.message, 'err') } } }, '查看匿名作者'), name, h('span', { class: 'grow' }),
               h('button', { class: 'btn btn-ghost sm', type: 'button', onclick: () => act(r, 'keep') }, '保留'), h('button', { class: 'btn btn-primary sm', type: 'button', onclick: async () => { if (await confirm('移除这条内容？不能恢复。')) act(r, 'remove') } }, '移除')))
         }) : h('div', { class: 'empty' }, h('div', { class: 'empty-title' }, '没有待处理的举报'))))

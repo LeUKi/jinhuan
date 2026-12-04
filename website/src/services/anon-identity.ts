@@ -339,11 +339,13 @@ async function legacyRoles(db: Db, gid: number, pairs: { uid: number; week: stri
 // 这些系统消息正文里没有人名，可以原样给群友看；其余一律改写
 const PLAIN_SYSTEM = new Set(['join', 'sleep_reminder', 'release_notice', 'title_raffle', 'title_raffle_open', 'redpack_due', 'chat_bot', 'ldc_question', 'ldc_game', 'ldc_cancel', 'ldc_expired'])
 // 正文或归属会暴露是谁的播报：连发送者也不显示
-const FACELESS_SYSTEM = new Set(['rank_award', 'guess_level', 'luck_level', 'huancai_draw', 'redpack_draw'])
+const FACELESS_SYSTEM = new Set(['chat_poll', 'chat_rollcall', 'rank_award', 'guess_level', 'luck_level', 'huancai_draw', 'redpack_draw'])
+// 升级播报的内部去重键包含真实用户编号，客户端不需要该编号。
+const PRIVATE_SYSTEM_REF = new Set(['guess_level', 'luck_level'])
 // 搜索正文时排除含真名的播报，否则能用真名试出对应的角色
 export const SEARCHABLE_SQL = `(x.system_kind IS NULL OR x.system_kind IN (${[...PLAIN_SYSTEM].map((k) => `'${k}'`).join(',')}))`
 export function redactSystemBody(kind: string | null | undefined, body: string) {
-  if (!kind || PLAIN_SYSTEM.has(kind)) return body
+  if (!kind || kind === 'chat_poll' || kind === 'chat_rollcall' || PLAIN_SYSTEM.has(kind)) return body
   if (kind === 'ldc_winner') {
     if (/ 首先猜中！/.test(body)) return body.replace(/^[\s\S]* 首先猜中！/, '有群友首先猜中！')
     return /^猜词已猜中 /.test(body) ? body.replace(/^(\d+)\. .* · (?=奖励核定中|[\d.]+ )/gm, '$1. 鱼友 · ') : '本轮猜词已有人猜中'
@@ -402,7 +404,7 @@ export async function finishMessages(c: Ctx, msgs: Row[]) {
     if (!isAnonGroup(m.group_id)) return out
     const s = who(m.id, m._uid)
     out.user = show(m.user, s.user_id, s.anon, snapRole(s, legacy, m.created_at))
-    out.at_me = mentions.some((x) => x.message_id === m.id && x.user_id === viewer.id)
+    out.at_me = !m.deleted && mentions.some((x) => x.message_id === m.id && x.user_id === viewer.id)
     out.anon_at = mentioned.filter((x) => x.message_id === m.id).map((x) => SERIES[x.series]?.items[x.item - 1]?.name).filter((n) => n && String(m.body).includes(n))
     if (m.reply_to) {
       const r = who(m.reply_to.id, m.reply_to._uid), kind = m.reply_to._kind
@@ -421,8 +423,9 @@ export async function finishMessages(c: Ctx, msgs: Row[]) {
     if (viewer.owner) return out
     if (m.system_kind && !m.deleted) {
       out.body = m.system_kind === 'rank_award' ? await redactDigest(db, m.system_ref, m.body) : redactSystemBody(m.system_kind, m.body)
-      if (FACELESS_SYSTEM.has(m.system_kind)) out.user = genericPerson()
     }
+    if (FACELESS_SYSTEM.has(m.system_kind)) out.user = genericPerson()
+    if (PRIVATE_SYSTEM_REF.has(m.system_kind)) out.system_ref = null
     if (Array.isArray(out.reactions)) out.reactions = out.reactions.map((r: Row) => ({ ...r, who: [] }))
     out.at_read = null // 键是被 @ 的用户名，会泄露身份
     if (out.redpack?.draw) out.redpack = { ...out.redpack, draw: hideRoster(out.redpack.draw) }
@@ -480,24 +483,37 @@ export async function rewriteOutgoing(c: Ctx, gid: number, body: string) {
   return body
 }
 // 「@角色名」→ 现在持有这个角色的人
-export async function mentionTargets(db: Db, gid: number, body: string): Promise<{ user_id: number; series: string; item: number }[]> {
+type MentionTarget = { user_id: number; series: string; item: number }
+export async function mentionTargets(db: Db, gid: number, body: string): Promise<MentionTarget[]> {
   if (!isAnonGroup(gid) || !/[@＠]/.test(body)) return []
   let text = body.replace(/\[quote[^\]]*\][\s\S]*?\[\/quote\]/g, ' ').replace(/＠/g, '@')
   const rows = await all(db, 'SELECT user_id,series,item FROM anon_identities WHERE group_id=?', gid)
   const name = (r: Row) => SERIES[r.series]?.items[r.item - 1]?.name || ''
-  const out: { user_id: number; series: string; item: number }[] = []
+  const out: MentionTarget[] = []
   for (const r of rows.filter(name).sort((a, b) => name(b).length - name(a).length)) {
     const token = '@' + name(r)
-    if (text.includes(token)) { out.push(r as { user_id: number; series: string; item: number }); text = text.split(token).join(' ') }
+    if (text.includes(token)) { out.push(r as MentionTarget); text = text.split(token).join(' ') }
     if (out.length >= 20) break
   }
   return out
 }
-export const mentionStatements = (db: Db, mid: number, list: { user_id: number; series: string; item: number }[]) => [
+export const mentionStatements = (db: Db, mid: number, list: MentionTarget[]) => [
   db.prepare('DELETE FROM anon_mentions WHERE message_id=?').bind(mid),
   db.prepare('DELETE FROM anon_mention_names WHERE message_id=?').bind(mid),
   ...list.flatMap((x) => [db.prepare('INSERT OR IGNORE INTO anon_mentions(message_id,user_id) VALUES(?,?)').bind(mid, x.user_id), db.prepare('INSERT OR IGNORE INTO anon_mention_names(message_id,series,item) VALUES(?,?,?)').bind(mid, x.series, x.item)]),
 ]
+export function insertNewMessageMentions(db: Db, gid: number, list: MentionTarget[]) {
+  if (!list.length) return []
+  const mentions = JSON.stringify(list)
+  // 同批内该群刚插入的消息编号最大；后续表的插入可能已改写 last_insert_rowid()。
+  const source = 'FROM (SELECT MAX(id) AS id FROM chat_messages WHERE group_id=?1) m CROSS JOIN json_each(?2) j'
+  return [
+    db.prepare(`INSERT OR IGNORE INTO anon_mentions(message_id,user_id)
+      SELECT m.id,json_extract(j.value,'$.user_id') ${source}`).bind(gid, mentions),
+    db.prepare(`INSERT OR IGNORE INTO anon_mention_names(message_id,series,item)
+      SELECT m.id,json_extract(j.value,'$.series'),json_extract(j.value,'$.item') ${source}`).bind(gid, mentions),
+  ]
+}
 
 // ---------- 成员列表 ----------
 // 普通群友看到的：实名的人（没开匿名、进群不满 3 天、本周实名发过言）+ 本周匿名发过言、现在有角色的人。

@@ -45,3 +45,8 @@ a{color:var(--o-accent)}
 .oauth-row .oauth-btn{padding:6px 14px;font-size:14px}
 code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
 [hidden]{display:none!important}
+.oauth-rules{border:1px solid var(--o-line);border-radius:12px;padding:6px 14px 12px;margin:16px 0 4px}
+.oauth-rules legend{font-weight:600;padding:0 6px}
+.oauth-checks{display:flex;flex-wrap:wrap;gap:6px 14px}
+.oauth-checks label,.oauth-form label.oauth-inline{display:inline-flex;align-items:center;gap:6px;font-weight:400;margin:6px 0 0}
+.oauth-checks input,.oauth-form label.oauth-inline input{width:auto}
