@@ -777,7 +777,7 @@ export async function mountDraw(main, ctx) {
       h('p', null, `传说棱镜包（保底 SSR+，UR ${l.UR}%+）：达到 Lv ${lvs} 时可在「市场」免费领取！璀璨鎏金包保底 SR+（SSR ${g.SSR}%+）。`),
       h('p', null, `防重抽机制：每次抽到对应稀有度时，优先必出尚未拥有的新卡（同包多连优先不重复），直到该卡包当前稀有度的图鉴全部集齐为止。`),
       h('p', null, `全池共享 ${catalog.pity_ssr_limit} 抽小保底（当前 ${home.player.pity_ssr}/${catalog.pity_ssr_limit}）；卡包张数（如 1 / 3 / 5 / 10 张）由卡包自身属性决定。`),
-      h('p', null, `尽欢群像与卡包工坊：只收录主动加入卡池、且没有在 1 群开匿名的群友，默认不加入；随时可以退出，退出后已抽出的旧卡也会隐藏你的名字和头像。前往「创意工坊」可配置自己的 N~UR 卡面、新建/复制二创卡包。`),
+      h('p', null, `尽欢群像与卡包工坊：只收录主动加入卡池的群友（默认不加入，无需关闭 1 群匿名聊天）；随时可以退出，退出后已抽出的旧卡也会隐藏你的名字和头像。前往「创意工坊」可配置自己的 N~UR 卡面、新建/复制二创卡包。`),
       h('div', { style: 'margin-top:12px;padding-top:12px;border-top:1px solid #e6decb;display:flex;align-items:center;justify-content:space-between;gap:10px' },
         h('span', { style: 'font-size:12px;color:#7a7080' }, home.player.opt_out ? '你当前不在尽欢群像卡池（默认不加入）' : '你已加入尽欢群像卡池'),
         h('button', {
@@ -1789,8 +1789,8 @@ export async function mountDraw(main, ctx) {
         const poolStatus = data.me.opt_out
           ? '未加入尽欢群像卡池（默认不加入，加入后其他人才能抽到你）'
           : data.me.in_outer_pool
-            ? (data.me.is_owner ? '站长 / 群主 · 已在群像卡池中' : '已在群像卡池中')
-            : '已选择加入，但暂未进池（需在 1 群且没有开匿名）'
+            ? (data.me.is_owner ? '站长 / 群主 · 已在群像卡池中' : '已在群像卡池中（不影响外群匿名聊天）')
+            : '已选择加入，但暂未进池（需先加入默认外群）'
 
         const optBtn = h('button', {
           type: 'button',
@@ -2660,7 +2660,7 @@ export async function mountDraw(main, ctx) {
       } else if (mineTab === 'submit') {
         const searchIn = h('input', {
           class: 'dr-mine-input', value: mineQuery,
-          placeholder: '搜索外群实名群友昵称或用户名（匿名群友不会出现）…',
+          placeholder: '搜索已加入群像卡池的群友昵称或用户名…',
         })
         const listBox = h('div', { class: 'dr-mine-members' }, h('span', { class: 'dr-mine-hint' }, '正在读取外群实名群友…'))
         const formBox = h('div', { class: 'dr-mine-subform' })

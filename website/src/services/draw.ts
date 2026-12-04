@@ -143,14 +143,12 @@ export async function resolveDrawOwnerIds(db: D1Database, base?: string | number
   return [...set]
 }
 
-// 尽欢群像卡池（审查修复）：只收录主动加入（draw_opt_in）的人，默认不加入。
-// 1 群里当前开着匿名的人一律不进池，站长/群主也一样（原版站长绕过匿名判断）；退出（draw_opt_out）、被 1 群封禁、停用、已合并退休的不进池。
-// 进池的人必须是 1 群成员；站长/群主不在 1 群时也可以主动加入。
+// 尽欢群像卡池：只收录主动加入（draw_opt_in）的 1 群成员（默认不加入，不强制关闭 1 群匿名聊天）。
+// 退出（draw_opt_out）、被 1 群封禁、停用、已合并退休的不进池；站长/群主不在 1 群时也可以主动加入。
 // ?1 = 站长 id 列表 JSON
 const POOL_WHERE = `u.kind='user' AND u.disabled=0
   AND EXISTS(SELECT 1 FROM draw_opt_in i WHERE i.user_id=u.id)
   AND NOT EXISTS(SELECT 1 FROM draw_opt_out o WHERE o.user_id=u.id)
-  AND NOT EXISTS(SELECT 1 FROM anon_members am WHERE am.group_id=${OUTER_GROUP_ID} AND am.user_id=u.id AND am.anon<>0)
   AND NOT EXISTS(SELECT 1 FROM chat_bans cb WHERE cb.group_id=${OUTER_GROUP_ID} AND cb.user_id=u.id)
   AND NOT EXISTS(SELECT 1 FROM account_retirements ar WHERE ar.source_id=u.id)
   AND (EXISTS(SELECT 1 FROM chat_members cm WHERE cm.group_id=${OUTER_GROUP_ID} AND cm.user_id=u.id) OR u.id IN (SELECT value FROM json_each(?1)))`
@@ -171,7 +169,7 @@ export async function countOuterGroupPool(db: D1Database, ownerIds: number[]): P
   return Number(row?.n ?? 0)
 }
 
-// 这些人现在还能以实名出现在卡面上吗：已抽出的旧卡在展示时也要重新判断（退出、开匿名、被封后旧卡不再显示真名和头像）
+// 这些人现在还能以实名出现在卡面上吗：已抽出的旧卡在展示时也要重新判断（退出、被封、停用后旧卡不再显示真名和头像）
 export async function eligiblePoolIds(db: D1Database, ids: number[], ownerIds: number[]): Promise<Set<number>> {
   if (!ids.length) return new Set()
   const rows = (await db.prepare(
