@@ -1,7 +1,7 @@
 // 「抽一下」前端主模块：照 100bcards.com 的最终版「白桌面 + 印刷卡纸」重做卡面、卡包与分级演出。
 // 结构/动效移植点：卡牌 cqi 排版与 reveal-0..4、SSR 星光、UR 虹彩/全息膜、卡堆与左右滑动、WebGL 卡包撕口。
 import { serializeDrawCard } from '/draw-card-embed.js?v=20261204b'
-import { drawCardForeground, getThemeBackdropUrl, getPaperGrainDataUrl } from '/draw-art.js?v=20261204b'
+import { drawCardForeground, getThemeBackdropUrl, getPaperGrainDataUrl } from '/draw-art.js?v=20261204c'
 import { createPack3D, packThumbDataUrl, renderMiniPack } from '/draw-pack3d.js?v=20261204c'
 import { createDrawFx, TIER_COLORS, DOT_COLORS } from '/draw-fx.js?v=20261204b'
 import { avatarImage } from '/avatar-view.js?v=20261204b'
@@ -13,6 +13,29 @@ const SSR_EFFECT_END = 8400
 const UR_EFFECT_END = 10200
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const uuid = () => crypto.randomUUID?.() || ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16))
+
+// 规范化用户粘贴的站内图片地址（兼容复制完整同站地址 https://52dmeme.com/img/... 与 #av=... 裁剪参数）
+function normalizeLocalImgUrl(raw) {
+  let s = String(raw ?? '').trim()
+  if (!s) return ''
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s)
+      if (u.origin === location.origin && !u.search) s = u.pathname + u.hash
+    } catch { /* 保留原值让校验提示错误 */ }
+  }
+  return s
+}
+
+function isSafeLocalImgUrl(raw) {
+  const s = normalizeLocalImgUrl(raw)
+  if (!s) return true
+  if (s.includes('..') || s.includes('//')) return false
+  if (/^\/img\/a\/\d{4}\/\d{2}\/[a-f0-9]{24}\.(?:gif|webp|png|jpg)(?:#av=\d{1,4},\d{1,4},(?:0|90|180|270),[\d.]{1,8},[\d.]{1,8},[\d.]{1,8})?$/.test(s)) return true
+  if (/^\/img\/[A-Za-z0-9][A-Za-z0-9._\-/]*$/.test(s) && !/^\/img\/[dqx]\//.test(s)) return true
+  if (/^\/draw-bg\/[a-z]+\.webp$/.test(s)) return true
+  return false
+}
 
 // 轻量 WebAudio 合成音效（铝箔撕裂 + 分级稀有度和弦）
 function createAudio() {
@@ -204,7 +227,7 @@ function buildCardView(card, statNames, h, opts = {}) {
     bgEl,
     (() => { const cv = h('canvas', { class: 'dr-art-sprite', 'aria-hidden': 'true' }); drawCardForeground(cv, card); return cv })(),
   )
-  if (card.theme === 'jinhuan') {
+  if (card.theme === 'jinhuan' || card.avatar) {
     const initial = (card.name || '欢').slice(0, 1)
     let avNode
     if (card.avatar) {
@@ -458,7 +481,7 @@ export async function inspectDrawCardDialog(cardId, { api, h, toast }) {
     document.head.append(h('link', { id: 'draw-ref-styles', rel: 'stylesheet', href: '/draw-ref.css?v=20261203f' }))
   }
   if (!document.getElementById('draw-ref-bridge')) {
-    document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261204e' }))
+    document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261204f' }))
   }
   const d = h('dialog', { class: 'dr-dialog dr-card-sheet', 'aria-label': '卡牌详情' })
   const body = h('div', { class: 'dr-dialog-body' }, h('p', null, '正在取出卡面…'))
@@ -1598,8 +1621,23 @@ export async function mountDraw(main, ctx) {
               h('article', { class: `dr-binder-card dr-rarity-frame r-${c.rarity}`, style: `--i:${Math.min(i, 12)}` },
                 h('button', { type: 'button', class: 'dr-binder-open', onclick: () => openCard(c) },
                   h('span', { class: 'dr-thumb' },
-                    h('img', { src: getThemeBackdropUrl(c.theme), alt: '', draggable: 'false' }),
+                    (() => {
+                      const fb = getThemeBackdropUrl(c.bg_theme || c.theme)
+                      const img = h('img', { src: c.custom_bg || fb, alt: '', draggable: 'false' })
+                      if (c.custom_bg) img.addEventListener('error', () => { img.src = fb }, { once: true })
+                      return img
+                    })(),
                     (() => { const cv = h('canvas', { 'aria-hidden': 'true' }); drawCardForeground(cv, c); return cv })(),
+                    (c.theme === 'jinhuan' || c.avatar) && (() => {
+                      const initial = (c.name || '欢').slice(0, 1)
+                      let avNode
+                      if (c.avatar) {
+                        avNode = avatarImage(h, c.avatar, c.name, 40, 'dr-thumb-av')
+                        const imgEl = avNode.tagName === 'IMG' ? avNode : avNode.querySelector('img')
+                        if (imgEl) imgEl.addEventListener('error', () => avNode.replaceWith(h('span', { class: 'dr-thumb-av-ph' }, initial)))
+                      } else avNode = h('span', { class: 'dr-thumb-av-ph' }, initial)
+                      return h('span', { class: 'dr-thumb-av-wrap' }, avNode)
+                    })(),
                     h('span', { class: 'dr-portrait-meta binder-portrait-meta' },
                       h('span', { class: 'dr-serial' }, `NO. ${String(c.serial || 0).padStart(9, '0')}`),
                       h('span', { class: `card-grade r-${c.rarity}` }, c.is_owner_card ? '固' : c.rarity))),
@@ -1775,6 +1813,82 @@ export async function mountDraw(main, ctx) {
 
       const body = h('div', { class: 'dr-mine-body' })
 
+      const makeImgInputField = ({ value, placeholder, label, onChange }) => {
+        const input = h('input', {
+          class: 'dr-mine-input', maxlength: 400, value: value || '',
+          placeholder,
+        })
+        const errEl = h('small', { class: 'dr-img-err', hidden: true })
+        const syncState = (raw) => {
+          const trimmed = String(raw ?? '').trim()
+          clearBtn.hidden = !trimmed
+          if (trimmed && !isSafeLocalImgUrl(trimmed)) {
+            errEl.textContent = '仅支持本站图片（/img/... 或同站链接），暂不支持外站链接，可直接点右侧「上传图片」'
+            errEl.hidden = false
+          } else {
+            errEl.textContent = ''
+            errEl.hidden = true
+          }
+        }
+        const clearBtn = h('button', {
+          type: 'button', class: 'dr-mine-ghost-btn dr-img-clear',
+          hidden: !String(value || '').trim(),
+          onclick: () => {
+            input.value = ''
+            syncState('')
+            onChange('')
+          },
+        }, '清空')
+        const fileIn = h('input', {
+          type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', hidden: true,
+          onchange: async (e) => {
+            const file = e.currentTarget.files?.[0]
+            e.currentTarget.value = ''
+            if (!file) return
+            if (file.size > 5 * 1024 * 1024) { toast(`${label}不能超过 5 MB`, 'err'); return }
+            upBtn.disabled = true
+            upBtn.textContent = '上传中…'
+            try {
+              const fd = new FormData()
+              fd.set('file', file)
+              fd.set('for', 'avatar')
+              fd.set('nonce', uuid().replace(/-/g, '').slice(0, 24))
+              const res = await api('/uploads', { method: 'POST', body: fd })
+              if (!res?.url) throw new Error('上传未返回图片地址')
+              input.value = res.url
+              syncState(res.url)
+              onChange(res.url)
+              toast(`${label}已上传，记得点保存生效`, 'ok')
+            } catch (err) {
+              toast(err.message || '图片上传失败', 'err')
+            } finally {
+              upBtn.disabled = false
+              upBtn.textContent = '上传图片'
+            }
+          },
+        })
+        const upBtn = h('button', {
+          type: 'button', class: 'dr-mine-ghost-btn dr-img-up',
+          onclick: () => fileIn.click(),
+        }, '上传图片')
+        input.addEventListener('input', (e) => {
+          const raw = e.currentTarget.value
+          const norm = normalizeLocalImgUrl(raw)
+          if (norm !== raw && raw.trim().startsWith('http')) e.currentTarget.value = norm
+          syncState(norm)
+          onChange(norm)
+        })
+        syncState(value)
+        const setValue = (v) => {
+          input.value = v || ''
+          syncState(v || '')
+        }
+        const el = h('div', { class: 'dr-img-field' },
+          h('div', { class: 'dr-img-row' }, input, upBtn, clearBtn, fileIn),
+          errEl)
+        return { el, input, setValue }
+      }
+
       if (mineTab === 'profile') {
         const av = data.me.avatar
           ? avatarImage(h, data.me.avatar, data.me.name, 46, 'dr-mine-av')
@@ -1932,15 +2046,28 @@ export async function mountDraw(main, ctx) {
               onclick: () => { f.bg_theme = key; f.custom_bg = ''; renderEditor(); renderRarityBar(); refreshPreview() },
             }, h('img', { src: getThemeBackdropUrl(key), alt: label, loading: 'lazy' }), h('span', null, label))))
 
-          const customBgIn = h('input', {
-            class: 'dr-mine-input', maxlength: 400, value: f.custom_bg,
-            placeholder: '自定义背景图（选填，只支持站内图片地址 /img/...）',
-            oninput: (e) => { f.custom_bg = e.currentTarget.value; renderRarityBar(); refreshPreview() },
+          const customBgField = makeImgInputField({
+            value: f.custom_bg,
+            label: '自定义背景图',
+            placeholder: '选填：上传本地图片，或粘贴本站图片地址（/img/...）',
+            onChange: (val) => {
+              f.custom_bg = val
+              bgGrid.querySelectorAll('.dr-mine-bg-opt').forEach((btn, i) => {
+                btn.classList.toggle('on', BG_CHOICES[i]?.[0] === f.bg_theme && !f.custom_bg.trim())
+              })
+              renderRarityBar()
+              refreshPreview()
+            },
           })
-          const customAvIn = h('input', {
-            class: 'dr-mine-input', maxlength: 400, value: f.custom_avatar,
-            placeholder: '自定义该形态头像/立绘 URL（留空默认用你的真实头像）',
-            oninput: (e) => { f.custom_avatar = e.currentTarget.value; renderRarityBar(); refreshPreview() },
+          const customAvField = makeImgInputField({
+            value: f.custom_avatar,
+            label: '自定义形态头像',
+            placeholder: '选填：上传本地图片，或粘贴本站图片地址（留空用默认头像）',
+            onChange: (val) => {
+              f.custom_avatar = val
+              renderRarityBar()
+              refreshPreview()
+            },
           })
 
           const palRow = h('div', { class: 'dr-mine-pals' },
@@ -2025,8 +2152,8 @@ export async function mountDraw(main, ctx) {
               h('div', { class: 'dr-mine-sec-head' }, h('strong', null, '卡面视觉配置'), syncVisualBtn),
               h('div', { class: 'dr-mine-label' }, h('span', null, '选择微缩像素场景底图'), bgGrid),
               h('div', { class: 'dr-mine-label' }, h('span', null, '卡面光环配色'), palRow),
-              h('label', { class: 'dr-mine-label' }, '自定义背景图 URL（可选）', customBgIn),
-              h('label', { class: 'dr-mine-label' }, '自定义形态头像 / 立绘 URL（可选）', customAvIn)),
+              h('div', { class: 'dr-mine-label' }, h('span', null, '自定义背景图（可选）'), customBgField.el),
+              h('div', { class: 'dr-mine-label' }, h('span', null, '自定义形态头像 / 立绘（可选）'), customAvField.el)),
             h('div', { class: 'dr-mine-card dr-mine-form' },
               h('div', { class: 'dr-mine-sec-head' },
                 h('strong', null, `${r} 形态专属天赋池（不限数量，可自选稀有度）`),
@@ -2042,8 +2169,22 @@ export async function mountDraw(main, ctx) {
               const payloadForms = {}
               for (const rk of catalog.rarities) {
                 const f = draftForms[rk]
+                const bg = normalizeLocalImgUrl(f.custom_bg)
+                const av = normalizeLocalImgUrl(f.custom_avatar)
+                if (!isSafeLocalImgUrl(bg)) {
+                  saveBtn.disabled = false
+                  toast(`${rk} 形态自定义背景仅支持本站图片或点「上传图片」本地上传`, 'err')
+                  return
+                }
+                if (!isSafeLocalImgUrl(av)) {
+                  saveBtn.disabled = false
+                  toast(`${rk} 形态自定义头像仅支持本站图片或点「上传图片」本地上传`, 'err')
+                  return
+                }
                 payloadForms[rk] = {
                   ...f,
+                  custom_bg: bg,
+                  custom_avatar: av,
                   talents: f.talents.filter((t) => String(t.name || '').trim()),
                 }
               }
@@ -2540,8 +2681,27 @@ export async function mountDraw(main, ctx) {
           const cEraIn = h('input', { class: 'dr-mine-input', maxlength: 28, value: cDraft.era, placeholder: '出处 / 时代（如：尽欢名场面 / 赛博纪元）', oninput: (e) => { cDraft.era = e.currentTarget.value; refreshCardPreview() } })
           const cQuoteIn = h('input', { class: 'dr-mine-input', maxlength: 80, value: cDraft.quote, placeholder: '招牌台词 / 名梗语录（选填，80字内）', oninput: (e) => { cDraft.quote = e.currentTarget.value; refreshCardPreview() } })
           const cBlurbIn = h('input', { class: 'dr-mine-input', maxlength: 80, value: cDraft.blurb, placeholder: '角色简介（80字内）', oninput: (e) => { cDraft.blurb = e.currentTarget.value; refreshCardPreview() } })
-          const cBgIn = h('input', { class: 'dr-mine-input', maxlength: 400, value: cDraft.custom_bg, placeholder: '自定义背景图（选填，只支持站内图片地址 /img/...）', oninput: (e) => { cDraft.custom_bg = e.currentTarget.value; refreshCardPreview() } })
-          const cAvIn = h('input', { class: 'dr-mine-input', maxlength: 400, value: cDraft.custom_avatar, placeholder: '自定义角色头像 / 立绘（选填，只支持站内图片地址 /img/...）', oninput: (e) => { cDraft.custom_avatar = e.currentTarget.value; refreshCardPreview() } })
+          const cBgField = makeImgInputField({
+            value: cDraft.custom_bg,
+            label: '自定义背景图',
+            placeholder: '选填：上传本地图片，或粘贴本站图片地址（/img/...）',
+            onChange: (val) => {
+              cDraft.custom_bg = val
+              cBgGrid.querySelectorAll('.dr-mine-bg-opt').forEach((btn, i) => {
+                btn.classList.toggle('on', BG_CHOICES[i]?.[0] === cDraft.bg_theme && !cDraft.custom_bg.trim())
+              })
+              refreshCardPreview()
+            },
+          })
+          const cAvField = makeImgInputField({
+            value: cDraft.custom_avatar,
+            label: '自定义头像 / 立绘',
+            placeholder: '选填：上传本地图片，或粘贴本站图片地址（/img/...）',
+            onChange: (val) => {
+              cDraft.custom_avatar = val
+              refreshCardPreview()
+            },
+          })
 
           const cRarWrap = h('div', { class: 'dr-filters', style: 'margin:0' })
           const cBgGrid = h('div', { class: 'dr-mine-bg-grid' })
@@ -2556,7 +2716,7 @@ export async function mountDraw(main, ctx) {
             }, rk)))
             cBgGrid.replaceChildren(...BG_CHOICES.map(([k, lbl]) => h('button', {
               type: 'button', class: 'dr-mine-bg-opt' + (cDraft.bg_theme === k && !cDraft.custom_bg.trim() ? ' on' : ''),
-              onclick: () => { cDraft.bg_theme = k; cDraft.custom_bg = ''; cBgIn.value = ''; renderCardControls(); refreshCardPreview() },
+              onclick: () => { cDraft.bg_theme = k; cDraft.custom_bg = ''; cBgField.setValue(''); renderCardControls(); refreshCardPreview() },
             }, h('img', { src: getThemeBackdropUrl(k), alt: lbl, loading: 'lazy' }), h('span', null, lbl))))
             cPalRow.replaceChildren(
               h('button', { type: 'button', class: 'dr-mine-pal-opt' + (cDraft.palette_idx < 0 ? ' on' : ''), onclick: () => { cDraft.palette_idx = -1; renderCardControls(); refreshCardPreview() } }, '默认'),
@@ -2597,11 +2757,15 @@ export async function mountDraw(main, ctx) {
             type: 'button', class: 'dr-mine-save-btn',
             onclick: async () => {
               if (!cDraft.name.trim()) { toast('先填个角色名称吧', 'err'); return }
+              const cleanBg = normalizeLocalImgUrl(cDraft.custom_bg)
+              const cleanAv = normalizeLocalImgUrl(cDraft.custom_avatar)
+              if (!isSafeLocalImgUrl(cleanBg)) { toast('自定义背景图仅支持本站图片或点「上传图片」本地上传', 'err'); return }
+              if (!isSafeLocalImgUrl(cleanAv)) { toast('自定义头像 / 立绘仅支持本站图片或点「上传图片」本地上传', 'err'); return }
               saveCardBtn.disabled = true
               try {
                 const res = await api('/draw/custom-cards', {
                   method: 'POST',
-                  body: { ...cDraft, pack_id: wsCardPackId, talents: cDraft.talents.filter((t) => String(t.name || '').trim()) },
+                  body: { ...cDraft, custom_bg: cleanBg, custom_avatar: cleanAv, pack_id: wsCardPackId, talents: cDraft.talents.filter((t) => String(t.name || '').trim()) },
                 })
                 await refreshCatalog()
                 wsEditCardId = res.card.id
@@ -2633,8 +2797,8 @@ export async function mountDraw(main, ctx) {
               h('div', { class: 'dr-mine-sec-head' }, h('strong', null, '卡面视觉与背景')),
               h('div', { class: 'dr-mine-label' }, h('span', null, '场景底图'), cBgGrid),
               h('div', { class: 'dr-mine-label' }, h('span', null, '光环配色'), cPalRow),
-              h('label', { class: 'dr-mine-label' }, '自定义背景 URL（选填）', cBgIn),
-              h('label', { class: 'dr-mine-label' }, '自定义头像 / 立绘 URL（选填）', cAvIn)),
+              h('div', { class: 'dr-mine-label' }, h('span', null, '自定义背景图（选填）'), cBgField.el),
+              h('div', { class: 'dr-mine-label' }, h('span', null, '自定义头像 / 立绘（选填）'), cAvField.el)),
             h('div', { class: 'dr-mine-card dr-mine-form' },
               h('div', { class: 'dr-mine-sec-head' }, h('strong', null, '专属天赋池（不限条数，每条可自选 N~UR 稀有度）')),
               cTalWrap))

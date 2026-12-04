@@ -428,12 +428,52 @@ const cleanBgTheme = (raw: unknown): ThemeKey => {
 
 // 卡面图片只收站内图片（审查修复）：原版放行任意 https 地址，等于让任何人往所有抽到这张卡的人页面里塞外链图片（追踪像素 / 不良图片），
 // 站内路径的正则还允许 ../ 跳到别的接口。
-export const cleanSafeImgUrl = (raw: unknown): string => {
-  const s = String(raw ?? '').trim().slice(0, 300)
+// 兼容用户复制同站完整地址（如 https://52dmeme.com/img/...）以及带 #av=... 裁剪参数的站内头像地址。
+export const cleanSafeImgUrl = (raw: unknown, allowedOrigin?: string): string => {
+  let s = String(raw ?? '').trim().slice(0, 400)
+  if (!s) return ''
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s)
+      if (!allowedOrigin || u.origin !== allowedOrigin || u.search) return ''
+      s = u.pathname + u.hash
+    } catch {
+      return ''
+    }
+  }
+  s = s.slice(0, 300)
   if (!s || s.includes('..') || s.includes('//')) return ''
+  if (/^\/img\/a\/\d{4}\/\d{2}\/[a-f0-9]{24}\.(?:gif|webp|png|jpg)(?:#av=\d{1,4},\d{1,4},(?:0|90|180|270),[\d.]{1,8},[\d.]{1,8},[\d.]{1,8})?$/.test(s)) return s
   if (/^\/img\/[A-Za-z0-9][A-Za-z0-9._\-/]*$/.test(s) && !/^\/img\/[dqx]\//.test(s)) return s
   if (/^\/draw-bg\/[a-z]+\.webp$/.test(s)) return s
   return ''
+}
+
+export function validateSafeImgUrl(raw: unknown, label: string, allowedOrigin?: string): string {
+  const trimmed = String(raw ?? '').trim()
+  if (!trimmed) return ''
+  const cleaned = cleanSafeImgUrl(trimmed, allowedOrigin)
+  if (!cleaned) {
+    throw new DrawGameError(`${label}仅支持本站图片地址（/img/... 或同站链接），也可以直接点击「上传图片」本地上传`, 400)
+  }
+  return cleaned
+}
+
+export async function claimDrawImageUploads(db: D1Database, uid: number, urls: string[]): Promise<void> {
+  const keys = [...new Set(
+    urls
+      .filter((u) => typeof u === 'string' && u.startsWith('/img/'))
+      .map((u) => u.slice(5).split('#')[0])
+      .filter((k) => k && !/^[dqx]\//.test(k)),
+  )]
+  if (!keys.length) return
+  try {
+    await db.prepare(
+      `UPDATE uploads SET used=1 WHERE user_id=? AND used=0 AND key IN (SELECT value FROM json_each(?))`,
+    ).bind(uid, JSON.stringify(keys)).run()
+  } catch {
+    // 兼容未建 uploads 表的轻量单测库
+  }
 }
 
 export function emptyFormConfig(): MemberFormConfig {
@@ -478,7 +518,11 @@ export function parseCustomTalents(raw: unknown, defaultRarity: Rarity = 'R'): M
   return out
 }
 
-export function parseMemberForms(rawForms: unknown, legacy?: { title?: string; quote?: string; talents?: MemberCustomTalent[] }): Record<Rarity, MemberFormConfig> {
+export function parseMemberForms(
+  rawForms: unknown,
+  legacy?: { title?: string; quote?: string; talents?: MemberCustomTalent[] },
+  opts?: { allowedOrigin?: string; strictImg?: boolean },
+): Record<Rarity, MemberFormConfig> {
   const forms = emptyFormsMap()
   let obj: Record<string, unknown> = {}
   if (typeof rawForms === 'string') {
@@ -494,13 +538,19 @@ export function parseMemberForms(rawForms: unknown, legacy?: { title?: string; q
     hasAnyForm = true
     const rec = raw as Record<string, unknown>
     const pIdx = Number(rec.palette_idx)
+    const customBg = opts?.strictImg
+      ? validateSafeImgUrl(rec.custom_bg, `${r} 形态自定义背景`, opts.allowedOrigin)
+      : cleanSafeImgUrl(rec.custom_bg, opts?.allowedOrigin)
+    const customAv = opts?.strictImg
+      ? validateSafeImgUrl(rec.custom_avatar, `${r} 形态自定义头像`, opts.allowedOrigin)
+      : cleanSafeImgUrl(rec.custom_avatar, opts?.allowedOrigin)
     forms[r] = {
       title: cleanInlineText(rec.title, 18),
       blurb: cleanInlineText(rec.blurb, 80),
       quote: cleanInlineText(rec.quote, 80),
       bg_theme: cleanBgTheme(rec.bg_theme),
-      custom_bg: cleanSafeImgUrl(rec.custom_bg),
-      custom_avatar: cleanSafeImgUrl(rec.custom_avatar),
+      custom_bg: customBg,
+      custom_avatar: customAv,
       palette_idx: Number.isInteger(pIdx) && pIdx >= 0 && pIdx < JINHUAN_USER_PALETTES.length ? pIdx : -1,
       talents: parseCustomTalents(rec.talents, r),
     }
@@ -1563,6 +1613,7 @@ export async function saveDrawMemberProfile(
   ownerIds: number[],
   input: { title?: unknown; quote?: unknown; talents?: unknown; forms?: unknown },
   t: number,
+  allowedOrigin?: string,
 ): Promise<MemberProfile> {
   const canEdit = actorUid === targetUid || isAdmin || ownerIds.includes(actorUid)
   if (!canEdit) throw new DrawGameError('只能编辑自己的卡面；想给群友写梗请走投稿', 403)
@@ -1581,12 +1632,17 @@ export async function saveDrawMemberProfile(
   const legacyQuote = cleanInlineText(input.quote, 80)
   const legacyTalents = parseCustomTalents(input.talents, 'R')
   const forms = input.forms
-    ? parseMemberForms(input.forms)
+    ? parseMemberForms(input.forms, undefined, { allowedOrigin, strictImg: true })
     : parseMemberForms(null, { title: legacyTitle, quote: legacyQuote, talents: legacyTalents })
   for (const r of RARITIES) forms[r].talents = keepSigned(forms[r].talents)
   const legacyTalentsSafe = keepSigned(legacyTalents)
   const summaryTitle = legacyTitle || forms.N.title || forms.R.title || forms.UR.title || ''
   const summaryQuote = legacyQuote || forms.N.quote || forms.R.quote || forms.UR.quote || ''
+  await claimDrawImageUploads(
+    db,
+    actorUid,
+    RARITIES.flatMap((r) => [forms[r].custom_bg, forms[r].custom_avatar]),
+  )
   await db.prepare(
     `INSERT INTO draw_member_profiles(user_id,custom_title,custom_quote,custom_talents,forms_json,updated_at,updated_by)
      VALUES(?,?,?,?,?,?,?)
