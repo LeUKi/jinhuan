@@ -143,28 +143,40 @@ export async function resolveDrawOwnerIds(db: D1Database, base?: string | number
   return [...set]
 }
 
-// 尽欢群像卡池：只收录主动加入（draw_opt_in）的 1 群成员（默认不加入，不强制关闭 1 群匿名聊天）。
-// 退出（draw_opt_out）、被 1 群封禁、停用、已合并退休的不进池；站长/群主不在 1 群时也可以主动加入。
-// ?1 = 站长 id 列表 JSON
-const POOL_WHERE = `u.kind='user' AND u.disabled=0
-  AND EXISTS(SELECT 1 FROM draw_opt_in i WHERE i.user_id=u.id)
+// 尽欢群像卡池：外群（group_id=1）成员与站长/群主默认加入（不强制关闭 1 群匿名聊天），随时可一键退出（draw_opt_out）。
+// 主动退出、被 1 群封禁、停用、已合并退休的不进池。
+const POOL_USER_WHERE = `u.kind='user' AND u.disabled=0
   AND NOT EXISTS(SELECT 1 FROM draw_opt_out o WHERE o.user_id=u.id)
   AND NOT EXISTS(SELECT 1 FROM chat_bans cb WHERE cb.group_id=${OUTER_GROUP_ID} AND cb.user_id=u.id)
-  AND NOT EXISTS(SELECT 1 FROM account_retirements ar WHERE ar.source_id=u.id)
+  AND NOT EXISTS(SELECT 1 FROM account_retirements ar WHERE ar.source_id=u.id)`
+
+// ?1 = 站长 id 列表 JSON
+const POOL_WHERE = `${POOL_USER_WHERE}
   AND (EXISTS(SELECT 1 FROM chat_members cm WHERE cm.group_id=${OUTER_GROUP_ID} AND cm.user_id=u.id) OR u.id IN (SELECT value FROM json_each(?1)))`
 
 export async function loadOuterGroupPool(db: D1Database, ownerIds: number[]): Promise<SiteMemberRow[]> {
   return (await db.prepare(
-    `SELECT u.id,u.username,u.name,u.nick,u.avatar,u.created_at
-     FROM draw_opt_in oi JOIN users u ON u.id=oi.user_id
-     WHERE ${POOL_WHERE}
-     ORDER BY u.last_seen DESC, u.id ASC LIMIT 5000`,
+    `SELECT id,username,name,nick,avatar,created_at FROM (
+       SELECT u.id,u.username,u.name,u.nick,u.avatar,u.created_at,u.last_seen
+       FROM chat_members cm JOIN users u ON u.id=cm.user_id
+       WHERE cm.group_id=${OUTER_GROUP_ID} AND ${POOL_USER_WHERE}
+       UNION
+       SELECT u.id,u.username,u.name,u.nick,u.avatar,u.created_at,u.last_seen
+       FROM users u
+       WHERE u.id IN (SELECT value FROM json_each(?1)) AND ${POOL_USER_WHERE}
+     ) ORDER BY last_seen DESC, id ASC LIMIT 5000`,
   ).bind(JSON.stringify(ownerIds)).all<SiteMemberRow>()).results
 }
 
 export async function countOuterGroupPool(db: D1Database, ownerIds: number[]): Promise<number> {
   const row = await db.prepare(
-    `SELECT COUNT(*) AS n FROM draw_opt_in oi JOIN users u ON u.id=oi.user_id WHERE ${POOL_WHERE}`,
+    `SELECT COUNT(*) AS n FROM (
+       SELECT u.id FROM chat_members cm JOIN users u ON u.id=cm.user_id
+       WHERE cm.group_id=${OUTER_GROUP_ID} AND ${POOL_USER_WHERE}
+       UNION
+       SELECT u.id FROM users u
+       WHERE u.id IN (SELECT value FROM json_each(?1)) AND ${POOL_USER_WHERE}
+     )`,
   ).bind(JSON.stringify(ownerIds)).first<{ n: number }>()
   return Number(row?.n ?? 0)
 }
@@ -178,11 +190,11 @@ export async function eligiblePoolIds(db: D1Database, ids: number[], ownerIds: n
   return new Set(rows.map((r) => Number(r.id)))
 }
 
-// 「不在卡池」：没主动加入，或明确退出过。默认不加入
-export const OPTED_OUT_SQL = 'SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM draw_opt_in WHERE user_id=?1) OR EXISTS(SELECT 1 FROM draw_opt_out WHERE user_id=?1)'
+// 默认在池；仅主动写入 draw_opt_out 时才表示已退出卡池
+export const OPTED_OUT_SQL = 'SELECT 1 FROM draw_opt_out WHERE user_id=?1'
 
 export async function isDrawOptedIn(db: D1Database, uid: number): Promise<boolean> {
-  return !!(await db.prepare('SELECT 1 FROM draw_opt_in WHERE user_id=?').bind(uid).first())
+  return !(await db.prepare('SELECT 1 FROM draw_opt_out WHERE user_id=?').bind(uid).first())
 }
 
 function secureRandInt(max: number): number {

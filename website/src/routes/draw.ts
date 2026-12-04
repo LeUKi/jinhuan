@@ -216,18 +216,12 @@ draw.put('/api/draw/opt-out', async (c) => {
   sameOrigin(c)
   const u = needUser(c), b = await boundedJson(c, 128)
   if (typeof b.on !== 'boolean') fail(400, '参数无效')
-  // 审查修复：群像卡池改为本人主动加入（draw_opt_in），默认不加入；on=true 表示退出
+  // 群像卡池默认收录外群成员；on=true 表示主动退出卡池，on=false 表示恢复加入
   const db = c.env.DB, t = now()
   if (b.on) {
-    await db.batch([
-      db.prepare('DELETE FROM draw_opt_in WHERE user_id=?').bind(u.id),
-      db.prepare('INSERT OR IGNORE INTO draw_opt_out(user_id,at) VALUES(?,?)').bind(u.id, t),
-    ])
+    await db.prepare('INSERT OR IGNORE INTO draw_opt_out(user_id,at) VALUES(?,?)').bind(u.id, t).run()
   } else {
-    await db.batch([
-      db.prepare('DELETE FROM draw_opt_out WHERE user_id=?').bind(u.id),
-      db.prepare('INSERT OR IGNORE INTO draw_opt_in(user_id,at) VALUES(?,?)').bind(u.id, t),
-    ])
+    await db.prepare('DELETE FROM draw_opt_out WHERE user_id=?').bind(u.id).run()
   }
   return c.json({ opt_out: b.on })
 })

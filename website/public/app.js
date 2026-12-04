@@ -11282,7 +11282,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
       h('span', { class: 'cm-redpack-foot' }, m.redpack.game==='free_guess'?'打开红包参与':m.redpack.snapshot?.claimed ? '已领取' : ({exhausted:'被抢光啦',expired:'已过期',cancelled:'已取消',registered:'等待开奖',drawing:'正在开奖',not_won:'未中奖',payment_pending:'等待发放',simulation:'模拟奖励',draft:'尚未开放',unconfirmed:'结果待核对'})[m.redpack.snapshot?.state] || (m.redpack.draw?.kind==='lottery'?'参与 / 查看抽奖':m.redpack.provider && m.redpack.provider!=='native' || m.redpack.solved ? '查看红包' : '戳我拆开'), h('span', null, (m.redpack.provider==='coin52'||m.redpack.payment_provider==='coin52')?dcoinIcon(h):m.redpack.game==='free_guess'?'猜词游戏':m.redpack.game==='ldc'||m.redpack.provider && m.redpack.provider!=='native'?'LDC 红包':m.redpack.ldc_count!=null?`${m.redpack.ldc_count} 份奖励 · ${m.redpack.opened} 人拆封`:`${m.redpack.opened} 人拆过`))))
     const displayBody=excerpt||drawCard||m.redpack||!previews ? m.body : socialMessageText(m.body||'')
     if(excerpt)body.push(h('div',{class:'cm-text cm-novel-outer'},novelExcerptCard(excerpt,h),edited))
-    if(drawCard)body.push(h('div',{class:'cm-text cm-draw-outer'},drawChatCard(drawCard,h,{onInspect:async(cardId)=>{try{const {inspectDrawCardDialog}=await import('/draw.js?v=20261204g');inspectDrawCardDialog(cardId,{api,h,toast})}catch(e){toast(e.message,'err')}}}),edited))
+    if(drawCard)body.push(h('div',{class:'cm-text cm-draw-outer'},drawChatCard(drawCard,h,{onInspect:async(cardId)=>{try{const {inspectDrawCardDialog}=await import('/draw.js?v=20261204h');inspectDrawCardDialog(cardId,{api,h,toast})}catch(e){toast(e.message,'err')}}}),edited))
     if (botMessage && m.body) {
       const choose = m.system_ref?.startsWith('persona-menu:') && pane?.send &&
         (m.reply_to?.me ?? m.reply_to?.username === S.me?.username)
@@ -14167,7 +14167,7 @@ async function renderDrawRoute(){
     if(!document.getElementById('draw-styles'))document.head.append(h('link',{id:'draw-styles',rel:'stylesheet',href:'/draw.css?v=20261204f'}))
     if(!document.getElementById('draw-ref-styles'))document.head.append(h('link',{id:'draw-ref-styles',rel:'stylesheet',href:'/draw-ref.css?v=20261203f'}))
     if(!document.getElementById('draw-ref-bridge'))document.head.append(h('link',{id:'draw-ref-bridge',rel:'stylesheet',href:'/draw-ref-bridge.css?v=20261204e'}))
-    const {mountDraw}=await import('/draw.js?v=20261204g');if(left)return
+    const {mountDraw}=await import('/draw.js?v=20261204h');if(left)return
     await mountDraw(main,{user:S.me,api,h,icon,onLeave:onPageLeave,navigate,toast,avatar,confirm:window.siteConfirm})
   }catch(e){if(!left)main.replaceChildren(emptyState('「抽一下」暂时打不开',e.message,h('button',{class:'btn',onclick:renderDrawRoute},'重试')))}
 }
