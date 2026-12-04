@@ -28,10 +28,25 @@
   }
   function renderGroupChoices(selected = []) {
     const mine = me.groups || [], ids = new Set(mine.map((g) => g.id))
-    $('f-groups').innerHTML = mine.map((g) => `<label><input type="checkbox" name="group" value="${g.id}" ${selected.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('')
+    // 每个群一整行：点行内任意位置都能勾选，手机上不用对准小方框
+    $('f-groups').innerHTML = mine.map((g) => `<label class="oauth-check${selected.includes(g.id) ? ' on' : ''}" data-name="${esc(String(g.name).toLowerCase())}"><input type="checkbox" name="group" value="${g.id}" ${selected.includes(g.id) ? 'checked' : ''}><span class="oauth-check-name">${esc(g.name)}</span><span class="oauth-check-id">#${g.id}</span></label>`).join('')
     $('f-groups-empty').hidden = mine.length > 0
+    $('f-groups-filter').hidden = mine.length <= 8
+    $('f-groups-filter').value = ''
+    syncGroups()
     $('f-groups-extra-wrap').hidden = !me.owner
     $('f-groups-extra').value = selected.filter((g) => !ids.has(g)).join(', ')
+  }
+  // 勾选状态 → 行高亮和「已选 N 个」
+  function syncGroups() {
+    let n = 0
+    for (const row of $('app-form').querySelectorAll('.oauth-check')) row.classList.toggle('on', row.querySelector('input').checked)
+    for (const box of $('f-groups').querySelectorAll('input')) if (box.checked) n++
+    $('f-groups-count').textContent = n ? `已选 ${n} 个` : '不限'
+  }
+  function filterGroups() {
+    const q = $('f-groups-filter').value.trim().toLowerCase()
+    for (const row of $('f-groups').querySelectorAll('.oauth-check')) row.hidden = !!q && !row.dataset.name.includes(q) && !row.querySelector('input').checked
   }
   function readRules(f) {
     const groups = [...f.querySelectorAll('input[name=group]:checked')].map((x) => Number(x.value))
@@ -107,7 +122,7 @@
         const a = (b.dataset.admin ? adminApps : apps).find((x) => x.client_id === b.dataset.edit), f = $('app-form')
         f.hidden = false
         const r = a.access || { groups: [], admin: 'none', min_days: 0, min_trust: 0, block_silenced: false }
-        renderGroupChoices(r.groups); f.admin.value = r.admin; f.min_days.value = r.min_days; f.min_trust.value = r.min_trust; f.block_silenced.checked = r.block_silenced
+        renderGroupChoices(r.groups); f.admin.value = r.admin; f.min_days.value = r.min_days; f.min_trust.value = r.min_trust; f.block_silenced.checked = r.block_silenced; syncGroups()
         f.client_id.value = a.client_id; f.name.value = a.name; f.homepage.value = a.homepage; f.icon_url.value = a.icon_url || ''
         f.description.value = a.description || ''; f.redirect_uris.value = a.redirect_uris.join('\n'); f.client_type.value = a.client_type
         $('form-title').textContent = '修改「' + a.name + '」'; $('form-submit').textContent = '保存'; $('form-cancel').hidden = false
@@ -121,8 +136,10 @@
     } catch (e) { alert(e.message) }
   })
 
+  document.addEventListener('input', (ev) => { if (ev.target.id === 'f-groups-filter') filterGroups() })
   document.addEventListener('change', async (ev) => {
     const el = ev.target
+    if (el.name === 'group' || el.name === 'block_silenced') return syncGroups()
     try {
       if (el.dataset?.email) await api('/api/oauth/admin/apps/' + el.dataset.email, { method: 'POST', body: JSON.stringify({ email_allowed: el.checked }) })
       else if (el.id === 'email-scope') await api('/api/oauth/admin/settings', { method: 'PUT', body: JSON.stringify({ email_scope: el.checked ? 'on' : 'off' }) })

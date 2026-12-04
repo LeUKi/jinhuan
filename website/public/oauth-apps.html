@@ -43,8 +43,9 @@
         </select>
         <fieldset class="oauth-rules">
           <legend>使用条件（可选，每次登录和刷新令牌时实时检查）</legend>
-          <label>只允许这些群聊的成员</label>
-          <div id="f-groups" class="oauth-checks"></div>
+          <div class="oauth-checks-bar"><label id="f-groups-label">只允许这些群聊的成员</label><span class="oauth-hint" id="f-groups-count" aria-live="polite"></span></div>
+          <input id="f-groups-filter" type="search" placeholder="搜索群聊" aria-label="搜索群聊" autocomplete="off" hidden>
+          <div id="f-groups" class="oauth-checks" role="group" aria-labelledby="f-groups-label"></div>
           <p class="oauth-hint" id="f-groups-empty" hidden>你还没有加入任何群聊。</p>
           <div id="f-groups-extra-wrap" hidden><label for="f-groups-extra">其他群聊编号（站长可填，逗号分隔）</label><input id="f-groups-extra" name="groups_extra" placeholder="如 8, 12"></div>
           <label for="f-admin">管理员</label>
@@ -55,7 +56,7 @@
           </select>
           <label for="f-days">注册满多少天</label><input id="f-days" name="min_days" type="number" min="0" max="3650" step="1" value="0">
           <label for="f-trust">最低信任等级</label><input id="f-trust" name="min_trust" type="number" min="0" max="4" step="1" value="0">
-          <label class="oauth-inline"><input type="checkbox" name="block_silenced"> 禁言中的账号不能使用</label>
+          <label class="oauth-check oauth-inline"><input type="checkbox" name="block_silenced"><span class="oauth-check-name">禁言中的账号不能使用</span></label>
           <p class="oauth-hint">新用户（注册不满 30 天）始终不能用尽欢账号登录其他应用。用户不满足条件时只会看到「这个应用只对指定群聊的成员开放」之类的说明，不会看到群名。</p>
         </fieldset>
         <p class="oauth-hint">修改回调地址、类型，或放宽使用条件后需要重新审核；只收紧不用。</p>

@@ -1,6 +1,6 @@
 /* 用尽欢账号登录：授权同意页（routes/oauth.ts 服务端渲染）与应用管理页（oauth-apps.html） */
-:root{--o-bg:#f5f6f8;--o-card:#fff;--o-text:#222;--o-muted:#666;--o-line:#e6e8ec;--o-accent:#16a34a;--o-accent-text:#fff;--o-soft:#eef0f3;--o-danger:#dc2626;--o-warn-bg:#fff7e6;--o-warn:#8a5a00}
-@media (prefers-color-scheme:dark){:root{--o-bg:#15171a;--o-card:#1f2226;--o-text:#e8e8e8;--o-muted:#a0a4ab;--o-line:#30343a;--o-soft:#2a2e33;--o-warn-bg:#3a2e12;--o-warn:#f3c66b}}
+:root{--o-bg:#f5f6f8;--o-card:#fff;--o-text:#222;--o-muted:#666;--o-line:#e6e8ec;--o-accent:#16a34a;--o-accent-text:#fff;--o-soft:#eef0f3;--o-danger:#dc2626;--o-warn-bg:#fff7e6;--o-warn:#8a5a00;--o-accent-soft:#ecfdf3}
+@media (prefers-color-scheme:dark){:root{--o-bg:#15171a;--o-card:#1f2226;--o-text:#e8e8e8;--o-muted:#a0a4ab;--o-line:#30343a;--o-soft:#2a2e33;--o-warn-bg:#3a2e12;--o-warn:#f3c66b;--o-accent-soft:#16301f}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:var(--o-bg);color:var(--o-text);font:15px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 a{color:var(--o-accent)}
@@ -36,7 +36,8 @@ a{color:var(--o-accent)}
 .oauth-tag{display:inline-block;padding:0 8px;border-radius:99px;font-size:12px;background:var(--o-soft);color:var(--o-muted);margin-left:6px;vertical-align:2px}
 .oauth-tag.active{background:#dcfce7;color:#166534}.oauth-tag.pending{background:var(--o-warn-bg);color:var(--o-warn)}.oauth-tag.disabled,.oauth-tag.rejected{background:#fee2e2;color:#991b1b}
 .oauth-form label{display:block;font-weight:600;margin:12px 0 4px}
-.oauth-form input,.oauth-form textarea,.oauth-form select{width:100%;padding:9px 11px;border:1px solid var(--o-line);border-radius:9px;background:var(--o-bg);color:var(--o-text);font:inherit}
+/* 只给文本框用：复选框带了背景 / 边框，iOS Safari 会放弃原生样式，勾选后看不出变化 */
+.oauth-form input:not([type=checkbox]):not([type=radio]),.oauth-form textarea,.oauth-form select{width:100%;padding:9px 11px;border:1px solid var(--o-line);border-radius:9px;background:var(--o-bg);color:var(--o-text);font:inherit}
 .oauth-form textarea{min-height:72px;resize:vertical}
 .oauth-hint{font-size:13px;color:var(--o-muted);margin:4px 0 0}
 .oauth-secret{margin:12px 0;padding:12px;border-radius:10px;background:var(--o-warn-bg);color:var(--o-warn);overflow-wrap:anywhere}
@@ -47,6 +48,12 @@ code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;o
 [hidden]{display:none!important}
 .oauth-rules{border:1px solid var(--o-line);border-radius:12px;padding:6px 14px 12px;margin:16px 0 4px}
 .oauth-rules legend{font-weight:600;padding:0 6px}
-.oauth-checks{display:flex;flex-wrap:wrap;gap:6px 14px}
-.oauth-checks label,.oauth-form label.oauth-inline{display:inline-flex;align-items:center;gap:6px;font-weight:400;margin:6px 0 0}
-.oauth-checks input,.oauth-form label.oauth-inline input{width:auto}
+/* 群聊选择：整行可点，手机上每行至少 48px 高（2026-12-04 手机选不了群） */
+.oauth-checks{display:grid;gap:8px;margin-top:6px}
+.oauth-form label.oauth-check{display:flex;align-items:center;gap:12px;min-height:48px;margin:0;padding:10px 14px;border:1px solid var(--o-line);border-radius:12px;background:var(--o-bg);font-weight:400;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.oauth-form label.oauth-check.on{border-color:var(--o-accent);background:var(--o-accent-soft)}
+.oauth-check input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--o-accent);cursor:pointer}
+.oauth-check-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.oauth-check-id{flex:none;color:var(--o-muted);font-size:13px}
+.oauth-checks-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
+.oauth-form label.oauth-check.oauth-inline{margin-top:12px}
