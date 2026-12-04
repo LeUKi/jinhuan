@@ -458,7 +458,7 @@ export async function inspectDrawCardDialog(cardId, { api, h, toast }) {
     document.head.append(h('link', { id: 'draw-ref-styles', rel: 'stylesheet', href: '/draw-ref.css?v=20261203f' }))
   }
   if (!document.getElementById('draw-ref-bridge')) {
-    document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261204d' }))
+    document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261204e' }))
   }
   const d = h('dialog', { class: 'dr-dialog', 'aria-label': '卡牌详情' })
   const body = h('div', { class: 'dr-dialog-body' }, h('p', null, '正在取出卡面…'))
@@ -576,6 +576,14 @@ export async function mountDraw(main, ctx) {
     const invSum = Object.values(home.inventory || {}).reduce((s, n) => s + Number(n || 0), 0)
     return Number(home.player?.free_packs || 0) + invSum
   }
+  const ownedPacksList = () => allPacks()
+    .filter((p) => ownedPackCount(p) > 0)
+    .sort((a, b) => {
+      if (a.id === 'mix-basic') return -1
+      if (b.id === 'mix-basic') return 1
+      return ownedPackCount(b) - ownedPackCount(a)
+    })
+  let emptyRefillSpan = null
   const COUNT_MULT = { 1: 1, 2: 2, 3: 2.85, 4: 3.7, 5: 4.5, 6: 5.3, 7: 6.1, 8: 6.9, 9: 7.7, 10: 8.5 }
   const UNIT_FLOOR = catalog.min_rarity_unit_price || { N: 200, R: 350, SR: 1200, SSR: 4500, UR: 15000 }
   const computePackFloor = (minR, count) => {
@@ -781,6 +789,9 @@ export async function mountDraw(main, ctx) {
       if (refillSpan && refillSpan.isConnected) {
         refillSpan.textContent = refillLeft > 0 ? `免费恢复 ${fmtCountdown(refillLeft)}` : '免费包已恢复！'
       }
+      if (emptyRefillSpan && emptyRefillSpan.isConnected) {
+        emptyRefillSpan.textContent = refillLeft > 0 ? `⏱ 下次免费基础包 +1：${fmtCountdown(refillLeft)}` : '✨ 免费基础包已恢复！'
+      }
       if (refillLeft === 0) {
         api('/draw/home').then((f) => { if (!left) { home = f; refillLeft = home.player.next_refill_in || 0; render() } }).catch(() => {})
       }
@@ -800,16 +811,20 @@ export async function mountDraw(main, ctx) {
   main.replaceChildren(root)
   syncViewport()
 
-  // ---------- 开包 ----------
+  // ---------- 开包（主页只能撕开背包已有卡包，用完需回市场购买/领取） ----------
   async function triggerOpenPack(pack, pack3d, extraOpts = {}) {
     if (busy || chestBusy || swappingPack) return
-    const { marketSlotIdx = null, freeLegendLevel = null, forcePaid = false } = extraOpts
+    const { marketSlotIdx = null, freeLegendLevel = null } = extraOpts
     const isFreeLegend = freeLegendLevel != null
     const isMarketSlot = marketSlotIdx != null
-    const useFree = !isFreeLegend && !isMarketSlot && !forcePaid && pack.id === 'mix-basic' && home.player.free_packs > 0
-    const useInv = !isFreeLegend && !isMarketSlot && !forcePaid && !useFree && Number(home.inventory?.[pack.id] || 0) > 0
-    const needPay = !isFreeLegend && !useFree && !useInv
-    if (needPay && home.player.balance < pack.price) {
+    const useFree = !isFreeLegend && !isMarketSlot && pack.id === 'mix-basic' && home.player.free_packs > 0
+    const useInv = !isFreeLegend && !isMarketSlot && !useFree && Number(home.inventory?.[pack.id] || 0) > 0
+    if (!isFreeLegend && !isMarketSlot && !useFree && !useInv) {
+      toast(`背包里没有「${pack.name}」了，请先去「市场」购买或领取`, 'err')
+      pack3d?.snapBack()
+      return
+    }
+    if (isMarketSlot && home.player.balance < pack.price) {
       toast(`D币不足：需要 ${pack.price} D币，当前余额 ${home.player.balance} D币`, 'err')
       pack3d?.snapBack()
       return
@@ -941,7 +956,8 @@ export async function mountDraw(main, ctx) {
   }
 
   function stepPack(delta) {
-    const packs = allPacks()
+    const packs = ownedPacksList()
+    if (!packs.length) return
     const idx = Math.max(0, packs.findIndex((p) => p.id === selectedPackId))
     const next = (idx + delta + packs.length) % packs.length
     selectedPackId = packs[next].id
@@ -1066,33 +1082,22 @@ export async function mountDraw(main, ctx) {
     at(UR_EFFECT_END, () => { fxInst.dimTo(0); fxInst.rays.classList.remove('go') })
   }
 
-  // ---------- 主页中央 ----------
+  // ---------- 主页中央（仅展示背包实际拥有的卡包，抽完即消失，需去市场补货） ----------
   function renderHomeCenter(center) {
     destroyPack3D()
-    const rawPacks = allPacks()
-    // 背包已拥有的卡包优先排在托盘前面，方便从市场买完后一眼找到并撕开
-    const packs = [...rawPacks].sort((a, b) => {
-      if (a.id === 'mix-basic') return -1
-      if (b.id === 'mix-basic') return 1
-      const oa = ownedPackCount(a) > 0 ? 1 : 0
-      const ob = ownedPackCount(b) > 0 ? 1 : 0
-      return ob - oa
-    })
-    const pack = findPack(selectedPackId)
-    const customVerb = pack.actionVerb || null
-    const owned = ownedPackCount(pack)
+    const packs = ownedPacksList()
+    if (packs.length && !packs.some((p) => p.id === selectedPackId)) {
+      selectedPackId = packs[0].id
+    }
+    const pack = packs.find((p) => p.id === selectedPackId) || packs[0] || null
 
     if (batchCards && batchCards.length) {
       const card = batchCards[batchIdx]
       const verb = batchPack?.actionVerb || null
       const hasNext = batchIdx < batchCards.length - 1
       const againPack = batchPack || pack
-      const againOwned = ownedPackCount(againPack)
-      const againLabel = againOwned > 0
-        ? (verb ? `再${verb}一包 (余 ${againOwned})` : `再撕一包 (余 ${againOwned})`)
-        : verb
-          ? `再来${verb}${againPack.count > 1 ? ` ×${againPack.count}` : ''} · ${againPack.price} D币`
-          : `再来一包${againPack.count > 1 ? ` (${againPack.count}张)` : ''} · ${againPack.price} D币`
+      const againOwned = againPack ? ownedPackCount(againPack) : 0
+      const nextPackInBag = packs[0] || null
       const nextLabel = verb ? `${verb} (${batchIdx + 2}/${batchCards.length})` : `下一张 (${batchIdx + 2}/${batchCards.length})`
       const tier = TIER[card.rarity] ?? 0
       const doFlip = shouldFlipCard
@@ -1114,17 +1119,30 @@ export async function mountDraw(main, ctx) {
         },
       })
 
-      const cta = hasNext
-        ? h('button', {
-            type: 'button', class: 'dr-cta',
-            onclick: () => advanceCard(),
-          }, nextLabel, h('span', { class: 'dr-cta-arrow arrow', 'aria-hidden': 'true' },
-            h('span', { html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 5l7 7-7 7"/></svg>' })))
-        : h('button', {
-            type: 'button', class: 'dr-cta',
-            onclick: () => { batchCards = null; fx.clear(); triggerOpenPack(againPack, null) },
-          }, againLabel, h('span', { class: 'dr-cta-arrow arrow', 'aria-hidden': 'true' },
-            h('span', { html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 5l7 7-7 7"/></svg>' })))
+      const arrowIcon = h('span', { class: 'dr-cta-arrow arrow', 'aria-hidden': 'true' },
+        h('span', { html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 5l7 7-7 7"/></svg>' }))
+
+      let cta
+      if (hasNext) {
+        cta = h('button', { type: 'button', class: 'dr-cta', onclick: () => advanceCard() }, nextLabel, arrowIcon)
+      } else if (againPack && againOwned > 0) {
+        const againLabel = verb ? `再${verb}一包 (余 ${againOwned})` : `再撕一包 (余 ${againOwned})`
+        cta = h('button', {
+          type: 'button', class: 'dr-cta',
+          onclick: () => { batchCards = null; fx.clear(); triggerOpenPack(againPack, null) },
+        }, againLabel, arrowIcon)
+      } else if (nextPackInBag) {
+        const nextBagCnt = ownedPackCount(nextPackInBag)
+        cta = h('button', {
+          type: 'button', class: 'dr-cta',
+          onclick: () => { selectedPackId = nextPackInBag.id; batchCards = null; fx.clear(); render() },
+        }, `换下一包 · ${nextPackInBag.name} (余 ${nextBagCnt})`, arrowIcon)
+      } else {
+        cta = h('button', {
+          type: 'button', class: 'dr-cta',
+          onclick: () => { batchCards = null; fx.clear(); tab = 'market'; render() },
+        }, '卡包已拆完 · 去市场买卡包', arrowIcon)
+      }
 
       const acts = h('div', { class: 'dr-card-acts dr-ref' + (doFlip && batchIdx === 0 ? ' waiting' : '') }, cta)
 
@@ -1141,6 +1159,26 @@ export async function mountDraw(main, ctx) {
     }
 
     revealPending = false
+
+    if (!pack) {
+      emptyRefillSpan = h('span', { class: 'dr-home-empty-timer' },
+        refillLeft > 0 ? `⏱ 下次免费基础包 +1：${fmtCountdown(refillLeft)}` : '✨ 免费基础包即将恢复')
+      center.replaceChildren(h('div', { class: 'dr-home-arena' },
+        h('div', { class: 'dr-home-empty' },
+          h('div', { class: 'dr-home-empty-ic', 'aria-hidden': 'true' }, '🎒'),
+          h('strong', null, '背包里的卡包已经拆完啦'),
+          h('p', null, '去「市场」挑选每 5 分钟轮换的 6 款卡包、升级免费领传说棱镜包，或等待定时免费基础包恢复。'),
+          emptyRefillSpan,
+          h('button', {
+            type: 'button', class: 'dr-home-verb-btn',
+            onclick: () => { tab = 'market'; render() },
+          }, '🛍️ 去市场买卡包 / 领包 →'))))
+      return null
+    }
+
+    emptyRefillSpan = null
+    const customVerb = pack.actionVerb || null
+    const owned = ownedPackCount(pack)
     const canvas = h('canvas', { class: 'dr-pack3d', 'aria-hidden': 'true' })
     const pouch = h('button', {
       type: 'button', class: 'dr-pouch', 'aria-label': customVerb ? `向右划开顶部封口，${customVerb}` : '向右划开顶部封口，或点击撕开',
@@ -1162,25 +1200,23 @@ export async function mountDraw(main, ctx) {
     bindPouch(pouch, wrap, pack)
 
     const tray = h('div', { class: 'dr-tray-wrap' }, h('div', { class: 'dr-tray-shell' },
-      h('div', { class: 'dr-tray', role: 'list', 'aria-label': '我的卡包' }, ...packs.map((p, i) => {
+      h('div', { class: 'dr-tray', role: 'list', 'aria-label': '我的卡包背包' }, ...packs.map((p, i) => {
         const cnt = ownedPackCount(p)
         return h('button', {
-          type: 'button', class: 'dr-tray-pack' + (cnt > 0 ? ' is-owned' : ''), role: 'listitem', style: `--i:${i}`, 'data-pack': p.id,
-          'aria-pressed': String(p.id === selectedPackId), 'aria-label': `${p.name}${cnt > 0 ? `（背包余 ${cnt}）` : `，${p.price} D币`}`,
+          type: 'button', class: 'dr-tray-pack is-owned', role: 'listitem', style: `--i:${i}`, 'data-pack': p.id,
+          'aria-pressed': String(p.id === selectedPackId), 'aria-label': `${p.name}（背包余 ${cnt}）`,
           onclick: (e) => {
             if (busy || chestBusy || swappingPack) return
             if (p.id === selectedPackId) { triggerOpenPack(p, activePack3D); return }
             void swapTrayPack(e.currentTarget, p)
           },
         }, h('span', { class: 'dr-tray-art' }, h('img', { src: packThumbDataUrl(p), alt: '', draggable: 'false' }),
-          h('i', { class: 'dr-tray-count' + (cnt > 0 ? ' is-owned' : '') }, cnt > 0 ? `×${cnt}` : `${p.price}`)))
+          h('i', { class: 'dr-tray-count is-owned' }, `×${cnt}`)))
       }))))
 
-    const actionText = owned > 0
-      ? (customVerb ? `${customVerb} ${pack.name}（余 ${owned}）` : `撕开 ${pack.name}（余 ${owned}）`)
-      : customVerb
-        ? `${customVerb}${pack.count > 1 ? ` ×${pack.count}` : ''} · ${pack.price} D币`
-        : `撕开 ${pack.name}${pack.count > 1 ? ` (${pack.count}张)` : ''} · ${pack.price} D币`
+    const actionText = customVerb
+      ? `${customVerb} ${pack.name}（余 ${owned}）`
+      : `撕开 ${pack.name}（余 ${owned}）`
 
     center.replaceChildren(h('div', { class: 'dr-home-arena' },
       h('div', { class: 'dr-ref dr-home-ref' }, stage, tray),
@@ -1188,7 +1224,7 @@ export async function mountDraw(main, ctx) {
         h('button', {
           type: 'button',
           class: 'dr-home-verb-btn' + (customVerb ? ' is-jinhuan' : ''),
-          disabled: busy || (owned === 0 && home.player.balance < pack.price),
+          disabled: busy || owned <= 0,
           onclick: () => triggerOpenPack(pack, activePack3D),
         }, actionText),
         h('span', { class: 'dr-home-hint' }, `${pack.is_custom ? `[共创 · by ${pack.creator_name}] ` : ''}${pack.desc}（每包 ${pack.count} 张 · SSR+ 保底 ${home.player.pity_ssr}/${home.player.pity_ssr_limit}）`))))
@@ -1322,10 +1358,19 @@ export async function mountDraw(main, ctx) {
       const prevMilestone = leg.all_levels.filter((lv) => lv <= leg.current_level).pop() || 0
       const legPct = nextLv ? clamp(((leg.current_level - prevMilestone) / Math.max(1, nextLv - prevMilestone)) * 100, 8, 100) : 100
 
+      const openIfOwned = (p) => {
+        if (busy) return
+        if (ownedPackCount(p) > 0) {
+          selectedPackId = p.id; batchCards = null; tab = 'home'; render()
+        } else {
+          toast(`背包里还没有「${p.name}」，请先点击下方「购买」收入背包`, 'ok')
+        }
+      }
+
       const basicCard = h('div', { class: 'dr-mkt-hero is-basic' },
         h('button', {
-          type: 'button', class: 'dr-mkt-hero-art', title: '去主页撕开此包', 'aria-label': `把${basicP.name}放上主页舞台`,
-          onclick: () => { if (busy) return; selectedPackId = basicP.id; batchCards = null; tab = 'home'; render() },
+          type: 'button', class: 'dr-mkt-hero-art', title: basicOwned > 0 ? '去主页撕开此包' : '购买后收入背包再撕开', 'aria-label': basicP.name,
+          onclick: () => openIfOwned(basicP),
         }, h('canvas', { class: 'dr-mini-pack', 'data-pack': basicP.id, 'aria-hidden': 'true' })),
         h('div', { class: 'dr-mkt-hero-info' },
           h('div', { class: 'dr-mkt-hero-top' },
@@ -1348,8 +1393,8 @@ export async function mountDraw(main, ctx) {
 
       const legendCard = h('div', { class: 'dr-mkt-hero is-legend' + (claimableLv != null ? ' is-ready' : '') },
         h('button', {
-          type: 'button', class: 'dr-mkt-hero-art', title: '去主页撕开此包', 'aria-label': `把${legPack.name}放上主页舞台`,
-          onclick: () => { if (busy) return; selectedPackId = legPack.id; batchCards = null; tab = 'home'; render() },
+          type: 'button', class: 'dr-mkt-hero-art', title: legOwned > 0 ? '去主页撕开此包' : '升级免费领或购买后收入背包', 'aria-label': legPack.name,
+          onclick: () => openIfOwned(legPack),
         }, h('canvas', { class: 'dr-mini-pack', 'data-pack': legPack.id, 'aria-hidden': 'true' })),
         h('div', { class: 'dr-mkt-hero-info' },
           h('div', { class: 'dr-mkt-hero-top' },
@@ -1411,8 +1456,8 @@ export async function mountDraw(main, ctx) {
             p.actionVerb && h('span', { class: 'dr-mkt-pill is-verb' }, p.actionVerb),
             ownedCnt > 0 && h('span', { class: 'dr-mkt-pill is-owned' }, `已有 ×${ownedCnt}`)),
           h('button', {
-            type: 'button', class: 'offer-pack', 'aria-label': `把${p.name}放上主页舞台`,
-            onclick: () => { if (busy) return; selectedPackId = p.id; batchCards = null; tab = 'home'; render() },
+            type: 'button', class: 'offer-pack', 'aria-label': p.name,
+            onclick: () => openIfOwned(p),
           }, packArt),
           h('div', { class: 'offer-name' }, p.name),
           p.is_custom
@@ -2127,7 +2172,23 @@ export async function mountDraw(main, ctx) {
                     h('div', { class: 'dr-ws-pchip-acts' },
                       h('button', { type: 'button', class: 'dr-mine-ghost-btn', onclick: () => { wsEditPackId = p.id; render() } }, '编辑'),
                       h('button', { type: 'button', class: 'dr-mine-ok-btn', onclick: () => { wsCardPackId = p.id; wsEditCardId = ''; wsMode = 'cards'; render() } }, '添卡'),
-                      h('button', { type: 'button', class: 'dr-mine-ghost-btn', onclick: () => { selectedPackId = p.id; batchCards = null; tab = 'home'; render() } }, '去抽'),
+                      ownedPackCount(p) > 0
+                        ? h('button', { type: 'button', class: 'dr-mine-ghost-btn', onclick: () => { selectedPackId = p.id; batchCards = null; tab = 'home'; render() } }, `去撕 (×${ownedPackCount(p)})`)
+                        : h('button', {
+                            type: 'button', class: 'dr-mine-ghost-btn',
+                            onclick: async (e) => {
+                              const b = e.currentTarget; b.disabled = true
+                              try {
+                                const res = await api('/draw/market/buy', { method: 'POST', body: { pack_id: p.id } })
+                                home.player.balance = res.balance
+                                home.inventory = res.inventory || home.inventory
+                                marketData = null
+                                selectedPackId = p.id; batchCards = null; tab = 'home'
+                                toast(`已购买 1 包「${p.name}」收入背包，现在可以撕开啦！`, 'ok')
+                                render()
+                              } catch (err) { b.disabled = false; toast(err.message || '购买失败', 'err') }
+                            },
+                          }, `买1包试抽 (${p.price})`),
                       h('button', {
                         type: 'button', class: 'dr-mine-del', title: '下架卡包',
                         onclick: async () => {

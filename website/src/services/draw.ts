@@ -882,15 +882,17 @@ export async function openDrawPack(
   } else if (pack.id === 'mix-basic' && p.useFree !== false && refill.free_packs > 0) {
     canUseFree = true
     cost = 0
-  } else if (p.useInventory !== false) {
+  } else {
     let invQty = 0
     try {
       const invRow = await db.prepare('SELECT qty FROM draw_pack_inventory WHERE user_id=? AND pack_id=?').bind(p.uid, pack.id).first<{ qty: number }>()
       invQty = Number(invRow?.qty ?? 0)
     } catch { invQty = 0 }
-    if (invQty > 0) {
+    if (invQty > 0 && p.useInventory !== false) {
       canUseInv = true
       cost = 0
+    } else {
+      throw new DrawGameError(`背包里没有「${pack.name}」了，请先去「市场」购买或领取后再回来撕开`, 409)
     }
   }
 

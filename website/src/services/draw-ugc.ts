@@ -820,6 +820,12 @@ export async function buyMarketPack(
     slotWindowStart = row.window_start
     oldBoughtJson = row.bought_json
     nextBoughtJson = JSON.stringify([...bought, p.marketSlotIdx])
+  } else {
+    const isAlwaysDirect = pack.id === 'mix-basic' || pack.id === 'legend-pack'
+    const isOwnCustom = 'is_custom' in pack && pack.is_custom && pack.creator_user_id === p.uid
+    if (!isAlwaysDirect && !isOwnCustom) {
+      throw new DrawGameError('这款卡包需要在「市场」随机 6 包货架刷出后才能购买', 409)
+    }
   }
 
   await ensureCoinWallet(db, p.uid, p.t)
