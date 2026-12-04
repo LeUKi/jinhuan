@@ -452,7 +452,7 @@ function urMotes() {
 
 export async function inspectDrawCardDialog(cardId, { api, h, toast }) {
   if (!document.getElementById('draw-styles')) {
-    document.head.append(h('link', { id: 'draw-styles', rel: 'stylesheet', href: '/draw.css?v=20261204d' }))
+    document.head.append(h('link', { id: 'draw-styles', rel: 'stylesheet', href: '/draw.css?v=20261204g' }))
   }
   if (!document.getElementById('draw-ref-styles')) {
     document.head.append(h('link', { id: 'draw-ref-styles', rel: 'stylesheet', href: '/draw-ref.css?v=20261203f' }))
@@ -460,7 +460,7 @@ export async function inspectDrawCardDialog(cardId, { api, h, toast }) {
   if (!document.getElementById('draw-ref-bridge')) {
     document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261204e' }))
   }
-  const d = h('dialog', { class: 'dr-dialog', 'aria-label': '卡牌详情' })
+  const d = h('dialog', { class: 'dr-dialog dr-card-sheet', 'aria-label': '卡牌详情' })
   const body = h('div', { class: 'dr-dialog-body' }, h('p', null, '正在取出卡面…'))
   d.append(
     h('div', { class: 'dr-dialog-head' }, h('h3', null, '抽一下 · 典藏卡'), h('button', { type: 'button', class: 'dr-dialog-close', 'aria-label': '关闭', onclick: () => d.close() }, '×')),

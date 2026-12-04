@@ -739,3 +739,10 @@ html:has(.dr-stage-root),body:has(.dr-stage-root){overflow-x:clip}
   .dr-pack-wrap{height:min(94%, 300px, calc((100vw - 80px) * 1.22))}
   .dr-pack3d{left:-35%;top:-22%;width:170%;height:144%}
 }
+
+/* 兜底：任何包含卡面的弹窗都按整屏展开，避免以后新增入口又被 80vh 裁掉 */
+.dr-dialog:has(.dr-result){
+  width:100%;max-width:none;height:100%;height:100dvh;max-height:none;margin:0;
+  border-radius:0;padding:10px 16px 0;overflow-y:auto;overflow-x:hidden;
+}
+.dr-dialog:has(.dr-result) .dr-dialog-head{padding-right:30px}
