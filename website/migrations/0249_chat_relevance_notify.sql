@@ -72,7 +72,10 @@ targets(id, uid, kind) AS (
 )
 INSERT INTO chat_relevance(user_id, message_id, group_id, kind, created_at, seen_at, pushed_at)
 SELECT cm.user_id, m.id, m.group_id, min(t.kind), m.created_at,
-  CASE WHEN m.id <= cm.last_read THEN m.created_at END, m.created_at
+  CASE WHEN m.id <= cm.last_read OR m.created_at <= u.notif_read
+    OR EXISTS (SELECT 1 FROM notif_reads nr WHERE nr.user_id=cm.user_id
+      AND nr.kind IN ('chat_at','chat_reply') AND nr.meme_id=m.id AND nr.actor_id=m.user_id AND nr.at=m.created_at)
+    THEN m.created_at END, m.created_at
 FROM targets t JOIN recent m ON m.id=t.id
 JOIN chat_members cm ON cm.group_id=m.group_id AND cm.user_id=t.uid
 JOIN users u ON u.id=t.uid AND u.kind='user'

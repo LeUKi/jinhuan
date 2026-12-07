@@ -51,6 +51,8 @@ test('0249 backfills visible, addressed messages without queuing historical devi
   send('@Ann', { gid: anon }) // 当前用户名无法证明这条旧消息点名的是谁。
   const anonReply = send('reply', { gid: anon, reply: anonParent })
   db.prepare('UPDATE chat_members SET last_read=? WHERE group_id=? AND user_id=?').run(mixed, group, ann)
+  db.prepare("INSERT INTO notif_reads(user_id,kind,meme_id,actor_id,at) VALUES(?,'chat_reply',?,?,?)").run(ann,reply,sender,now-day)
+  db.prepare('UPDATE users SET notif_read=? WHERE id=?').run(now-28*day,ann)
 
   assert.deepEqual(applyChatRealtimeTestMigrations(db, 249), ['0249_chat_relevance_notify.sql'])
   const rows = db.prepare('SELECT user_id,message_id,kind,seen_at,created_at,pushed_at FROM chat_relevance ORDER BY message_id,user_id').all()
@@ -58,7 +60,7 @@ test('0249 backfills visible, addressed messages without queuing historical devi
     [anna,direct,'at'], [ann,mixed,'at'], [ann,reply,'reply'], [ann,recent,'at'],
     [late,afterJoin,'at'], [anna,anonAt,'at'], [ann,anonReply,'reply'],
   ])
-  assert.deepEqual(rows.filter(r => r.seen_at !== null).map(r => r.message_id), [mixed])
+  assert.deepEqual(rows.filter(r => r.seen_at !== null).map(r => r.message_id), [mixed,reply,recent])
   assert.ok(rows.every(r => r.pushed_at === r.created_at))
   assert.deepEqual(applyChatRealtimeTestMigrations(db, 249), [])
 })
