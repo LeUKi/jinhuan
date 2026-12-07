@@ -1,5 +1,7 @@
 // 此设备的后台通知（Web Push）。站内提醒的分类开关、群的通知等级另有设置，这里只管这台设备收不收、收哪些。
 // 推送内容不含消息正文和发送者；退出当前登录会话后服务端自动解绑，同一账号重新登录时页面会自动重新绑定。
+import { onRemoval } from '/resource-memory.js?v=472f7fbf'
+
 const OWNER_KEY = 'jh-push-owner', SCOPE_KEY = 'jh-push-scope', NUDGE_KEY = 'jh-push-nudge-later'
 // 聊天列表顶部的引导卡片点「以后再说」后隐藏多久。只记在这个浏览器，不上传。
 const NUDGE_SNOOZE_MS = 24 * 3600 * 1000
@@ -23,26 +25,24 @@ function unblockSteps() {
   if (FIREFOX) return ['点地址栏左侧的图标', '清除「通知」的阻止，再回来点「开启」']
   return ['点地址栏左侧的网站信息图标', '把「通知」改为「允许」']
 }
-// 浏览器自己的推送通道注册失败（Chromium：Registration failed - push service error）。
-// Edge 安卓版近一年的版本订阅会失败，或者给出收不到消息的 *.invalid 地址；
-// 安卓上的其他浏览器要靠 Google 服务转发，手机没有 Google 服务或网络连不上 Google 也会这样。
-const PUSH_SERVICE_ERROR = /push service|retrieving push subscription/i
+const unusableEndpoint = endpoint => /(^|\.)invalid$/i.test(new URL(endpoint).hostname)
 function pushServiceText() {
-  if (EDGE_ANDROID) return 'Edge 安卓版目前开不了后台通知（是浏览器自身的问题）。可以用 Chrome 打开本站再开启。'
-  if (ANDROID) return '浏览器连不上推送服务。安卓上的浏览器通知要通过 Google 服务送达，手机没有 Google 服务，或网络连不上 Google 时会这样，换浏览器也一样。'
-  return '浏览器连不上推送服务，请检查网络后再试一次。'
+  if (EDGE_ANDROID) return 'Edge 未能建立推送订阅。请检查网络、更新 Edge 后重试，也可以在其他支持通知的浏览器中开启。'
+  if (ANDROID) return '浏览器未能建立推送订阅。请检查网络和系统中此浏览器的通知权限，再试一次。'
+  return '浏览器未能建立推送订阅。请检查网络和本站的通知权限，再试一次。'
 }
 const permission = () => globalThis.Notification?.permission || 'default'
 const TEXT = {
   idle: '开启后，离开页面也能收到 @我、回复我和私信的提醒。',
   granted: '浏览器已允许通知，开启时不会再弹出授权。',
   recovered: '浏览器已允许通知，点一下完成开启。',
-  dismissed: '刚才没有选择允许。再点一次开启，浏览器会再问一次。',
+  dismissed: '刚才没有选择允许。可以再试一次，也可以在本站的权限设置里允许通知。',
   denied: '需要在浏览器设置里改回允许：',
 }
 
 // 同一页面里的几处入口（提醒设置、群设置、顶栏下拉、列表卡片）共用一份状态。
 const controllers = new Map()
+const pendingNudges = new WeakSet()
 function controller(api, userId) {
   const existing = controllers.get(userId)
   if (existing) return existing
@@ -53,12 +53,13 @@ function controller(api, userId) {
   let registration, subscription, config
   const emit = () => listeners.forEach(fn => fn())
   const set = (patch) => { Object.assign(state, patch); emit() }
+  const denied = () => set({ phase: 'denied', permission: 'denied', enabled: false, failed: false, recovered: false, dismissed: false, text: TEXT.denied })
   async function init() {
     if (!globalThis.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
       if (IOS && !STANDALONE) return set({ phase: 'ios', text: 'iPhone / iPad 要先在 Safari 里把本站添加到主屏幕（底部「分享」→「添加到主屏幕」），从主屏幕打开后再开启。' })
       return set({ phase: 'unsupported', text: IOS ? '当前系统版本不支持后台通知，需要 iOS 16.4 及以上。' : '当前浏览器不支持后台通知。' })
     }
-    if (permission() === 'denied') return set({ phase: 'denied', permission: 'denied', dismissed: false, text: TEXT.denied })
+    if (permission() === 'denied') return denied()
     try {
       config = await api('/push/config')
       if (!config.available) return set({ phase: 'unavailable', text: '后台通知尚未配置，请稍后再试。' })
@@ -66,28 +67,43 @@ function controller(api, userId) {
       registration = await navigator.serviceWorker.ready
       subscription = await registration.pushManager.getSubscription()
       const now = permission()
+      if (now === 'denied') return denied()
       if (subscription && now === 'granted') {
+        if (unusableEndpoint(subscription.endpoint)) return set({ phase: 'ready', permission: now, enabled: false, failed: false, text: pushServiceText() })
         const s = await api('/push/status', { method: 'POST', body: { endpoint: subscription.endpoint } })
+        if (permission() === 'denied') return denied()
         set({ phase: 'ready', permission: now, enabled: s.enabled, failed: s.failed, scope: s.scope === 1 ? 1 : 0,
           text: s.failed ? '推送近期失败，会定期重试；也可关闭后重新开启。' : s.enabled ? '已开启。' : '此设备尚未为当前登录开启后台通知。' })
         if (s.enabled) store(SCOPE_KEY, s.scope === 1 ? 1 : 0)
-      } else set({ phase: 'ready', permission: now, enabled: false, text: now === 'granted' ? TEXT.granted : state.dismissed ? TEXT.dismissed : TEXT.idle })
+      } else set({ phase: 'ready', permission: now, enabled: false, failed: false, text: now === 'granted' ? TEXT.granted : state.dismissed ? TEXT.dismissed : TEXT.idle })
     } catch (error) { config = null; set({ phase: 'error', text: '检查失败：' + error.message }) }
   }
   async function enable() {
     if (permission() !== 'granted') {
       // 必须在点击里直接调用，Safari、Firefox 才会弹出授权框
-      const result = await Notification.requestPermission()
-      if (result === 'denied') return set({ phase: 'denied', permission: 'denied', dismissed: false, text: TEXT.denied })
+      let result
+      try { result = await Notification.requestPermission() }
+      catch {
+        if (permission() === 'denied') return denied()
+        return set({ permission: permission(), dismissed: true, text: '浏览器未能完成授权。请检查本站的通知权限后再试。' })
+      }
+      if (result === 'denied') return denied()
       if (result !== 'granted') return set({ permission: 'default', dismissed: true, text: TEXT.dismissed })
     }
     set({ permission: 'granted', dismissed: false, recovered: false })
     const raw = atob(config.public_key.replaceAll('-', '+').replaceAll('_', '/')), key = Uint8Array.from(raw, c => c.charCodeAt(0))
     // A subscription from a revoked session or another account is replaced only on explicit enable.
-    if (subscription) { await subscription.unsubscribe(); subscription = null }
+    if (subscription) {
+      try { await subscription.unsubscribe(); subscription = null }
+      catch { throw Error('浏览器未能清理旧的推送订阅。请检查网络后重试。') }
+    }
     try { subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }) }
-    catch (error) { throw PUSH_SERVICE_ERROR.test(error?.message || '') ? Error(pushServiceText()) : error }
-    if (/\.invalid$/i.test(new URL(subscription.endpoint).hostname)) {
+    catch (error) {
+      if (permission() === 'denied') return denied()
+      if (error?.name === 'NotAllowedError') throw Error('浏览器没有允许创建推送订阅。请检查本站的通知权限后重试。')
+      throw Error(pushServiceText())
+    }
+    if (unusableEndpoint(subscription.endpoint)) {
       await subscription.unsubscribe().catch(() => {}); subscription = null
       throw Error(pushServiceText())
     }
@@ -95,6 +111,7 @@ function controller(api, userId) {
     catch (error) { await subscription.unsubscribe().catch(() => {}); subscription = null; throw error }
     store(OWNER_KEY, userId); store(SCOPE_KEY, state.scope)
     set({ enabled: true, failed: false, text: '已开启。' })
+    pendingNudges.delete(api_)
   }
   async function disable() {
     await api('/push/subscription', { method: 'DELETE', body: { endpoint: subscription.endpoint } })
@@ -112,7 +129,7 @@ function controller(api, userId) {
     if (now === state.permission || state.busy || state.phase === 'checking') return
     const was = state.permission
     config = null
-    set({ phase: 'checking', permission: now, dismissed: false, recovered: false })
+    set({ phase: 'checking', permission: now, enabled: false, failed: false, dismissed: false, recovered: false })
     init().then(() => { if (was === 'denied' && now === 'granted' && state.phase === 'ready' && !state.enabled) set({ text: TEXT.recovered, recovered: true }) })
   }
   navigator.permissions?.query({ name: 'notifications' }).then(status => status.addEventListener?.('change', recheck)).catch(() => {})
@@ -122,7 +139,7 @@ function controller(api, userId) {
     if (state.busy) return
     set({ busy: true })
     try { if (!config) await init(); else await task() } catch (error) { set({ text: error.message }) }
-    finally { set({ busy: false }) }
+    finally { set({ busy: false }); recheck() }
   }
   const api_ = {
     state, listen(fn) { listeners.add(fn); return () => listeners.delete(fn) },
@@ -200,14 +217,14 @@ function devicePushView(c, { h, userId, scopes = 'radio', effect, title = '此�
 }
 // 浮层、面板关掉以后不再跟着状态重画。refresh：外面的设置（如群的通知等级）变了，手动重画一次。
 function mount(c, view) {
-  let shown = false
-  const off = c.listen(() => {
-    if (view.el.isConnected) shown = true
-    else if (shown) return off()
-    view.draw()
-  })
   view.draw()
   view.el.refresh = view.draw
+  // 调用方同步插入节点。未插入的视图无需订阅；插入的在离开文档时释放。
+  queueMicrotask(() => {
+    if (!view.el.isConnected) return
+    onRemoval(view.el, c.listen(view.draw))
+    view.draw()
+  })
   return view.el
 }
 
@@ -239,14 +256,18 @@ export function devicePushNudge({ api, h, userId }) {
   const box = h('section', { class: 'push-nudge', 'aria-label': '开启设备通知', hidden: true })
   const snoozedAt = Number(stored(NUDGE_KEY)) || 0
   if (Date.now() - snoozedAt < NUDGE_SNOOZE_MS) return box
-  // 已经允许或阻止的不用初始化，省一次检查
+  // 授权之后继续显示本轮开启的结果，直到启用成功或点「以后再说」。
   const iosTab = IOS && !STANDALONE && !('PushManager' in window)
-  if (!iosTab && (!('Notification' in window) || permission() !== 'default')) return box
+  if (!iosTab && (!('Notification' in window) || (permission() !== 'default' && !pendingNudges.has(controllers.get(userId))))) return box
   const c = controller(api, userId)
   let closed = false, flash = 0, offered = false
   const close = () => { closed = true; box.hidden = true; box.replaceChildren() }
-  const snooze = () => { store(NUDGE_KEY, Date.now()); close() }
+  const snooze = () => { store(NUDGE_KEY, Date.now()); pendingNudges.delete(c); close() }
   const later = () => h('button', { class: 'btn-text sm', type: 'button', onclick: snooze }, '以后再说')
+  const enable = label => h('button', { class: 'btn btn-primary sm', type: 'button', disabled: c.state.busy, onclick: () => {
+    pendingNudges.add(c)
+    return c.toggle()
+  } }, label)
   const card = (title, body, ...actions) => [
     h('strong', null, title), h('p', { class: 'muted' }, body), h('div', { class: 'push-nudge-acts' }, ...actions),
     h('button', { class: 'push-nudge-x', type: 'button', 'aria-label': '以后再说', title: '以后再说（24 小时内不再显示）', onclick: snooze }, '×')]
@@ -257,14 +278,18 @@ export function devicePushNudge({ api, h, userId }) {
     if (s.phase === 'ios') kids = card('添加到主屏幕才能收通知', '在 Safari 点底部「分享」→「添加到主屏幕」，从主屏幕打开后再开启。', later())
     else if (s.phase === 'ready' && !s.enabled && s.permission === 'default') {
       offered = true
-      const enable = h('button', { class: 'btn btn-primary sm', type: 'button', onclick: c.toggle }, s.dismissed ? '再试一次' : '开启通知')
-      enable.disabled = s.busy
-      kids = s.dismissed ? card('刚才没有选择允许', '浏览器会再问一次，选「允许」就行。', enable, later())
-        : card('别错过 @你的消息', '开启后，离开页面也能收到 @我、回复我和私信。', enable, later())
-    } else if (s.enabled && offered) {
+      kids = s.dismissed ? card('尚未获得通知权限', s.text, enable('再试一次'), later())
+        : card('别错过 @你的消息', '开启后，离开页面也能收到 @我、回复我和私信。', enable('开启通知'), later())
+    } else if (s.phase === 'ready' && s.enabled && (offered || pendingNudges.has(c))) {
       // 刚在卡片或下拉里开启：提示一下再收起
+      offered = true
       if (!flash) flash = setTimeout(close, 2500)
       kids = [h('p', { class: 'push-nudge-ok' }, '已开启，离开页面也能收到提醒')]
+    } else if (pendingNudges.has(c)) {
+      if (s.phase === 'denied') kids = card('浏览器已阻止通知', unblockSteps().join('。'), later())
+      else if (s.phase === 'ready' && s.busy) kids = card('正在开启设备通知', '正在注册此设备的推送订阅…', later())
+      else if (s.phase === 'ready' && s.recovered) kids = card('浏览器已允许通知', s.text, enable('完成开启'), later())
+      else if (s.phase === 'ready' || s.phase === 'error') kids = card('未能开启设备通知', s.text, enable(s.phase === 'error' ? '重新检查' : '再试一次'), later())
     }
     box.hidden = !kids
     box.replaceChildren(...(kids || []))
