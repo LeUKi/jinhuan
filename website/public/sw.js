@@ -54,6 +54,7 @@ self.addEventListener('notificationclick',e=>{
 self.addEventListener('pushsubscriptionchange',e=>{
  e.waitUntil((async()=>{
   const old=e.oldSubscription
+  if(!old?.endpoint)return
   let sub=e.newSubscription
   if(!sub){
    let key=old?.options?.applicationServerKey
@@ -65,7 +66,7 @@ self.addEventListener('pushsubscriptionchange',e=>{
    sub=await self.registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})
   }
   await fetch('/api/push/subscription',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},
-   body:JSON.stringify({...sub.toJSON(),old_endpoint:old?.endpoint})}).catch(()=>{})
+   body:JSON.stringify({...sub.toJSON(),old_endpoint:old.endpoint})}).catch(()=>{})
  })())
 })
 

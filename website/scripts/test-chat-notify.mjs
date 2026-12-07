@@ -197,6 +197,8 @@ try {
   await api('/push/scope', 404, { who: alice, method: 'PUT', body: { endpoint, scope: 1 } })
   await api('/push/scope', 200, { who: bob, method: 'PUT', body: { endpoint, scope: 1 } })
   const moved = 'https://fcm.googleapis.com/fcm/send/chat-notify-fixture-b'
+  await api('/push/subscription', 409, { who: alice, method: 'POST', body: { endpoint: moved, keys, old_endpoint: endpoint } })
+  assert.equal((await api('/push/status', 200, { who: alice, method: 'POST', body: { endpoint: moved } })).enabled, false)
   await api('/push/subscription', 200, { who: bob, method: 'POST', body: { endpoint: moved, keys, old_endpoint: endpoint } })
   status = await api('/push/status', 200, { who: bob, method: 'POST', body: { endpoint: moved } })
   assert.deepEqual([status.enabled, status.scope], [true, 1])

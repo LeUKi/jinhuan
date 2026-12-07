@@ -16,20 +16,28 @@ webPush.post('/api/push/subscription',async c=>{
  const keys=body.keys as Record<string,unknown>|undefined
  if(!validPushEndpoint(body.endpoint)||!keys||!validPushKey(keys.p256dh,65)||!validPushKey(keys.auth,16))return fail(400,'设备订阅无效或推送平台暂不支持')
  const id=await sha256(body.endpoint),sid=await sha256(getCookie(c,'sid')??''),t=now()
- // 浏览器换了推送地址（pushsubscriptionchange）时带上旧地址：沿用旧设备的范围并删除旧记录。
- const old=validPushEndpoint(body.old_endpoint)&&body.old_endpoint!==body.endpoint?await sha256(body.old_endpoint):null
+ // 后台轮换只能更新这个会话原先启用的订阅，并保留它的推送范围和节流状态。
+ if ('old_endpoint' in body) {
+  if(!validPushEndpoint(body.old_endpoint))return fail(400,'原设备订阅无效')
+  const updated=await c.env.DB.prepare(`UPDATE OR IGNORE web_push_subscriptions
+   SET id=?1,endpoint=?2,p256dh=?3,auth=?4,failures=0,updated_at=?5
+   WHERE id=?6 AND user_id=?7 AND session_id=?8 AND enabled=1
+   AND EXISTS(SELECT 1 FROM sessions WHERE id=?8 AND user_id=?7 AND expires_at>?5) RETURNING id`)
+   .bind(id,body.endpoint,keys.p256dh,keys.auth,t,await sha256(body.old_endpoint),user.id,sid).first()
+  if(!updated)return fail(409,'设备订阅已失效，请在当前账号中重新开启通知')
+  return c.json({ok:true})
+ }
  const scope=body.scope===0||body.scope===1?body.scope:null
  const [,row]=await c.env.DB.batch([
   c.env.DB.prepare(`INSERT INTO web_push_subscriptions(id,user_id,session_id,endpoint,p256dh,auth,next_check_at,last_message_id,updated_at,scope)
- SELECT ?1,?2,?3,?4,?5,?6,?7,0,?7,COALESCE(?8,(SELECT scope FROM web_push_subscriptions WHERE id=?9 AND user_id=?2),0)
+ SELECT ?1,?2,?3,?4,?5,?6,?7,0,?7,COALESCE(?8,0)
  WHERE EXISTS(SELECT 1 FROM sessions WHERE id=?3 AND user_id=?2 AND expires_at>?7)
- AND ((SELECT COUNT(*) FROM web_push_subscriptions WHERE user_id=?2 AND id IS NOT ?9)<10 OR EXISTS(SELECT 1 FROM web_push_subscriptions WHERE id=?1 AND user_id=?2))
+ AND ((SELECT COUNT(*) FROM web_push_subscriptions WHERE user_id=?2)<10 OR EXISTS(SELECT 1 FROM web_push_subscriptions WHERE id=?1 AND user_id=?2))
  ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id,session_id=excluded.session_id,endpoint=excluded.endpoint,p256dh=excluded.p256dh,auth=excluded.auth,enabled=1,failures=0,updated_at=excluded.updated_at,
  scope=CASE WHEN ?8 IS NOT NULL THEN ?8 WHEN web_push_subscriptions.user_id=excluded.user_id THEN web_push_subscriptions.scope ELSE 0 END,
  pushed_at=CASE WHEN web_push_subscriptions.user_id=excluded.user_id THEN web_push_subscriptions.pushed_at ELSE 0 END,pending_at=NULL`)
-  .bind(id,user.id,sid,body.endpoint,keys.p256dh,keys.auth,t,scope,old),
+  .bind(id,user.id,sid,body.endpoint,keys.p256dh,keys.auth,t,scope),
   c.env.DB.prepare('SELECT id FROM web_push_subscriptions WHERE id=? AND user_id=? AND session_id=?').bind(id,user.id,sid),
-  c.env.DB.prepare('DELETE FROM web_push_subscriptions WHERE id=? AND user_id=? AND EXISTS(SELECT 1 FROM web_push_subscriptions WHERE id=? AND user_id=?)').bind(old,user.id,id,user.id),
  ])
  if(!row.results.length)fail(409,'设备数量已达上限或登录已过期，请在账号安全中清理旧会话后重试')
  return c.json({ok:true})
