@@ -6,6 +6,7 @@ import { now } from '../lib/time'
 import {sha256} from '../lib/crypto'
 import {prepareMedia,mediaKeys,fileName,type Media} from '../services/content-media'
 import {commitUploadContent} from '../services/upload-operations'
+import {pushDm} from '../services/web-push'
 
 export const dm = new Hono<Ctx>()
 dm.use('/api/dm/*', async (c, next) => { needUser(c); c.header('cache-control', 'no-store'); await next() })
@@ -45,11 +46,12 @@ const idOf = (raw: string) => {
 
 async function ownedThread(c: C, id: number, uid: number) {
   const row = await c.env.DB.prepare(`SELECT t.id,t.user_low,t.user_high,t.last_message_id,
-    CASE WHEN t.user_low=? THEN t.read_low ELSE t.read_high END AS last_read,
+    CASE WHEN t.user_low=?1 THEN t.read_low ELSE t.read_high END AS last_read,
+    CASE WHEN t.user_low=?1 THEN t.mute_low ELSE t.mute_high END AS muted,
     u.id AS peer_id,u.username AS peer_username,u.name AS peer_name,u.avatar AS peer_avatar
-    FROM dm_threads t JOIN users u ON u.id=CASE WHEN t.user_low=? THEN t.user_high ELSE t.user_low END
-    WHERE t.id=? AND (t.user_low=? OR t.user_high=?)`)
-    .bind(uid, uid, id, uid, uid).first<{id:number;user_low:number;user_high:number;last_message_id:number;last_read:number;
+    FROM dm_threads t JOIN users u ON u.id=CASE WHEN t.user_low=?1 THEN t.user_high ELSE t.user_low END
+    WHERE t.id=?2 AND (t.user_low=?1 OR t.user_high=?1)`)
+    .bind(uid, id).first<{id:number;user_low:number;user_high:number;last_message_id:number;last_read:number;muted:number;
       peer_id:number;peer_username:string;peer_name:string|null;peer_avatar:string|null}>()
   if (!row) fail(404, '会话不存在')
   return row!
@@ -78,11 +80,12 @@ dm.get('/api/dm/threads', async c => {
   const u=needUser(c)
   const {results}=await c.env.DB.prepare(`SELECT t.id,t.last_message_id,t.last_at,
     CASE WHEN t.user_low=?1 THEN t.read_low ELSE t.read_high END AS last_read,
+    CASE WHEN t.user_low=?1 THEN t.mute_low ELSE t.mute_high END AS muted,
     p.id AS peer_id,p.username AS peer_username,p.name AS peer_name,p.avatar AS peer_avatar,
     m.body AS last_body,m.sender_id AS last_sender,
-    (SELECT COUNT(*) FROM (SELECT 1 FROM dm_messages unread WHERE unread.thread_id=t.id
+    (SELECT COUNT(*) FROM dm_messages unread WHERE unread.thread_id=t.id
       AND unread.id>CASE WHEN t.user_low=?1 THEN t.read_low ELSE t.read_high END
-      AND unread.sender_id<>?1 LIMIT 100)) AS unread
+      AND unread.sender_id<>?1) AS unread
     FROM dm_threads t JOIN users p ON p.id=CASE WHEN t.user_low=?1 THEN t.user_high ELSE t.user_low END
     LEFT JOIN dm_messages m ON m.id=t.last_message_id
     WHERE t.user_low=?1 OR t.user_high=?1 ORDER BY t.last_message_id DESC,t.id DESC LIMIT 50`).bind(u.id).all()
@@ -102,7 +105,10 @@ dm.get('/api/dm/threads/:id/messages', async c => {
   const messages=after?results:results.reverse()
   const since=Number(c.req.query('since')||0),at=now()
   const updates=after&&Number.isSafeInteger(since)&&since>0?await c.env.DB.prepare(`${messageSelect} WHERE m.thread_id=? AND m.updated_at>=? AND m.id<=? ORDER BY m.updated_at,m.id LIMIT 100`).bind(thread.id,since,cursor).all<DmRow>():null
-  return c.json({thread:{id:thread.id,peer:{id:thread.peer_id,username:thread.peer_username,name:thread.peer_name,avatar:thread.peer_avatar},last_read:thread.last_read},
+  // 打开会话时从第一条未读（对方发的、已读游标之后）开始显示，未读多于一页时前端改从这里加载。
+  const firstUnread=!before&&!after?(await c.env.DB.prepare('SELECT MIN(id) AS id FROM dm_messages WHERE thread_id=? AND id>? AND sender_id<>?')
+    .bind(thread.id,thread.last_read,u.id).first<{id:number|null}>())?.id||0:0
+  return c.json({thread:{id:thread.id,peer:{id:thread.peer_id,username:thread.peer_username,name:thread.peer_name,avatar:thread.peer_avatar},last_read:thread.last_read,muted:!!thread.muted,first_unread:firstUnread},
     messages:messages.map(messageView),updates:updates?.results.map(messageView)||[],server_now:at,has_more:!after&&results.length===limit})
 })
 
@@ -149,6 +155,8 @@ async function send(c:C,threadId:number,uid:number,input: ReturnType<typeof mess
   const message=await existing()
   if (!message) fail(429,'发送太频繁，请稍后重试')
   if (message!.thread_id!==thread.id||message!.body!==body) fail(409,'消息重试标识已被使用')
+  const push=pushDm(c.env,thread.id).catch(()=>console.error('dm_push_failed'))
+  try{c.executionCtx.waitUntil(push)}catch{}
   return c.json({thread_id:thread.id,message:messageView(message!),replayed:false})
 }
 
@@ -177,6 +185,14 @@ dm.put('/api/dm/threads/:id/read', async c => {
   await c.env.DB.prepare(`UPDATE dm_threads SET ${column}=MAX(${column},?)
     WHERE id=? AND (user_low=? OR user_high=?)`).bind(lastRead,thread.id,u.id,u.id).run()
   return c.json({ok:true,last_read:lastRead})
+})
+
+// 静音只影响自己这一侧：灰点、不计入总数、不推送、不弹横幅。
+dm.put('/api/dm/threads/:id/mute', async c => {
+  const u=needUser(c),thread=await ownedThread(c,idOf(c.req.param('id')),u.id)
+  const muted=(await boundedJson(c)).muted===true,column=thread.user_low===u.id?'mute_low':'mute_high'
+  await c.env.DB.prepare(`UPDATE dm_threads SET ${column}=? WHERE id=?`).bind(muted?1:0,thread.id).run()
+  return c.json({ok:true,muted})
 })
 
 dm.delete('/api/dm/messages/:id',async c=>{

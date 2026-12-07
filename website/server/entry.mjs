@@ -4,3 +4,4 @@ export { authenticateChatRealtime, chatRealtimeAuthKey, getChatRealtimeAccess, g
 export { hydrateChatRealtimeBatch, projectChatRealtimeBatch } from '../src/services/chat-realtime-projection.ts'
 export { createChatRealtime, attachChatRealtime } from './chat-realtime.mjs'
 export { CHAT_RPC_REPLAY_ENDPOINT, createChatRpcReplay } from './chat-rpc.mjs'
+export { chatPushAway } from '../src/services/web-push.ts'
