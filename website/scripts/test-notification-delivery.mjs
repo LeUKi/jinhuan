@@ -180,4 +180,3 @@ await test('badge excludes expired anonymous mentions for an ordinary member, in
   await pushChatMessage(f.env, f.message(8, sender))
   assert.deepEqual(f.received(), [{ uid, kind: 'group', url: '/chat/8', badge: 1 }])
 })
-
