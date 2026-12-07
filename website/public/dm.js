@@ -38,7 +38,7 @@ window.siteAlert = (text) => { void ask(text, 'alert') }
 import {refreshMessageReference} from '/message-reference.js?v=472f7fbf'
 // 一对一私信：仅在页面可见时轮询，离开页面即释放定时器和请求。
 // 打开会话从第一条未读开始；看到哪条读到哪条，但页面没有焦点或 2 分钟没有操作（idle）时不自动已读。
-export function renderDmPage(root,{path,me,navigate,onLeave,sidebarHost,muteHost,onRead,compose,renderText,renderMedia,idle=()=>false}) {
+export function renderDmPage(root,{path,me,navigate,onLeave,sidebarHost,muteHost,muteControl,onRead,compose,renderText,renderMedia,idle=()=>false}) {
   const state={threadId:Number(path.match(/^\/dm\/(\d+)$/)?.[1]||0),peer:null,draft:null,newest:0,history:false,loading:false,closed:false,since:0,lastRead:0,readingThrough:0,reply:null,edit:null,sending:false,muted:false,unreadFrom:0}
   const maxRows=200
   let view=new AbortController(),pollRequest=null,editDraft=null
@@ -133,11 +133,19 @@ export function renderDmPage(root,{path,me,navigate,onLeave,sidebarHost,muteHost
   }
   function showPeer(peer){state.peer=peer;notice.hidden=true;enable(true);drawHead();shell.classList.add('thread-open')}
   // 免打扰：这个会话的未读数显示为灰色、不计入总数，也不推送到设备。
+  // muteControl：页面提供的通知下拉（铃铛），每个会话建一次，之后只更新状态，打开着的下拉不会因为重画顶栏而丢失位置。
+  let muteEl=null
   function drawHead(){
     if(!state.peer)return
     head.replaceChildren(button('←','dm-pane-back',()=>navigate('/dm')),node('strong','',label(state.peer)))
     muteHost?.replaceChildren()
     if(!state.threadId)return
+    if(muteControl){
+      if(muteEl?.threadId!==state.threadId){muteEl=muteControl({toggle:toggleMute});muteEl.threadId=state.threadId}
+      muteEl.update?.(state.muted)
+      ;(muteHost||head).append(muteEl)
+      return
+    }
     const mute=button(state.muted?'已免打扰':'免打扰','dm-mute'+(state.muted?' on':''),toggleMute)
     mute.setAttribute('aria-pressed',String(state.muted));mute.title=state.muted?'未读数显示为灰色、不计入总数、不推送通知；点击恢复':'开启后未读数显示为灰色、不计入总数、不推送通知'
     ;(muteHost||head).append(mute)
@@ -147,6 +155,7 @@ export function renderDmPage(root,{path,me,navigate,onLeave,sidebarHost,muteHost
     try{const data=await post(`/dm/threads/${id}/mute`,{muted:!state.muted},'PUT');if(!isCurrent(request)||state.threadId!==id)return
       state.muted=!!data.muted;drawHead();loadThreads();onRead?.()}
     catch(error){if(isCurrent(request))report(error)}
+    return state.muted
   }
   function setHistory(value){state.history=value;latest.hidden=!value}
   function clearPeer(){
