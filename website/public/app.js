@@ -11302,6 +11302,9 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     win?.removeEventListener('focus', onFocus)
     doc.defaultView?.removeEventListener('title-raffle-update', refreshTitleRaffles)
     offNotice()
+    setToolsOpen(false)
+    toolsWatch.disconnect()
+    toolsMq.removeEventListener('change', placeTools)
   }
 
   // 群公告：顶上一条，点 × 收起（记住这一版），右上角留个小「公告」随时再打开；公告改了会重新弹出来
@@ -11387,8 +11390,45 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     } catch { /* 读取提醒失败时保留上次状态，红包袋仍可打开。 */ }
     finally {bagBusy=false;if(bagQueued){bagQueued=false;refreshBagBadge(true)}}
   }
+  // 手机上不占整行：工具收进消息区右上角的「工具」按钮，点开竖着排，点了工具或点别处就收起。
+  // 电脑上还是原来那一行。同一组按钮随屏幕宽度搬家，红点、展开状态都跟着按钮走。
+  const guessBar = h('div', { class: 'cm-guess-bar' })
+  const toolItems = [bagOpen, botOpen, S.me && rollcallsOpen, S.me && pollsOpen].filter(Boolean)
+  const toolsBtn = h('button', { type: 'button', class: 'cm-tools-btn', title: '工具', 'aria-label': '工具', 'aria-expanded': 'false', onclick: () => setToolsOpen(!toolsOpen) },
+    icon('apps', 'i tiny'), h('span', null, '工具'), icon('chevD', 'i tiny cm-tools-chev'))
+  const toolsMenu = h('div', { class: 'cm-tools-menu', role: 'group', 'aria-label': '群工具' })
+  const tools = h('div', { class: 'cm-toolbox' }, toolsBtn, toolsMenu)
+  stage.append(tools)
+  let toolsOpen = false
+  const toolsOutside = (e) => { if (!tools.contains(e.target)) setToolsOpen(false) }
+  const toolsKey = (e) => { if (e.key === 'Escape') { setToolsOpen(false); toolsBtn.focus() } }
+  function setToolsOpen(v) {
+    if (v === toolsOpen) return
+    toolsOpen = v
+    tools.classList.toggle('open', v)
+    toolsBtn.setAttribute('aria-expanded', String(v))
+    targetDocument[v ? 'addEventListener' : 'removeEventListener']('pointerdown', toolsOutside, true)
+    targetDocument[v ? 'addEventListener' : 'removeEventListener']('keydown', toolsKey)
+  }
+  toolsMenu.addEventListener('click', (e) => { if (e.target.closest('button')) setToolsOpen(false) })
+  // 收起时把原有的红点（红包袋还有红包、BOT 空间有新动态）挂到「工具」按钮上
+  const syncToolsDot = () => {
+    const packet = bagOpen.classList.contains('has-packet'), bot = botOpen.classList.contains('has-bot-news')
+    toolsBtn.classList.toggle('has-dot', packet || bot)
+    toolsBtn.setAttribute('aria-label', packet ? '工具，群红包袋里还有红包' : bot ? '工具，BOT 空间有新动态' : '工具')
+  }
+  const toolsWatch = new MutationObserver(syncToolsDot)
+  for (const b of [bagOpen, botOpen]) toolsWatch.observe(b, { attributes: true, attributeFilter: ['class'] })
+  const toolsMq = targetDocument.defaultView.matchMedia('(max-width: 760px)')
+  const placeTools = () => {
+    const box = toolsMq.matches ? toolsMenu : guessBar
+    if (toolItems[0].parentNode !== box) box.append(...toolItems)
+    if (!toolsMq.matches) setToolsOpen(false)
+  }
+  placeTools()
+  toolsMq.addEventListener('change', placeTools)
   const chatColumn = h('div', { class:'cm-chat-column' }, noticeEl, rafflePin, stage, compose)
-  const el = h('div', { class: 'cm-pane', 'data-chat-own-right': chatOwnRight() }, h('div',{class:'cm-guess-bar'},bagOpen,botOpen,S.me&&rollcallsOpen,S.me&&pollsOpen), chatColumn)
+  const el = h('div', { class: 'cm-pane', 'data-chat-own-right': chatOwnRight() }, guessBar, chatColumn)
   if (restoreDraft) targetDocument.defaultView.requestAnimationFrame(() => { if (active() && ta.isConnected) grow() })
   onRemoval(el,attachChatMediaScale(el,{uid:S.me?.id,scroller,list}))
   if(g.id===1){const invite=new URL(targetDocument.defaultView.location.href);if(['arena','drawing'].includes(invite.searchParams.get('game')))queueMicrotask(()=>{if(!st.destroyed)openGameMode(invite.searchParams.get('game'),invite.searchParams.get('room')||'')})}
@@ -12477,14 +12517,35 @@ function chatGalleryDock(workspace) {
   GF.mounted++
   gfStartPolling()
   const mobile = matchMedia('(max-width: 760px)')
-  let collapsed = gfPref('collapsed', '0') === '1', drawer = false, releaseDrawer
+  let collapsed = gfPref('collapsed', '0') === '1', drawer = false, releaseDrawer, dragEnd = 0
   const size = () => gfPref('size', 'm')
   const panel = h('aside', { class: 'gf-panel', id: 'chat-gallery-dock', 'aria-label': '图廊分栏', inert: mobile.matches })
   const rail = h('button', { class: 'gf-rail', type: 'button', title: '展开图廊分栏', 'aria-label': '展开图廊分栏',
     onclick: () => { setCollapsed(false); focusOverlayTarget(closeBtn) } })
   const handle = h('button', { class: 'gf-handle', type: 'button', 'aria-label': '打开图廊', 'aria-expanded': 'false',
-    'aria-controls': panel.id, 'aria-haspopup': 'dialog', onclick: () => setDrawer(true) })
+    'aria-controls': panel.id, 'aria-haspopup': 'dialog', onclick: () => { if (performance.now() - dragEnd > 400) setDrawer(true) } })
   const scrim = h('div', { class: 'gf-scrim', 'aria-hidden': 'true', onclick: () => setDrawer(false) })
+  // 刚甩开抽屉时，浏览器可能只发触摸事件。只在遮罩上轻点才关闭，并阻止随后合成的点击穿透。
+  let scrimTap = null, scrimDownAt = 0
+  scrim.addEventListener('touchstart', e => {
+    scrimTap = e.touches.length === 1 ? e.touches[0] : null
+    scrimDownAt = e.timeStamp
+  }, { passive: true })
+  const nearScrimTap = t => scrimTap && t && t.identifier === scrimTap.identifier &&
+    Math.hypot(t.clientX - scrimTap.clientX, t.clientY - scrimTap.clientY) < 10
+  scrim.addEventListener('touchmove', e => {
+    if (e.touches.length !== 1 || !nearScrimTap(e.touches[0])) scrimTap = null
+  }, { passive: true })
+  scrim.addEventListener('touchcancel', () => { scrimTap = null }, { passive: true })
+  scrim.addEventListener('touchend', e => {
+    const t = e.changedTouches[0]
+    if (e.cancelable) {
+      e.preventDefault()
+      if (!e.touches.length && e.timeStamp - scrimDownAt < 500 && nearScrimTap(t) &&
+        document.elementFromPoint(t.clientX, t.clientY) === scrim) setDrawer(false)
+    }
+    scrimTap = null
+  }, { passive: false })
   const list = h('div', { class: 'gf-list', tabindex: 0, 'aria-label': '近期帖子' })
   const tabs = h('div', { class: 'gf-tabs', role: 'tablist' })
   const tagRow = h('div', { class: 'gf-tagrow' })
@@ -12554,7 +12615,7 @@ function chatGalleryDock(workspace) {
       panel.setAttribute('role', 'dialog')
       panel.setAttribute('aria-modal', 'true')
       releaseDrawer = holdOverlay(panel, { initial: () => list, companions: [scrim], escape: () => setDrawer(false) })
-      if (GF.fresh || Date.now() - GF.at > 60000) gfLoad()
+      warmUp()
     } else {
       const anchor = POP?.scopeAnchor
       if (anchor instanceof Node && panel.contains(anchor)) closePop()
@@ -12589,17 +12650,109 @@ function chatGalleryDock(workspace) {
     if (GF.more && GF.items.length < 100) gfLoad({ more: true })
     else restoring = false
   }
-  // 手机：从把手左滑拉出，抽屉里右滑收起
-  let sx = null
-  const swipeStart = (e) => { sx = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null }
-  const swipeEnd = (open) => (e) => {
-    if (!sx) return
-    const dx = e.changedTouches[0].clientX - sx.x, dy = e.changedTouches[0].clientY - sx.y
-    sx = null
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (open && dx < 0) setDrawer(true); if (!open && dx > 0) setDrawer(false) }
+  // 打开前（包括手指刚开始拖时）先刷新列表、提前加载最上面几张图，拖出来不是空白
+  function warmUp() {
+    if (!GF.loading && (GF.fresh || Date.now() - GF.at > 60000)) gfLoad()
+    for (const img of [...list.querySelectorAll('img[loading="lazy"]')].slice(0, 6)) img.loading = 'eager'
   }
-  handle.addEventListener('touchstart', swipeStart, { passive: true }); handle.addEventListener('touchend', swipeEnd(true))
-  panel.addEventListener('touchstart', swipeStart, { passive: true }); panel.addEventListener('touchend', swipeEnd(false))
+  // 手机：把手上下拖换位置（记在本机），左右拖时抽屉跟着手指走；抽屉里往右拖收起。
+  // 松手时按拖出的比例和速度决定开还是关，动画从手指停下的位置接着走。
+  let dragFrame = 0, dragNext = null
+  const frame = (fn) => { dragNext = fn; dragFrame ||= requestAnimationFrame(() => { dragFrame = 0; const f = dragNext; dragNext = null; f?.() }) }
+  const stopFrame = () => { cancelAnimationFrame(dragFrame); dragFrame = 0; dragNext = null }
+  const rectOf = (el) => el?.getClientRects().length ? el.getBoundingClientRect() : null
+  // 把手上限：消息区右上角「工具」「公告」按钮下面；下限：输入框和右下角「@」「回到最新」按钮上面
+  const handleRange = () => {
+    const tools = rectOf(workspace.querySelector('.cm-tools-btn')), stageTop = rectOf(workspace.querySelector('.cm-stage'))?.top
+    const head = rectOf(workspace.querySelector('.chat-head, .cd-head'))?.bottom
+    const lo = Math.max(tools?.bottom ?? stageTop ?? head ?? 56, 56) + 8
+    const floor = [workspace.querySelector('.cm-compose'), ...workspace.querySelectorAll('.cm-fab-btn')].map((el) => rectOf(el)?.top ?? innerHeight)
+    const hi = Math.min(...floor, innerHeight) - handle.offsetHeight - 8
+    return [lo, Math.max(lo, hi)]
+  }
+  const placeHandle = (y) => { const [lo, hi] = handleRange(); handle.style.top = Math.round(Math.min(hi, Math.max(lo, y))) + 'px' }
+  const restoreHandle = () => {
+    const ratio = Number(gfPref('handleY', ''))
+    if (mobile.matches && ratio > 0 && ratio < 1) placeHandle(ratio * innerHeight)
+  }
+  const follow = (p) => { panel.style.transform = `translateX(${(1 - p) * 105}%)`; scrim.style.opacity = String(p) }
+  const startFollow = () => { workspace.classList.add('gf-dragging'); warmUp() }
+  const endFollow = (open) => {
+    stopFrame()
+    workspace.classList.remove('gf-dragging')
+    panel.style.transform = ''; scrim.style.opacity = ''
+    if (open !== drawer) setDrawer(open)
+  }
+  // 速度单位 px/ms；快速一甩也算
+  const track = (d, x, t) => { if (t > d.lt) { d.v = (x - d.lx) / (t - d.lt); d.lx = x; d.lt = t } }
+  // 停住后再松手只按拉出的距离判断，之前的移动速度已不算甩动。
+  const releaseSpeed = (d, e) => e.timeStamp - d.lt <= 100 ? d.v : 0
+  let hd = null
+  handle.addEventListener('pointerdown', (e) => {
+    if (!mobile.matches || drawer || !e.isPrimary || e.button > 0) return
+    hd = { id: e.pointerId, x: e.clientX, y: e.clientY, top: handle.getBoundingClientRect().top, axis: '', dy: 0, p: 0, v: 0, lx: e.clientX, lt: e.timeStamp }
+    handle.setPointerCapture?.(e.pointerId)
+  })
+  handle.addEventListener('pointermove', (e) => {
+    const d = hd
+    if (!d || e.pointerId !== d.id) return
+    const dx = e.clientX - d.x, dy = e.clientY - d.y
+    if (!d.axis) {
+      if (Math.hypot(dx, dy) < 6) return
+      d.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+      if (d.axis === 'x') startFollow(); else handle.classList.add('gf-moving')
+    }
+    track(d, e.clientX, e.timeStamp)
+    if (d.axis === 'y') { d.dy = dy; frame(() => placeHandle(d.top + dy)) }
+    else { const p = d.p = Math.min(1, Math.max(0, -dx / panel.offsetWidth)); frame(() => follow(p)) }
+  })
+  const handleUp = (e) => {
+    const d = hd
+    if (!d || e.pointerId !== d.id) return
+    hd = null
+    // 拖过就不再当作点击打开
+    if (d.axis) dragEnd = performance.now()
+    if (d.axis === 'y') {
+      stopFrame(); handle.classList.remove('gf-moving'); placeHandle(d.top + d.dy)
+      gfSetPref('handleY', (handle.getBoundingClientRect().top / innerHeight).toFixed(4))
+    } else if (d.axis === 'x') {
+      const v = releaseSpeed(d, e)
+      endFollow(e.type !== 'pointercancel' && (v < -0.4 || (v < 0.4 && d.p > 0.35)))
+    }
+  }
+  handle.addEventListener('pointerup', handleUp); handle.addEventListener('pointercancel', handleUp)
+  // 抽屉里用触摸事件：竖着滑照常滚列表，横向能滚的标签行不拦
+  const scrollsX = (el) => { for (; el && el !== panel; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false }
+  let pd = null
+  panel.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]
+    pd = mobile.matches && drawer && e.touches.length === 1 && !scrollsX(e.target) ? { x: t.clientX, y: t.clientY, axis: '', p: 1, v: 0, lx: t.clientX, lt: e.timeStamp } : null
+  }, { passive: true })
+  panel.addEventListener('touchmove', (e) => {
+    const d = pd, t = e.touches[0]
+    if (!d || !t) return
+    const dx = t.clientX - d.x, dy = t.clientY - d.y
+    if (!d.axis) {
+      if (Math.hypot(dx, dy) < 8) return
+      if (dx <= 0 || Math.abs(dx) < Math.abs(dy) * 1.2) { pd = null; return }
+      d.axis = 'x'; startFollow()
+    }
+    track(d, t.clientX, e.timeStamp)
+    const p = d.p = Math.min(1, Math.max(0, 1 - dx / panel.offsetWidth))
+    frame(() => follow(p))
+  }, { passive: true })
+  const panelUp = (e) => {
+    const d = pd
+    pd = null
+    if (d?.axis) {
+      const v = releaseSpeed(d, e)
+      endFollow(e.type === 'touchcancel' || !(v > 0.4 || (v > -0.4 && d.p < 0.65)))
+    }
+  }
+  panel.addEventListener('touchend', panelUp); panel.addEventListener('touchcancel', panelUp)
+  let resizeFrame = 0
+  const onResize = () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(restoreHandle) }
+  addEventListener('resize', onResize)
   let lastGalleryFocus = null
   const inGallery = (el) => panel.contains(el) || el === handle || el === rail
   const onFocus = (e) => { lastGalleryFocus = inGallery(e.target) ? e.target : null }
@@ -12612,6 +12765,7 @@ function chatGalleryDock(workspace) {
       return
     }
     panel.inert = mobile.matches
+    restoreHandle()
     if (active && inGallery(active)) focusOverlayTarget(mobile.matches ? handle : collapsed ? rail : closeBtn)
   }
   mobile.addEventListener('change', onMq)
@@ -12677,13 +12831,15 @@ function chatGalleryDock(workspace) {
   apply()
   workspace.append(panel, rail, handle, scrim)
   setCollapsed(collapsed)
+  requestAnimationFrame(restoreHandle)
   if (!GF.items.length || Date.now() - GF.at > 120000) gfLoad(); else { gfCheckNew(); draw(); requestAnimationFrame(restorePos) }
   onPageLeave(() => {
     GF.onChange.delete(draw); GF.mounted = Math.max(0, GF.mounted - 1); GF.holdAuto = null
     if (!GF.mounted) gfStopPolling()
     document.removeEventListener('focusin', onFocus); mobile.removeEventListener('change', onMq)
+    removeEventListener('resize', onResize); cancelAnimationFrame(resizeFrame); stopFrame()
     releaseDrawer?.(false)
-    workspace.classList.remove('gf-drawer')
+    workspace.classList.remove('gf-drawer', 'gf-dragging')
     syncTab()
   })
 }
@@ -12837,8 +12993,11 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
   const category=(dm)=>h('a',{class:'chat-category'+(!!dmPath===dm?' on':''),href:dm?'/dm':'/chat','data-link':'','data-conversation-kind':dm?'dm':'group',
     'aria-current':!!dmPath===dm?'page':null,title:dm?'私信':'群聊',onclick:()=>{if(collapsed)setCollapsed(false)}},
     icon(dm?'chat':'users'),h('span',{class:'chat-category-label'},dm?'私信':'群聊'),dm?dmBadge():h('i',{class:'chat-badge','data-group-badge':'',hidden:!groupUnread()},groupUnread()))
+  // 引导开启设备通知的小卡片：条件、「以后再说」都在 device-push.js 里判断，不满足时是空的
+  const pushNudge=h('div',{class:'push-nudge-host'})
+  import('/device-push.js?v=472f7fbf').then(({devicePushNudge})=>pushNudge.replaceChildren(devicePushNudge({api,h,userId:S.me.id}))).catch(()=>{})
   side.append(h('div',{class:'chat-side-head'},h('strong',null,'消息'),h('span',{class:'grow'}),collapseButton),
-    h('nav',{class:'chat-categories','aria-label':'消息分类'},category(false),category(true)),sideContents)
+    h('nav',{class:'chat-categories','aria-label':'消息分类'},category(false),category(true)),pushNudge,sideContents)
   const drawSide = () => {
     if(!dmPath)sideContents.replaceChildren(h('div', { class: 'chat-groups' }, CHAT.groups.map((g) => groupRow(g, g.id === gid, () => navigate('/chat/' + g.id))),
       (CHAT.gone || []).map((x) => groupRow(goneAsGroup(x), x.id === gid, () => navigate('/chat/' + x.id)))))
@@ -12850,7 +13009,7 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
   if(dmPath){
     drawSide()
     document.body.classList.toggle('chat-open',dmPath!=='/dm')
-    mountDm(body,{path:dmPath,me:S.me,navigate,onLeave:onPageLeave,sidebarHost:sideContents,onRead:()=>loadGroups(),compose:createDmComposer,renderText:text=>richBody(text,{md:'lite'}),renderMedia:dmMedia,idle:chatIdle})
+    mountDm(body,{path:dmPath,me:S.me,navigate,onLeave:onPageLeave,sidebarHost:sideContents,muteControl:dmNotifyControl(),onRead:()=>loadGroups(),compose:createDmComposer,renderText:text=>richBody(text,{md:'lite'}),renderMedia:dmMedia,idle:chatIdle})
     return
   }
   // 只有一个群：不要群列表这一层，直接进
@@ -12905,6 +13064,108 @@ function memberCount(g, fmt, cls = 'muted') {
   })
   return el
 }
+// ---------- 顶栏的消息通知下拉 ----------
+// 铃铛图标跟着本群的通知等级变，不进群设置也能看出是什么等级。下拉里直接改等级（跨设备同步），
+// 下面是这台设备的后台通知授权，和群设置、提醒设置里的是同一个开关。私信用同一个下拉，上面换成免打扰。
+const NOTIFY_LEVELS = [
+  [0, '所有消息', '未读数显示为红色并计入总数；开了后台通知时，离开页面也会提醒（每 5 分钟最多一条）', '未读红色，计入总数'],
+  [1, '仅和我有关', '只有 @我、回复我计入总数并提醒；其余新消息的数量显示为灰色', '只提醒 @我、回复我'],
+  [2, '完全静音', '全部显示为灰色，不计入总数，也不推送', '不计数，不推送']]
+const NOTIFY_ICON = ['bell', 'at', 'bellOff']
+async function setGroupNotify(gid, level) {
+  await api(`/chat/groups/${gid}/notify`, { method: 'PUT', body: { level } })
+  const x = findGroup(gid)
+  if (x) { x.notify_level = level; x.muted = level > 0; trackGroupDelivery(x) }
+  CHAT.subs.forEach((fn) => fn())
+  loadGroups()
+  toast(['已改为所有消息', '已改为仅和我有关', '已完全静音'][level], 'ok')
+}
+// 设备通知开着时补一句「在本群会推什么」：群的等级和设备的推送范围合在一起说
+const groupPushEffect = (gid) => (s) => {
+  const level = groupLevel(findGroup(gid))
+  return level === 2 ? '本群已完全静音，不推送。' : level === 1 || s.scope === 1 ? '在本群：只推 @我、回复我。'
+    : '在本群：@我、回复我立即推送；其他消息合并推送，每 5 分钟最多一条。'
+}
+function devicePushHost(kind, opts = {}) {
+  const host = h('div', { class: 'device-push-host' })
+  import('/device-push.js?v=472f7fbf').then((m) => host.replaceChildren(m[kind]({ api, h, userId: S.me.id, ...opts })))
+    .catch(() => { host.textContent = '设备通知设置加载失败，请重新打开。' })
+  return host
+}
+// 浮层打开时箭头朝上；手机上是底部抽屉
+function openNotifyMenu(anchor, key, fill) {
+  if (POP?.key === key) return closePop()
+  const box = h('div', { class: 'notify-menu' })
+  fill(box)
+  const el = openPop(anchor, box, { key, align: 'right', cls: 'sheet notify-pop' })
+  if (!el || POP?.el !== el) return
+  anchor.classList.add('open')
+  anchor.setAttribute('aria-expanded', 'true')
+  POP.cleanup = () => { anchor.classList.remove('open'); anchor.setAttribute('aria-expanded', 'false') }
+}
+const notifyTrigger = (cls, key, fill) => h('button', { class: cls + ' notify-trigger', type: 'button', 'data-pop': key, 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+  onclick: (e) => openNotifyMenu(e.currentTarget, key, fill) })
+const notifyOption = ({ on, busy, iconName, label, hint, onpick }) => h('button', { class: 'notify-opt' + (on ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), disabled: busy, onclick: onpick },
+  icon(iconName), h('span', { class: 'notify-opt-text' }, h('b', null, label), h('small', { class: 'muted' }, hint)), on && icon('check', 'i notify-check'))
+function groupNotifyButton(g, cls = 'btn-icon ghost') {
+  const key = 'notify-g' + g.id
+  const btn = notifyTrigger(cls, key, (box) => groupNotifyMenu(g, box))
+  const draw = () => {
+    const level = groupLevel(findGroup(g.id) || g), name = NOTIFY_LEVELS[level][1]
+    btn.replaceChildren(icon(NOTIFY_ICON[level]), icon('chevD', 'i notify-chev'))
+    btn.title = '消息通知：' + name
+    btn.setAttribute('aria-label', '消息通知，当前：' + name)
+  }
+  draw()
+  const off = onChat(() => { if (!btn.isConnected) return off(); draw() })
+  return btn
+}
+function groupNotifyMenu(g, box) {
+  const levels = h('div', { class: 'notify-levels', role: 'radiogroup', 'aria-label': '本群通知' })
+  const device = devicePushHost('devicePushMenu', { effect: groupPushEffect(g.id) })
+  const draw = (busy = false) => {
+    const level = groupLevel(findGroup(g.id) || g)
+    levels.replaceChildren(...NOTIFY_LEVELS.map(([value, label, , hint]) => notifyOption({ on: level === value, busy, iconName: NOTIFY_ICON[value], label, hint,
+      onpick: async () => {
+        if (value === groupLevel(findGroup(g.id) || g)) return
+        draw(true)
+        try { await setGroupNotify(g.id, value) } catch (err) { toast(err.message, 'err') }
+        draw()
+        device.firstChild?.refresh?.()
+      } })))
+  }
+  draw()
+  box.append(h('div', { class: 'notify-menu-head muted sm' }, '本群通知 · 跨设备同步'), levels, device,
+    h('button', { class: 'notify-menu-more', type: 'button', onclick: () => { closePop(); groupPanel(g, { section: 'preferences' }) } },
+      h('span', null, '更多通知设置'), icon('chevR', 'i tiny')))
+}
+// 私信顶栏：dm.js 每个会话调用一次，免打扰变了用 update() 改图标，按钮不重建，打开的下拉不会丢位置
+const DM_NOTIFY = [[false, '提醒', '未读计入总数，离开页面时推送'], [true, '免打扰', '未读显示为灰色，不计入总数，也不推送']]
+const dmNotifyControl = (cls = 'btn-icon ghost') => ({ toggle }) => {
+  let muted = false
+  const btn = notifyTrigger(cls, 'notify-dm', (box) => {
+    const opts = h('div', { class: 'notify-levels', role: 'radiogroup', 'aria-label': '这个私信的通知' })
+    const device = devicePushHost('devicePushMenu', { effect: () => muted ? '这个私信已免打扰，不推送。' : '这个私信的新消息会推送到这台设备。' })
+    const draw = (busy = false) => opts.replaceChildren(...DM_NOTIFY.map(([value, label, hint]) => notifyOption({ on: muted === value, busy, iconName: value ? 'bellOff' : 'bell', label, hint,
+      onpick: async () => {
+        if (value === muted) return
+        draw(true)
+        await toggle()
+        draw()
+        device.firstChild?.refresh?.()
+      } })))
+    draw()
+    box.append(h('div', { class: 'notify-menu-head muted sm' }, '这个私信 · 跨设备同步'), opts, device)
+  })
+  btn.update = (value) => {
+    muted = !!value
+    btn.replaceChildren(icon(muted ? 'bellOff' : 'bell'), icon('chevD', 'i notify-chev'))
+    btn.title = muted ? '消息通知：免打扰' : '消息通知：提醒'
+    btn.setAttribute('aria-label', '消息通知，当前：' + (muted ? '免打扰' : '提醒'))
+  }
+  btn.update(false)
+  return btn
+}
 function chatHead(g, { back, pane } = {}) {
   return h('header', { class: 'chat-head' },
     back && h('button', { class: 'btn-icon ghost chat-back', 'aria-label': '返回', onclick: back }, icon('chevL')),
@@ -12917,6 +13178,7 @@ function chatHead(g, { back, pane } = {}) {
     pane && h('button', { class: 'btn-icon ghost', title: '搜索聊天记录', 'aria-label': '搜索聊天记录', onclick: () => pane.search() }, icon('search')),
     h('a', { class: 'btn-icon ghost chat-dm-shortcut', href: '/dm', 'data-link': true, title: '私信', 'aria-label': '私信', 'data-conversation-kind':'dm' }, icon('chat'),dmBadge()),
     pane && h('button', { class: 'btn-icon ghost', title: '弹出小窗', 'aria-label': '弹出小窗', onclick: () => chatPopout(g) }, icon('popout')),
+    groupNotifyButton(g),
     h('button', { class: 'btn btn-ghost sm chat-members', 'aria-label':CHAT.canManage ? '群管理' : '群设置',title:CHAT.canManage ? '群管理：成员、群资料、移出名单、偏好' : '群设置：成员、提醒、图片大小',onclick: () => groupPanel(g) }, icon('gear', 'i tiny'), h('span',{class:'lbl'},CHAT.canManage ? '群管理' : '群设置'),
       CHAT.canManage && findGroup(g.id)?.reqs > 0 && h('i', { class: 'chat-badge', title: '有人申请加入群聊' }, findGroup(g.id).reqs)))
 }
@@ -13339,19 +13601,16 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
     }},'拉进群')),d.group.is_default?'被移出或自己退群的人，也可以在这里拉回来':'只能拉登录过本站的人')
     // 消息通知：三档等级跨设备同步；下面一行是这台设备的后台通知（与提醒设置里的是同一个开关）
     const notifyBox=h('div',{class:'gp-notify',role:'radiogroup','aria-label':'消息通知'})
-    const NOTIFY_LEVELS=[[0,'所有消息','未读数显示为红色并计入总数；开了后台通知时，离开页面也会提醒（每 5 分钟最多一条）'],
-      [1,'仅和我有关','只有 @我、回复我计入总数并提醒；其余新消息的数量显示为灰色'],[2,'完全静音','全部显示为灰色，不计入总数，也不推送']]
     const drawNotify=(busy=false)=>{const level=groupLevel(findGroup(g.id));notifyBox.replaceChildren(...NOTIFY_LEVELS.map(([value,label,hint])=>h('label',{class:'gp-notify-opt'},
       h('input',{type:'radio',name:'gp-notify-'+g.id,checked:level===value,disabled:busy,onchange:()=>setNotify(value)}),h('span',null,h('b',null,label),h('small',{class:'muted'},hint)))))}
     const setNotify=async level=>{
       drawNotify(true)
-      try{await api(`/chat/groups/${g.id}/notify`,{method:'PUT',body:{level}});const x=findGroup(g.id);if(x){x.notify_level=level;x.muted=level>0;trackGroupDelivery(x)}CHAT.subs.forEach(fn=>fn());loadGroups();toast(['已改为所有消息','已改为仅和我有关','已完全静音'][level],'ok')}
+      try{await setGroupNotify(g.id,level)}
       catch(err){toast(err.message,'err')}
-      finally{drawNotify()}
+      finally{drawNotify();devicePush.firstChild?.refresh?.()}
     }
     drawNotify()
-    const devicePush=h('div',{class:'device-push-host'})
-    import('/device-push.js?v=472f7fbf').then(({devicePushRow})=>devicePush.replaceChildren(devicePushRow({api,h,userId:S.me.id}))).catch(()=>{devicePush.textContent='设备通知设置加载失败，请重新打开。'})
+    const devicePush=devicePushHost('devicePushRow',{effect:groupPushEffect(g.id)})
     const anonSec=anonSettingsSection(g)
     const pinnedState=h('span',{class:'deco-pref-state'},findGroup(g.id)?.pinned?'已置顶':'未置顶')
     const pinnedInput=h('input',{type:'checkbox','aria-label':'置顶此群',checked:!!findGroup(g.id)?.pinned,onchange:async e=>{
@@ -13872,6 +14131,7 @@ function imOpenGroup(c) {
       h('span', { class: 'im-chat-title' }, h('strong', null, g.name), memberCount(g, (x) => `${x.members} 位成员`, 'im-chat-n')),
       h('span', { class: 'grow' }),
       h('button', { class: 'im-ibtn', title: '搜索聊天记录', onclick: () => pane.search() }, icon('search')),
+      groupNotifyButton(g, 'im-ibtn'),
       h('button', { class: 'im-ibtn', title: '群成员', onclick: () => groupPanel(g) }, icon('users')),
       h('button', { class: 'im-ibtn', title: '设置', 'data-pop': 'imset', onclick: (e) => imSettings(e.currentTarget) }, icon('more'))),
     pane.el)
@@ -13923,7 +14183,7 @@ async function imOpenDm(path) {
       h('button', { class: 'im-ibtn', title: '设置', 'data-pop': 'imset', onclick: (e) => imSettings(e.currentTarget) }, icon('more'))),
     body)
   IM.root.classList.add('chat-open')
-  renderDmPage(body, { path, me: S.me, navigate, onLeave: (fn) => IM.clean.push(fn), sidebarHost: h('div'), muteHost, onRead: () => { loadGroups({ background: true }); imLoadDms() },
+  renderDmPage(body, { path, me: S.me, navigate, onLeave: (fn) => IM.clean.push(fn), sidebarHost: h('div'), muteHost, muteControl: dmNotifyControl('im-ibtn'), onRead: () => { loadGroups({ background: true }); imLoadDms() },
     compose: createDmComposer, renderText: (text) => richBody(text, { md: 'lite' }), renderMedia: dmMedia, idle: chatIdle })
   // 新建的单聊列表里还没有，标题跟着 dm.js 读到的对方资料走
   const head = body.querySelector('.dm-pane-head')
@@ -14501,7 +14761,7 @@ function ldChat(gid, listOnly = false) {
   const pane = chatPane(g)
   LD.chatPane = pane
   LD.chatEl.replaceChildren(head('# ' + g.name, CHAT.groups.length > 1 ? () => ldChat(null, true) : null,
-    [h('button', { class: 'ld-ib', type: 'button', title: '搜索聊天记录', onclick: () => pane.search() }, icon('search')), h('button', { class: 'ld-ib', type: 'button', title: '成员', onclick: () => groupPanel(g) }, icon('users'))]), pane.el)
+    [h('button', { class: 'ld-ib', type: 'button', title: '搜索聊天记录', onclick: () => pane.search() }, icon('search')), groupNotifyButton(g, 'ld-ib'), h('button', { class: 'ld-ib', type: 'button', title: '成员', onclick: () => groupPanel(g) }, icon('users'))]), pane.el)
   pane.focus()
 }
 function ldChatClose() {

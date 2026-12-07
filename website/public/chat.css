@@ -2386,15 +2386,25 @@ html[data-bubble-motion=pause] .guess-frame::before,html[data-page-hidden=true] 
    transform:translateX(105%);transition:transform .22s ease-out;box-shadow:-8px 0 28px #0003;padding-bottom:env(safe-area-inset-bottom); }
  .chat-workspace.gf-drawer > .gf-panel { transform:none; }
  body:has(.chat-workspace.gf-drawer) > .modal { z-index:75; }
- .chat-workspace.gf-drawer > .gf-scrim { display:block;position:fixed;inset:0;z-index:69;background:#0006; }
- .chat-workspace > .gf-handle { display:flex;flex-direction:column;align-items:center;gap:4px;position:fixed;z-index:40;right:0;top:38%;padding:8px 3px 8px 5px;border:1px solid var(--line);border-right:0;border-radius:10px 0 0 10px;background:var(--surface);color:var(--primary);box-shadow:-2px 2px 8px #0002;font-size:11px; }
+ .chat-workspace > .gf-scrim { display:block;position:fixed;inset:0;z-index:69;background:#0006;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s ease-out,visibility 0s .22s; }
+ .chat-workspace.gf-drawer > .gf-scrim { opacity:1;visibility:visible;pointer-events:auto;transition:opacity .22s ease-out; }
+ /* 手指拖动时抽屉和遮罩跟手走，不要过渡 */
+ .chat-workspace.gf-dragging > .gf-panel { transition:none; }
+ .chat-workspace.gf-dragging > .gf-scrim { visibility:visible;transition:none; }
+ .chat-workspace > .gf-panel,.gf-list { touch-action:pan-y; }
+ .chat-workspace > .gf-handle { display:flex;flex-direction:column;align-items:center;gap:4px;position:fixed;z-index:40;right:0;top:38%;padding:6px 3px 8px 5px;border:1px solid var(--line);border-right:0;border-radius:10px 0 0 10px;background:var(--surface);color:var(--primary);box-shadow:-2px 2px 8px #0002;font-size:11px;
+   touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;transition:opacity .15s,box-shadow .15s; }
+ /* 把手顶上两道短横线：提示可以拖 */
+ .chat-workspace > .gf-handle::before { content:'';width:10px;height:3px;border-block:1.5px solid currentColor;opacity:.35; }
+ .chat-workspace > .gf-handle.gf-moving { cursor:grabbing;box-shadow:-4px 4px 16px #0003; }
+ .chat-workspace:has(.cm-toolbox.open) > .gf-handle { opacity:0;pointer-events:none; }
  .gf-handle span { writing-mode:vertical-rl;letter-spacing:2px; }
  .gf-handle .i { width:14px;height:14px; }
  .gf-handle .chat-badge { font-size:10px;min-width:16px;height:16px;padding:0 3px; }
  .chat-workspace.gf-drawer > .gf-handle,.chat-workspace:has(.keyboard-open) > .gf-handle { display:none; }
  .gf-top { padding-top:max(10px,env(safe-area-inset-top)); }
 }
-@media(prefers-reduced-motion:reduce) { .gf-card,.chat-workspace > .gf-panel { transition:none; } .gf-fresh,.gf-heart { animation:none; } }
+@media(prefers-reduced-motion:reduce) { .gf-card,.chat-workspace > .gf-panel,.chat-workspace > .gf-scrim { transition:none; } .gf-fresh,.gf-heart { animation:none; } }
 /* 侧边栏卡片：互动栏收进图右边的箭头，颜色和火焰图标提示热度。 */
 .gf-mediarow { display:grid;grid-template-columns:minmax(0,1fr) 28px;gap:5px;align-items:stretch; }
 .gf-mediarow.solo { grid-template-columns:1fr;justify-items:end; }
@@ -2547,11 +2557,58 @@ html[data-page-hidden="true"] :is(.gf-rail.gf-new,.gf-handle.gf-new) { animation
 .gp-notify-opt > span, .device-push-opt > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .gp-notify-opt b, .device-push-opt b { font-size: 13px; font-weight: 600; }
 .gp-notify-opt small, .device-push-opt small { font-size: 12px; line-height: 1.5; }
-.device-push-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; }
-.device-push-row > span { min-width: 0; overflow-wrap: anywhere; }
-.device-push-row .btn { flex: none; }
-.device-push-scope { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
-.device-push-scope[hidden] { display: none; }
+/* 设备后台通知：提醒设置、群设置、顶栏下拉共用一块 */
+.device-push-view { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 13px; }
+.device-push-view [hidden] { display: none !important; }
+.device-push-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.device-push-head strong { font-size: 13px; }
+.device-push-pill { padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-3); font-size: 11px; line-height: 19px; }
+.device-push-pill.ok { background: var(--primary-soft); color: var(--primary); }
+.device-push-pill.bad { background: var(--like-soft); color: var(--err); }
+.device-push-pill.warn { background: var(--gold-soft); color: var(--gold); }
+.device-push-view p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.device-push-steps { margin: 0; padding-left: 20px; line-height: 1.7; }
+.device-push-scope { display: flex; flex-direction: column; gap: 2px; align-self: stretch; margin-top: 4px; }
+.device-push-scope.inline { flex-direction: row; flex-wrap: wrap; gap: 6px; align-self: flex-start; }
+.device-push-row { margin-top: 6px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; }
+.device-push-menu { padding: 10px 14px 12px; }
+.device-push-off { padding: 2px 0; }
+/* 顶栏的消息通知下拉：铃铛跟着本群等级变，右边小箭头说明是下拉 */
+button.notify-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 1px; width: auto; padding: 0 5px 0 7px; }
+.notify-trigger .notify-chev { width: 11px; height: 11px; opacity: .55; transition: transform .15s; }
+.notify-trigger.open .notify-chev { transform: rotate(180deg); }
+.btn-icon.notify-trigger.open { background: var(--surface-2); color: var(--text); }
+.im-ibtn.notify-trigger.open { background: var(--im-hover); }
+.ld-ib.notify-trigger.open { background: var(--ld-low-2); }
+.dm-pane-head > .notify-trigger { margin-left: auto; }
+.notify-pop { width: 300px; padding: 6px 0 2px; overflow-y: auto; }
+.notify-menu-head { padding: 6px 14px 4px; }
+.notify-levels { display: flex; flex-direction: column; padding: 0 6px; }
+.notify-opt { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.notify-opt:hover { background: var(--surface-2); }
+.notify-opt:disabled { cursor: progress; opacity: .7; }
+.notify-opt > .i:first-child { margin-top: 1px; color: var(--text-3); }
+.notify-opt.on > .i:first-child, .notify-check { color: var(--primary); }
+.notify-check { margin-top: 1px; }
+.notify-opt-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.notify-opt-text b { font-size: 13px; font-weight: 600; }
+.notify-opt-text small { font-size: 12px; line-height: 1.5; }
+.notify-menu > .device-push-host { margin-top: 6px; border-top: 1px solid var(--line); }
+.notify-menu-more { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 10px 14px 8px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+.notify-menu-more:hover { color: var(--primary); }
+@media (max-width: 640px) { .pop.sheet.notify-pop { width: auto; } .notify-opt { min-height: 48px; } }
+@media (max-width: 380px) { .notify-trigger .notify-chev { display: none; } button.notify-trigger { padding: 0; min-width: 32px; } }
+/* 聊天列表顶部：引导开启设备通知。「以后再说」只记在本浏览器，24 小时内不再出现 */
+.push-nudge-host { flex: none; padding: 0 10px; }
+.push-nudge { position: relative; margin: 0 0 10px; padding: 10px 28px 10px 12px; border-radius: 12px; background: var(--primary-soft); font-size: 13px; }
+.push-nudge[hidden], .chat-page.side-collapsed .push-nudge-host { display: none; }
+.push-nudge > strong { display: block; font-size: 13px; line-height: 1.45; }
+.push-nudge > p { margin: 3px 0 8px; font-size: 12px; line-height: 1.55; }
+.push-nudge-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.push-nudge-acts .btn { height: 28px; }
+.push-nudge-x { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 999px; color: var(--text-3); font-size: 16px; line-height: 1; }
+.push-nudge-x:hover { background: var(--surface); color: var(--text); }
+.push-nudge-ok { margin: 0; color: var(--primary); }
 .jh-banner {
   position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); left: 50%; z-index: 2147483000; display: flex; align-items: stretch;
   width: max-content; max-width: min(420px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text);
@@ -2564,3 +2621,31 @@ html[data-page-hidden="true"] :is(.gf-rail.gf-new,.gf-handle.gf-new) { animation
 .jh-banner-x { flex: none; width: 36px; border: 0; background: none; color: var(--text-3); font-size: 18px; cursor: pointer; }
 .jh-banner :focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 12px; }
 @media (prefers-reduced-motion: reduce) { .jh-banner { transition: none; } }
+
+/* 手机群聊：工具不再占一整行，收进消息区右上角的「工具」按钮，点开竖着排（public/app.js chatPane） */
+.cm-toolbox { display:none; }
+@media(max-width:760px) {
+ .cm-pane { --cm-tools-w:72px; }
+ .cm-pane > .cm-guess-bar { display:none; }
+ .cm-toolbox { display:block;position:absolute;top:6px;right:10px;z-index:5; }
+ .cm-pane:is(.gr-open,.gp-open) .cm-toolbox { display:none; }
+ .cm-tools-btn { position:relative;display:inline-flex;align-items:center;justify-content:center;gap:3px;box-sizing:border-box;width:var(--cm-tools-w);height:26px;padding:0 6px;border:1px solid var(--line);border-radius:999px;
+   background:var(--surface);color:var(--text-2);font:12px var(--font);white-space:nowrap;box-shadow:var(--shadow);cursor:pointer; }
+ .cm-tools-btn > .i { width:14px;height:14px;flex:none; }
+ .cm-tools-btn > .cm-tools-chev { width:11px;height:11px;opacity:.6;transition:transform .15s; }
+ .cm-toolbox.open .cm-tools-btn { background:var(--primary-soft);color:var(--primary);border-color:color-mix(in srgb,var(--primary) 35%,var(--line)); }
+ .cm-toolbox.open .cm-tools-chev { transform:rotate(180deg); }
+ .cm-tools-btn.has-dot::after { content:'';position:absolute;top:-2px;right:-1px;width:7px;height:7px;border-radius:50%;background:#d95642;box-shadow:0 0 0 2px var(--surface); }
+ .cm-toolbox.open .cm-tools-btn::after { display:none; }
+ .cm-tools-menu { display:none;position:absolute;top:calc(100% + 6px);right:0;flex-direction:column;gap:2px;min-width:136px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 8px 24px #0002; }
+ .cm-toolbox.open .cm-tools-menu { display:flex; }
+ .cm-toolbox .cm-tools-menu > button { position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:36px;margin:0;padding:0 26px 0 10px;border:0;border-radius:8px;
+   background:none;box-shadow:none;color:var(--text);font:13px var(--font);white-space:nowrap;text-align:left;cursor:pointer; }
+ .cm-toolbox .cm-tools-menu > button:hover,.cm-toolbox .cm-tools-menu > button:focus-visible { background:var(--surface-2);outline:none; }
+ .cm-toolbox .cm-tools-menu > button > .i { width:18px;height:18px;flex:none;color:var(--text-2); }
+ .cm-toolbox .cm-tools-menu > button > span { display:inline; }
+ .cm-tools-menu .cm-bag-alert,.cm-tools-menu .cm-bot-open > span[aria-hidden]:not(.i) { display:none !important; }
+ .cm-toolbox .cm-tools-menu > .cm-bag-open.has-packet::after,.cm-toolbox .cm-tools-menu > .cm-bot-open.has-bot-news::after { content:'';position:absolute;top:50%;right:10px;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#d95642; }
+ /* 收起的「公告」排在「工具」左边 */
+ .cm-pane:not(.gr-open,.gp-open) .cm-notice-mini { right:calc(10px + var(--cm-tools-w) + 6px); }
+}
