@@ -7956,18 +7956,22 @@ const chatReads = createChatReadQueue({
 })
 
 // ---------- 在线状态、「和我有关」看过、站内横幅、图标角标 ----------
-// 页面看得见、有焦点、5 分钟内有操作才算「在看」：只有这时自动已读、记下看过的 @我 / 回复我。
+// 页面看得见、有焦点、2 分钟内有操作才算「在看」：只有这时自动已读、记下看过的 @我 / 回复我。
 // 状态和正在看的会话经实时连接告诉服务端：正在看那个会话什么都不推，在站内其他页面只弹横幅，都不在才推到设备。
-const CHAT_IDLE_MS = 5 * 60000
+const CHAT_IDLE_MS = 2 * 60000
 let chatInputAt = Date.now()
 function chatIdle() { return Date.now() - chatInputAt >= CHAT_IDLE_MS }
-function noteChatInput() {
+function noteChatInput(e) {
+  // 内容在静止的鼠标下滚动时，有的浏览器会补发没有位移的 pointermove，不算操作
+  if (e?.type === 'pointermove' && !e.movementX && !e.movementY) return
   const wasIdle = chatIdle()
   chatInputAt = Date.now()
   if (wasIdle) { syncPresence(); dispatchEvent(new Event('jh-chat-active')) }
 }
+// 只认人的输入，不监听 scroll：新消息自动贴底、图片撑开布局都会触发 scroll，
+// 算作操作的话，开着一个不断有新消息的群，页面就永远不会进入空闲，手机收不到推送。
 function watchChatInput(win) {
-  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll']) win.addEventListener(type, noteChatInput, { capture: true, passive: true })
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) win.addEventListener(type, noteChatInput, { capture: true, passive: true })
 }
 watchChatInput(window)
 function chatViews() {
@@ -7984,17 +7988,21 @@ function presenceState() {
   return document.hidden ? 'hidden' : 'idle'
 }
 let presenceTimer = 0
+function sendPresence() {
+  clearTimeout(presenceTimer)
+  if (!S.me) return
+  const state = presenceState()
+  chatRealtime.setPresence(state, state === 'active' ? chatViews() : [])
+  if (state === 'active') clearPushNotifications()
+}
 function syncPresence() {
   clearTimeout(presenceTimer)
-  presenceTimer = setTimeout(() => {
-    if (!S.me) return
-    const state = presenceState()
-    chatRealtime.setPresence(state, state === 'active' ? chatViews() : [])
-    if (state === 'active') clearPushNotifications()
-  }, 120)
+  presenceTimer = setTimeout(sendPresence, 120)
 }
 for (const type of ['focus', 'blur', 'jh:route']) addEventListener(type, syncPresence)
-document.addEventListener('visibilitychange', syncPresence)
+// 切到后台、锁屏、关页面时进程可能马上被挂起，等不到 120 毫秒：立即报告。
+document.addEventListener('visibilitychange', () => { if (document.hidden) sendPresence(); else syncPresence() })
+addEventListener('pagehide', sendPresence)
 setInterval(syncPresence, 15000) // 进入空闲、开关面板、飞书伪装里切换会话
 
 // 看过的「和我有关」攒一小会儿一起报告
@@ -9629,7 +9637,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   }
   // 看到哪条读到哪条（不必滑到最底）：按视口里最后一条推进已读。@我 / 回复我要真正出现在视口里才算看过，
   // 跳过去的不算；看过的报告给服务端（群列表 @ 数、铃铛、其他设备、对方的 @ 已读回执随之更新）。
-  // 失焦、隐藏、5 分钟没有操作时都不算在看。
+  // 失焦、隐藏、2 分钟没有操作时都不算在看。
   let seenFrame = 0, readTimer = 0
   const seenSoon = () => { if (!seenFrame) seenFrame = requestAnimationFrame(() => { seenFrame = 0; trackSeen() }) }
   st.seenRel = new Set()

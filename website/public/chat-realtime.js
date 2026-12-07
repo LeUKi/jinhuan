@@ -609,7 +609,7 @@ export function createChatRealtime(getUser, loadMessages) {
     }
   }
 
-  // 在线状态：active（看得见、有焦点、5 分钟内有操作）/ idle / hidden，以及正在看的会话（g:群号、dm:会话号）。
+  // 在线状态：active（看得见、有焦点、2 分钟内有操作）/ idle / hidden，以及正在看的会话（g:群号、dm:会话号）。
   // 服务端据此决定「和我有关」和私信是推到设备、只弹站内横幅，还是什么都不做；连接建立后自动补发最近一次。
   let presence = null
   function setPresence(state, views = []) {

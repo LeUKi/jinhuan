@@ -43,7 +43,7 @@ async function gateway(t, dispatch) {
       request_hash TEXT,message_id INTEGER,created_at INTEGER);
     CREATE TABLE unrelated_updates(t INTEGER NOT NULL);
   `)
-  const trace = { auth: [], pages: [], projected: [], messages: [], fetches: [] }
+  const trace = { auth: [], pages: [], projected: [], messages: [], fetches: [], away: [] }
   const hook = { project() {}, auth() {} }
   const api = {
     // 账号级推送经同一会话转发到 HTTP 处理函数：这里按 Cookie 里的用户返回群列表 / 已读回执
@@ -64,6 +64,8 @@ async function gateway(t, dispatch) {
       return userId && !revoked ? { userId } : null
     },
     chatRealtimeAuthKey: auth => auth.userId,
+    // 账号所有页面都不在使用时补推；这里只记下是谁
+    async chatPushAway(_env, userId) { trace.away.push(userId) },
     async getChatRealtimeAccessBatch(auths, group, { DB }) {
       trace.auth.push({ group, uids: auths.map(auth => auth.userId) })
       const banned = new Set((await DB.prepare('SELECT user_id FROM revoked').all()).results.map(row => row.user_id))
@@ -90,8 +92,9 @@ async function gateway(t, dispatch) {
   }
   const server = createServer()
   const clients = new Set()
-  const stop = attachChatRealtime(server, { DB: db, CHAT_REALTIME: createChatRealtime('7,9', () => new D1Database(path, { readonly: true })) },
-    api, () => ({}), req => {
+  const realtime = createChatRealtime('7,9', () => new D1Database(path, { readonly: true }))
+  const stop = attachChatRealtime(server, { DB: db, CHAT_REALTIME: realtime },
+    api, () => ({ waitUntil: promise => promise }), req => {
       const request = new Request('http://' + req.headers.host + req.url, { headers: req.headers })
       Object.defineProperty(request, 'cf', { value: { country: 'CN' } })
       return request
@@ -156,7 +159,7 @@ async function gateway(t, dispatch) {
   }
   const userEvent = (userId, group, kind) => db.prepare('INSERT INTO chat_realtime_user_events(user_id,group_id,kind) VALUES(?,?,?)').bind(userId, group, kind).run()
 
-  return { db, external, api, trace, hook, connect, connectRaw, append, open, userEvent }
+  return { db, external, api, trace, hook, realtime, connect, connectRaw, append, open, userEvent }
 }
 
 test('持续提交时轮转同群订阅，切片间复用公共页', settings, async t => {
@@ -258,6 +261,28 @@ test('群列表推送：订阅即推一次，自己的已读很快重推，别�
   await append(2, 8)
   await me.next('inbox', second.index + 1, 12000)
   assert.equal(me.frames.filter(frame => frame.type === 'inbox').length, 3)
+})
+
+test('在线状态：没报告状态的旧页面过了宽限期不再挡推送，报告 active 的一直算在用，转为空闲后补推', settings, async t => {
+  const { trace, realtime, open } = await gateway(t)
+  realtime.presence.graceMs = 300
+  const old = await open(1), fresh = await open(2)
+  fresh.send({ type: 'presence', state: 'active', views: ['g:7'] })
+  await delay(50)
+  // 刚连上、还没报告的按正在使用处理，避免发布时同时收到系统通知
+  assert.equal(realtime.presence.of(1).active, true)
+  await delay(400)
+  assert.equal(realtime.presence.of(1).active, false)
+  assert.equal(realtime.presence.of(1).connected, true)
+  assert.equal(realtime.presence.of(2).active, true)
+  assert.deepEqual([...realtime.presence.of(2).views], ['g:7'])
+  fresh.send({ type: 'presence', state: 'idle', views: [] })
+  await delay(3500)
+  assert.deepEqual(trace.away.sort(), [1, 2])
+  // 旧页面一直连着也只补推一次
+  await delay(400)
+  assert.deepEqual(trace.away.sort(), [1, 2])
+  assert.equal(old.ws.readyState, WebSocket.OPEN)
 })
 
 test('群列表推送：会话失效时通知客户端退回 HTTP', settings, async t => {

@@ -28,11 +28,14 @@ const INBOX_CONCURRENCY = 4
 const READS_MS = 3000
 const MAX_READ_IDS = 100
 const EVENT_WINDOW = 20000
-// 在线状态：页面报告 active（看得见、有焦点、5 分钟内有操作）/ idle / hidden，以及正在看的会话（g:群号、dm:会话号）。
+// 在线状态：页面报告 active（看得见、有焦点、2 分钟内有操作）/ idle / hidden，以及正在看的会话（g:群号、dm:会话号）。
 // 账号所有连接都不是 active 并持续 AWAY_MS 后，交给推送补发离开前没看到的「和我有关」和私信。
 const PRESENCE_STATES = new Set(['active', 'idle', 'hidden'])
 const MAX_VIEWS = 4
 const AWAY_MS = 3000
+// 新页面连上后马上报告状态；PRESENCE_GRACE_MS 内还没报告的是不会报告的旧页面，不再算正在使用，
+// 否则一个没刷新的旧标签页连着，这个账号就一条推送都收不到。
+const PRESENCE_GRACE_MS = 10000
 
 // CHAT_REALTIME_GROUPS：不填 / all / * = 所有群；off / none / 0 / false = 关闭；逗号分隔的群号 = 只开这些群。
 export function parseChatRealtimeGroups(config) {
@@ -104,11 +107,14 @@ export function createChatRealtime(groupsConfig, openReader) {
 
   const present = new Map()
   const presence = {
+    graceMs: PRESENCE_GRACE_MS,
+    // state 为 pending：刚连上、还没报告，graceMs 内按正在使用处理
     set(userId, key, state, views) {
       if (!isId(userId)) return
       if (!present.has(userId)) present.set(userId, new Map())
-      present.get(userId).set(key, { state, views })
+      present.get(userId).set(key, { state, views, at: Date.now() })
     },
+    pending(userId, key) { return present.get(userId)?.get(key)?.state === 'pending' },
     drop(userId, key) {
       const mine = present.get(userId)
       if (!mine) return
@@ -118,10 +124,10 @@ export function createChatRealtime(groupsConfig, openReader) {
     // 没连接的账号 connected=false；推送据此决定立即推、只弹应用内横幅还是什么都不做。
     of(userId) {
       const mine = present.get(userId)
-      const views = new Set()
+      const views = new Set(), t = Date.now()
       let active = false
       for (const p of mine?.values() || []) {
-        if (p.state !== 'active') continue
+        if (p.state !== 'active' && !(p.state === 'pending' && t - p.at < presence.graceMs)) continue
         active = true
         for (const view of p.views) views.add(view)
       }
@@ -264,8 +270,13 @@ export function attachChatRealtime(server, env, api, context, makeRequest, dispa
     const authKey = api.chatRealtimeAuthKey(auth)
     const client = { ws, auth, authKey, origin, request, groups: new Map(), rpcInFlight: new Set(), alive: true, commandWindow: 0, commands: 0, inbox: null }
     clients.add(client)
-    // 还没报告状态的连接（旧页面）按正在使用处理，避免同时收到系统通知。
-    realtime.presence?.set(auth.userId, client, 'active', [])
+    // 刚连上还没报告状态：短时间内按正在使用处理，避免同时收到系统通知；到时仍没报告的旧页面不再挡推送。
+    if (realtime.presence) {
+      realtime.presence.set(auth.userId, client, 'pending', [])
+      client.presenceTimer = setTimeout(() => {
+        if (realtime.presence.pending(auth.userId, client)) checkAway(auth.userId)
+      }, realtime.presence.graceMs + 50)
+    }
     ws.on('error', () => ws.terminate())
     ws.on('pong', () => { client.alive = true })
     ws.on('message', (bytes, binary) => receive(client, bytes, binary))
@@ -274,6 +285,7 @@ export function attachChatRealtime(server, env, api, context, makeRequest, dispa
       inboxes.delete(client)
       client.inbox = null
       clients.delete(client)
+      clearTimeout(client.presenceTimer)
       realtime.presence?.drop(auth.userId, client)
       checkAway(auth.userId)
     })
@@ -284,6 +296,7 @@ export function attachChatRealtime(server, env, api, context, makeRequest, dispa
     if (!PRESENCE_STATES.has(state) || !Array.isArray(views) || views.length > MAX_VIEWS
       || !views.every(v => typeof v === 'string' && /^(g|dm):[1-9]\d{0,15}$/.test(v))) return client.ws.close(1008, '无效的状态')
     const userId = client.auth.userId
+    clearTimeout(client.presenceTimer)
     realtime.presence?.set(userId, client, state, state === 'active' ? views : [])
     if (state !== 'active') checkAway(userId)
   }
