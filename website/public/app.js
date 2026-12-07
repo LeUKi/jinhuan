@@ -13065,6 +13065,7 @@ function devicePushHost(kind, opts = {}) {
 }
 // 浮层打开时箭头朝上；手机上是底部抽屉
 function openNotifyMenu(anchor, key, fill) {
+  if (POP?.key === key) return closePop()
   const box = h('div', { class: 'notify-menu' })
   fill(box)
   const el = openPop(anchor, box, { key, align: 'right', cls: 'sheet notify-pop' })
