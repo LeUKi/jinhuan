@@ -6,14 +6,16 @@ import { mainStreamSql } from './chat-bot-space'
 type Db = D1Database
 export type RelevanceKind = 'at' | 'reply'
 
-const QUOTE = /\[quote[^\]]*\][\s\S]*?\[\/quote\]/g
+const QUOTE = /\[quote[^\]]*\][\s\S]*?(?:\[\/quote\]|$)/g
 // 与消息里高亮 @ 的规则一致：前面不能紧挨字母、数字、@ 或点。
-const AT = /(?<![\w@.])@([A-Za-z0-9_][\w.-]{0,30}[\w])/g
+const AT = /(?<![\w@.])@([A-Za-z0-9_][\w.-]*)/g
 
-export function relevanceNames(body: string): string[] {
+export function relevanceNames(body: string, aliases: string[] = []): string[] {
   if (!body.includes('@')) return []
-  const text = body.replace(QUOTE, '').slice(0, 4000)
-  return [...new Set([...text.matchAll(AT)].map(x => x[1].toLowerCase()))].slice(0, 20)
+  let text = body.replace(QUOTE, ' ').slice(0, 4000)
+  for (const alias of aliases) if (alias) text = text.replaceAll('@' + alias, ' ')
+  const names = [...text.matchAll(AT)].map(x => x[1].replace(/[.-]+$/, '').toLowerCase())
+  return [...new Set(names.filter(name => name.length >= 2 && name.length <= 32))].slice(0, 20)
 }
 
 // 收件人：被点名的成员记 at，原消息作者记 reply，同一人两者都有时记 at；不含发送者本人、机器人和发送时还没入群的人。

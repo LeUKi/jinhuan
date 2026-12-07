@@ -3,7 +3,7 @@
 // 提取之后这里就是正式源码（已删除音乐模块等），不要再重新生成覆盖；整理时按功能拆分，见 docs/consolidation-plan.md。
 import { assertChatHistory } from '../services/chat-access'
 import { ANON_GROUP_IDS, ANON_HISTORY_SECONDS, ANON_IDLE_SECONDS, TRUSTED_GROUP_IDS, finalizeChatMessageView, identityMaskMiddleware, inTrustedGroup, isNewbie, seesAnonGroup } from '../services/identity-mask'
-import { AnonError, SEARCHABLE_SQL, anonRoster, anonSettings, claimCharacter, drawCharacter, unlockTheme, finishMessages, isAnonGroup, insertNewMessageMentions, mentionStatements, mentionTargets, messagePeople, realIdOf, rewriteOutgoing, senderFilter, setAnonEnabled, tagMembers } from '../services/anon-identity'
+import { AnonError, SEARCHABLE_SQL, SERIES, anonRoster, anonSettings, claimCharacter, drawCharacter, unlockTheme, finishMessages, isAnonGroup, insertNewMessageMentions, mentionStatements, mentionTargets, messagePeople, realIdOf, rewriteOutgoing, senderFilter, setAnonEnabled, tagMembers } from '../services/anon-identity'
 import { accountProof } from '../services/account-binding'
 import { handleExt } from '../services/ext-proxy'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
@@ -12251,6 +12251,7 @@ var chatRefText = (s, n = 600) => {
 	return t.length > n ? t.slice(0, n) + "…" : t;
 };
 var likeEsc = (s) => s.replace(/[\\%_]/g, (x) => "\\" + x);
+const ordinaryMentionNames = (body, roles) => relevanceNames(body, roles.map(r => SERIES[r.series]?.items[r.item - 1]?.name));
 var needAdmin = (c) => {
 	const u = needUser(c);
 	if (!isChatAdmin(u)) fail(403, "只有管理员能管理群组");
@@ -13253,7 +13254,7 @@ async function createChatMessage(c, u, g, command) {
 		...chatRoadStatements(db, null, body, roadAttachments, t),
 		...command && shared ? [chatCommandSharedPacket(db, u.id, command, shared)] : [],
 		...insertNewMessageMentions(db, g.id, mentioned),
-		newMessageRelevance(db, g.id, relevanceNames(body), mentioned.map((x) => x.user_id)),
+		newMessageRelevance(db, g.id, ordinaryMentionNames(body, mentioned), mentioned.map((x) => x.user_id)),
 		// 在 BOT 空间里发的消息、/help 这类由群机器人直接回应的指令留在侧栏（触发回调的指令由迁移 0240 的触发器登记）；
 		// 同一事务里本人在本群本秒发的最后一条就是刚插入的这条
 		...botSpace || botEvent?.id === null ? [db.prepare(`INSERT OR IGNORE INTO chat_bot_space_messages(message_id,group_id,source)
@@ -13981,7 +13982,7 @@ app.patch("/api/chat/messages/:id", async (c) => {
 		c.env.DB.prepare("DELETE FROM chat_boosts WHERE message_id=? AND ai_status<>''").bind(m.id),
 		...chatRoadStatements(c.env.DB, m.id, body, chatRoadAttachments(m), t),
 		...sharedPacketStatements(c.env.DB, m.id, body, sharedPacket(body)),
-		...editedMessageRelevance(c.env.DB, m.id, relevanceNames(body), mentioned.map((x) => x.user_id), t)
+		...editedMessageRelevance(c.env.DB, m.id, ordinaryMentionNames(body, mentioned), mentioned.map((x) => x.user_id), t)
 	];
 	if (command) {
 		await writeChatMutation(c.env.DB, g, m, command, t, writes);

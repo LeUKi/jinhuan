@@ -62,6 +62,8 @@ test('点名的用户名：去掉引用、忽略大小写、前面紧挨字母�
   assert.deepEqual(relevanceNames('[quote=x]@tester 旧话[/quote] 没有点名'), [])
   assert.deepEqual(relevanceNames('mail@tester.com a.@tester'), [])
   assert.deepEqual(relevanceNames('@tester @TESTER'), ['tester'])
+  assert.deepEqual(relevanceNames('@'+'a'.repeat(40)+' @Alice. @Coder',['Coder']), ['alice'])
+  assert.deepEqual(relevanceNames('[quote]@tester 未闭合引用'), [])
   assert.deepEqual(relevanceNames('没有 at'), [])
 })
 
