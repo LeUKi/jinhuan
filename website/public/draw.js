@@ -839,9 +839,9 @@ export async function mountDraw(main, ctx) {
       h('p', null, `传说棱镜包（保底 SSR+，UR ${l.UR}%+）：达到 Lv ${lvs} 时可在「市场」免费领取！璀璨鎏金包保底 SR+（SSR ${g.SSR}%+）。`),
       h('p', null, `防重抽机制：每次抽到对应稀有度时，优先必出尚未拥有的新卡（同包多连优先不重复），直到该卡包当前稀有度的图鉴全部集齐为止。`),
       h('p', null, `全池共享 ${catalog.pity_ssr_limit} 抽小保底（当前 ${home.player.pity_ssr}/${catalog.pity_ssr_limit}）；卡包张数（如 1 / 3 / 5 / 10 张）由卡包自身属性决定。`),
-      h('p', null, `尽欢群像与卡包工坊：外群成员与站长默认加入群像卡池（不影响 1 群匿名聊天），随时可以一键退出；退出后已抽出的旧卡也会隐藏你的名字和头像。前往「创意工坊」可配置自己的 N~UR 卡面、新建/复制二创卡包。`),
+      h('p', null, `尽欢群像与卡包工坊：只收录主动加入卡池的群友（默认不加入，无需关闭 1 群匿名聊天）；随时可以退出，退出后已抽出的旧卡也会隐藏你的名字和头像。前往「创意工坊」可配置自己的 N~UR 卡面、新建/复制二创卡包。`),
       h('div', { style: 'margin-top:12px;padding-top:12px;border-top:1px solid #e6decb;display:flex;align-items:center;justify-content:space-between;gap:10px' },
-        h('span', { style: 'font-size:12px;color:#7a7080' }, home.player.opt_out ? '你当前已退出尽欢群像卡池' : '你当前在尽欢群像卡池中'),
+        h('span', { style: 'font-size:12px;color:#7a7080' }, home.player.opt_out ? '你当前不在尽欢群像卡池（默认不加入）' : '你已加入尽欢群像卡池'),
         h('button', {
           type: 'button', class: 'dr-sub-btn', style: 'box-shadow:inset 0 0 0 1px #d9cdb6;padding:6px 12px',
           onclick: async () => {
@@ -849,11 +849,11 @@ export async function mountDraw(main, ctx) {
               const next = !home.player.opt_out
               await api('/draw/opt-out', { method: 'PUT', body: { on: next } })
               home.player.opt_out = next
-              toast(next ? '已退出尽欢群像卡池' : '已恢复加入尽欢群像卡池', 'ok')
+              toast(next ? '已退出尽欢群像卡池' : '已加入尽欢群像卡池', 'ok')
               render()
             } catch (e) { toast(e.message, 'err') }
           },
-        }, home.player.opt_out ? '恢复加入' : '退出卡池')),
+        }, home.player.opt_out ? '加入卡池' : '退出卡池')),
     ))
   }
 
@@ -1964,10 +1964,10 @@ export async function mountDraw(main, ctx) {
           ? avatarImage(h, data.me.avatar, data.me.name, 46, 'dr-mine-av')
           : h('span', { class: 'dr-mine-av-ph' }, (data.me.name || '欢').slice(0, 1))
         const poolStatus = data.me.opt_out
-          ? '已退出尽欢群像卡池（其他人不会再抽到你）'
+          ? '未加入尽欢群像卡池（默认不加入，加入后其他人才能抽到你）'
           : data.me.in_outer_pool
-            ? (data.me.is_owner ? '站长 / 群主 · 已在群像卡池中' : '已在群像卡池中（默认加入，不影响外群匿名聊天）')
-            : '暂未进池（需先加入默认外群）'
+            ? (data.me.is_owner ? '站长 / 群主 · 已在群像卡池中' : '已在群像卡池中（不影响外群匿名聊天）')
+            : '已选择加入，但暂未进池（需先加入默认外群）'
 
         const optBtn = h('button', {
           type: 'button',
@@ -1977,11 +1977,11 @@ export async function mountDraw(main, ctx) {
               const next = !data.me.opt_out
               await api('/draw/opt-out', { method: 'PUT', body: { on: next } })
               home.player.opt_out = next
-              toast(next ? '已退出尽欢群像卡池' : '已恢复加入尽欢群像卡池', 'ok')
+              toast(next ? '已退出尽欢群像卡池' : '已加入尽欢群像卡池', 'ok')
               render()
             } catch (e) { toast(e.message, 'err') }
           },
-        }, data.me.opt_out ? '恢复加入卡池' : '退出卡池')
+        }, data.me.opt_out ? '加入卡池' : '退出卡池')
 
         // N~UR 全部 5 档形态草稿（切换档位不丢未保存内容，一次性保存）
         const draftForms = {}
