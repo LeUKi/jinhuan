@@ -12664,6 +12664,8 @@ function chatGalleryDock(workspace) {
   }
   // 速度单位 px/ms；快速一甩也算
   const track = (d, x, t) => { if (t > d.lt) { d.v = (x - d.lx) / (t - d.lt); d.lx = x; d.lt = t } }
+  // 停住后再松手只按拉出的距离判断，之前的移动速度已不算甩动。
+  const releaseSpeed = (d, e) => e.timeStamp - d.lt <= 100 ? d.v : 0
   let hd = null
   handle.addEventListener('pointerdown', (e) => {
     if (!mobile.matches || drawer || !e.isPrimary || e.button > 0) return
@@ -12692,7 +12694,10 @@ function chatGalleryDock(workspace) {
     if (d.axis === 'y') {
       stopFrame(); handle.classList.remove('gf-moving'); placeHandle(d.top + d.dy)
       gfSetPref('handleY', (handle.getBoundingClientRect().top / innerHeight).toFixed(4))
-    } else if (d.axis === 'x') endFollow(e.type !== 'pointercancel' && (d.v < -0.4 || (d.v < 0.4 && d.p > 0.35)))
+    } else if (d.axis === 'x') {
+      const v = releaseSpeed(d, e)
+      endFollow(e.type !== 'pointercancel' && (v < -0.4 || (v < 0.4 && d.p > 0.35)))
+    }
   }
   handle.addEventListener('pointerup', handleUp); handle.addEventListener('pointercancel', handleUp)
   // 抽屉里用触摸事件：竖着滑照常滚列表，横向能滚的标签行不拦
@@ -12718,7 +12723,10 @@ function chatGalleryDock(workspace) {
   const panelUp = (e) => {
     const d = pd
     pd = null
-    if (d?.axis) endFollow(e.type === 'touchcancel' || !(d.v > 0.4 || (d.v > -0.4 && d.p < 0.65)))
+    if (d?.axis) {
+      const v = releaseSpeed(d, e)
+      endFollow(e.type === 'touchcancel' || !(v > 0.4 || (v > -0.4 && d.p < 0.65)))
+    }
   }
   panel.addEventListener('touchend', panelUp); panel.addEventListener('touchcancel', panelUp)
   let resizeFrame = 0
