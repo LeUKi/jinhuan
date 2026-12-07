@@ -12525,6 +12525,27 @@ function chatGalleryDock(workspace) {
   const handle = h('button', { class: 'gf-handle', type: 'button', 'aria-label': '打开图廊', 'aria-expanded': 'false',
     'aria-controls': panel.id, 'aria-haspopup': 'dialog', onclick: () => { if (performance.now() - dragEnd > 400) setDrawer(true) } })
   const scrim = h('div', { class: 'gf-scrim', 'aria-hidden': 'true', onclick: () => setDrawer(false) })
+  // 刚甩开抽屉时，浏览器可能只发触摸事件。只在遮罩上轻点才关闭，并阻止随后合成的点击穿透。
+  let scrimTap = null, scrimDownAt = 0
+  scrim.addEventListener('touchstart', e => {
+    scrimTap = e.touches.length === 1 ? e.touches[0] : null
+    scrimDownAt = e.timeStamp
+  }, { passive: true })
+  const nearScrimTap = t => scrimTap && t && t.identifier === scrimTap.identifier &&
+    Math.hypot(t.clientX - scrimTap.clientX, t.clientY - scrimTap.clientY) < 10
+  scrim.addEventListener('touchmove', e => {
+    if (e.touches.length !== 1 || !nearScrimTap(e.touches[0])) scrimTap = null
+  }, { passive: true })
+  scrim.addEventListener('touchcancel', () => { scrimTap = null }, { passive: true })
+  scrim.addEventListener('touchend', e => {
+    const t = e.changedTouches[0]
+    if (e.cancelable) {
+      e.preventDefault()
+      if (!e.touches.length && e.timeStamp - scrimDownAt < 500 && nearScrimTap(t) &&
+        document.elementFromPoint(t.clientX, t.clientY) === scrim) setDrawer(false)
+    }
+    scrimTap = null
+  }, { passive: false })
   const list = h('div', { class: 'gf-list', tabindex: 0, 'aria-label': '近期帖子' })
   const tabs = h('div', { class: 'gf-tabs', role: 'tablist' })
   const tagRow = h('div', { class: 'gf-tagrow' })
