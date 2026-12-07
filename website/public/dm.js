@@ -37,7 +37,7 @@ window.siteAlert = (text) => { void ask(text, 'alert') }
 })();
 import {refreshMessageReference} from '/message-reference.js?v=472f7fbf'
 // 一对一私信：仅在页面可见时轮询，离开页面即释放定时器和请求。
-// 打开会话从第一条未读开始；看到哪条读到哪条，但页面没有焦点或 5 分钟没有操作（idle）时不自动已读。
+// 打开会话从第一条未读开始；看到哪条读到哪条，但页面没有焦点或 2 分钟没有操作（idle）时不自动已读。
 export function renderDmPage(root,{path,me,navigate,onLeave,sidebarHost,muteHost,onRead,compose,renderText,renderMedia,idle=()=>false}) {
   const state={threadId:Number(path.match(/^\/dm\/(\d+)$/)?.[1]||0),peer:null,draft:null,newest:0,history:false,loading:false,closed:false,since:0,lastRead:0,readingThrough:0,reply:null,edit:null,sending:false,muted:false,unreadFrom:0}
   const maxRows=200
