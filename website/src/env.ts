@@ -8,6 +8,8 @@ export interface Env {
     /** CHAT_REALTIME_GROUPS 解析结果：不填 = 所有群（size 为 Infinity），off = 关闭（size 0） */
     groups: { has(id: number): boolean; readonly size: number }
     withSnapshot<T>(read: (db: D1Database) => Promise<T>): Promise<T>
+    /** 账号在线状态（同一进程内的实时连接汇总）：active 表示有页面正在使用，views 是这些页面正在看的会话（g:群号、dm:会话号） */
+    presence?: { of(userId: number): { connected: boolean; active: boolean; views: Set<string> } }
   }
   MUSIC_ORIGIN?: string
   MUSIC_TOKEN?: string

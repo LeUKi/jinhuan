@@ -526,6 +526,7 @@ export function createChatRealtime(getUser, loadMessages) {
       if (socket !== connection) return
       if (user !== getUser()) { syncUser(); return }
       clearTimeout(openTimer)
+      if (presence) send({ type: 'presence', ...presence })
       if (inbox) send({ type: 'inbox' })
       rpcReadyTimer = setTimeout(() => {
         if (user !== getUser()) syncUser()
@@ -608,6 +609,16 @@ export function createChatRealtime(getUser, loadMessages) {
     }
   }
 
+  // 在线状态：active（看得见、有焦点、5 分钟内有操作）/ idle / hidden，以及正在看的会话（g:群号、dm:会话号）。
+  // 服务端据此决定「和我有关」和私信是推到设备、只弹站内横幅，还是什么都不做；连接建立后自动补发最近一次。
+  let presence = null
+  function setPresence(state, views = []) {
+    const next = { state, views: [...new Set(views)].slice(0, 4) }
+    if (presence && presence.state === next.state && presence.views.join() === next.views.join()) return
+    presence = next
+    if (socket?.readyState === WebSocket.OPEN) send({ type: 'presence', ...presence })
+  }
+
   // 订阅里登记还没全读的 @ 消息，群里有人读了服务端推 reads（与 GET /reads 同格式）
   function watchReads(id, ids) {
     const group = groups.get(id)
@@ -623,6 +634,7 @@ export function createChatRealtime(getUser, loadMessages) {
     watch,
     watchInbox,
     watchReads,
+    setPresence,
     get inboxConnected() { return !!inbox && socket?.readyState === WebSocket.OPEN },
     request,
     syncUser,

@@ -28,6 +28,11 @@ const INBOX_CONCURRENCY = 4
 const READS_MS = 3000
 const MAX_READ_IDS = 100
 const EVENT_WINDOW = 20000
+// 在线状态：页面报告 active（看得见、有焦点、5 分钟内有操作）/ idle / hidden，以及正在看的会话（g:群号、dm:会话号）。
+// 账号所有连接都不是 active 并持续 AWAY_MS 后，交给推送补发离开前没看到的「和我有关」和私信。
+const PRESENCE_STATES = new Set(['active', 'idle', 'hidden'])
+const MAX_VIEWS = 4
+const AWAY_MS = 3000
 
 // CHAT_REALTIME_GROUPS：不填 / all / * = 所有群；off / none / 0 / false = 关闭；逗号分隔的群号 = 只开这些群。
 export function parseChatRealtimeGroups(config) {
@@ -97,9 +102,37 @@ export function createChatRealtime(groupsConfig, openReader) {
     }
   }
 
+  const present = new Map()
+  const presence = {
+    set(userId, key, state, views) {
+      if (!isId(userId)) return
+      if (!present.has(userId)) present.set(userId, new Map())
+      present.get(userId).set(key, { state, views })
+    },
+    drop(userId, key) {
+      const mine = present.get(userId)
+      if (!mine) return
+      mine.delete(key)
+      if (!mine.size) present.delete(userId)
+    },
+    // 没连接的账号 connected=false；推送据此决定立即推、只弹应用内横幅还是什么都不做。
+    of(userId) {
+      const mine = present.get(userId)
+      const views = new Set()
+      let active = false
+      for (const p of mine?.values() || []) {
+        if (p.state !== 'active') continue
+        active = true
+        for (const view of p.views) views.add(view)
+      }
+      return { connected: !!mine?.size, active, views }
+    },
+  }
+
   return {
     groups,
     withSnapshot,
+    presence,
     close() {
       closed = true
       for (const db of available.splice(0)) db.close()
@@ -201,6 +234,7 @@ export function attachChatRealtime(server, env, api, context, makeRequest, dispa
     if (binary || ++client.commands > 64) return client.ws.terminate()
     let command
     try { command = JSON.parse(bytes.toString()) } catch {}
+    if (command?.type === 'presence') return updatePresence(client, command)
     if (command?.type === 'inbox') return watchInbox(client)
     if (command?.type === 'reads') return watchReads(client, command)
     if (command?.type === 'rpc_request') return rpc.receive(client, command)
@@ -230,6 +264,8 @@ export function attachChatRealtime(server, env, api, context, makeRequest, dispa
     const authKey = api.chatRealtimeAuthKey(auth)
     const client = { ws, auth, authKey, origin, request, groups: new Map(), rpcInFlight: new Set(), alive: true, commandWindow: 0, commands: 0, inbox: null }
     clients.add(client)
+    // 还没报告状态的连接（旧页面）按正在使用处理，避免同时收到系统通知。
+    realtime.presence?.set(auth.userId, client, 'active', [])
     ws.on('error', () => ws.terminate())
     ws.on('pong', () => { client.alive = true })
     ws.on('message', (bytes, binary) => receive(client, bytes, binary))
@@ -238,8 +274,27 @@ export function attachChatRealtime(server, env, api, context, makeRequest, dispa
       inboxes.delete(client)
       client.inbox = null
       clients.delete(client)
+      realtime.presence?.drop(auth.userId, client)
+      checkAway(auth.userId)
     })
     rpc.start(client)
+  }
+
+  function updatePresence(client, { state, views }) {
+    if (!PRESENCE_STATES.has(state) || !Array.isArray(views) || views.length > MAX_VIEWS
+      || !views.every(v => typeof v === 'string' && /^(g|dm):[1-9]\d{0,15}$/.test(v))) return client.ws.close(1008, '无效的状态')
+    const userId = client.auth.userId
+    realtime.presence?.set(userId, client, state, state === 'active' ? views : [])
+    if (state !== 'active') checkAway(userId)
+  }
+  const awayTimers = new Map()
+  function checkAway(userId) {
+    if (closed || !api.chatPushAway || awayTimers.has(userId) || realtime.presence?.of(userId).active !== false) return
+    awayTimers.set(userId, setTimeout(() => {
+      awayTimers.delete(userId)
+      if (closed || realtime.presence.of(userId).active) return
+      context().waitUntil(api.chatPushAway(env, userId))
+    }, AWAY_MS))
   }
 
   // ---------- 账号级推送：群列表和 @ 已读回执 ----------
@@ -613,6 +668,7 @@ export function attachChatRealtime(server, env, api, context, makeRequest, dispa
     clearTimeout(inboxTimer)
     clearTimeout(mergeTimer)
     clearTimeout(continuation)
+    for (const timer of awayTimers.values()) clearTimeout(timer)
     clearInterval(periodic)
     clearInterval(heartbeat)
     for (const socket of handshakes) socket.destroy()

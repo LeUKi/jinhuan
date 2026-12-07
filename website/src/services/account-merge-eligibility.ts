@@ -44,7 +44,7 @@ export const MERGE_RELATION_POLICY={
   chat_bot_installations:{bot_id:'block',created_by:'block'},chat_group_bot_identity:{bot_id:'block'},chat_bot_persona_choices:{user_id:'clear'},
   // BOT 空间：被标记的成员、标记人和审计记录都不能随合并转移
   chat_bot_members:{user_id:'block',marked_by:'block'},chat_bot_member_log:{user_id:'block',actor_id:'block'},
-  chat_join_reqs:{user_id:'clear'},chat_members:{user_id:'membership'},chat_messages:{user_id:'system-join-only'},
+  chat_join_reqs:{user_id:'clear'},chat_members:{user_id:'membership'},chat_relevance:{user_id:'clear'},chat_messages:{user_id:'system-join-only'},
   chat_reactions:{user_id:'block'},chat_sticker_favorites:{user_id:'block'},dm_threads:{user_low:'block',user_high:'block'},dm_messages:{sender_id:'block'},chat_redpack_external_views:{user_id:'block'},chat_redpack_opens:{user_id:'block'},
   chat_redpack_successes:{user_id:'block'},chat_title_raffles:{creator_id:'block',winner_id:'block'},chat_title_raffle_entries:{user_id:'block'},comments:{user_id:'block'},fav_folders:{user_id:'clear'},favorites:{user_id:'block'},
   identities:{user_id:'credentials'},invite_codes:{owner_id:'unused-only',used_by:'invitation'},

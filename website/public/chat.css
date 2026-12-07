@@ -2520,3 +2520,47 @@ html[data-page-hidden="true"] :is(.gf-rail.gf-new,.gf-handle.gf-new) { animation
 .bs-reply{display:flex;align-items:center;gap:6px;font-size:12px;padding:4px 8px;border-radius:8px;background:var(--surface-2)}
 .bs-reply>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(prefers-reduced-motion:reduce){.bs-item.bs-flash{animation:none}}
+
+/* ---------- 通知等级、和我有关、站内横幅 ---------- */
+/* 角标显示真实数字，按内容加宽；灰色 = 不计入总数（仅和我有关 / 完全静音的群、免打扰的私信）。群的「@N」和未读数并排 */
+.chat-badge, .im-badge, .ld-s-n, .dm-unread, .notif-tab-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 「at」类名同时是消息里 @ 高亮的样式（主色文字、浅底、小圆角），角标上恢复角标自己的样子 */
+.chat-badge.at, .im-badge.at { padding: 0 5px; border-radius: 9px; color: #fff; font: 600 11px/1 var(--font); }
+.im-badge.at { background: #F54A45; }
+.ld-s-n.at { padding: 0 5px; border-radius: 9px; background: var(--ld-blue); color: #fff; font: 700 11px/18px var(--font); }
+.chat-badge.grey, .ld .chat-badge.grey, .im-badge.grey, .ld-s-n.grey { background: color-mix(in srgb, var(--text-3, #9aa39d) 60%, var(--surface, #fff)); color: #fff; }
+/* 外层用 em：避开 .chat-gr-sub > span、.ld-s-link > span 这类撑满剩余宽度的规则 */
+.chat-badges, .chat-gr-mute { display: inline-flex; flex: none; align-items: center; gap: 4px; font-style: normal; }
+.chat-rel-tag { flex: none; margin-right: 4px; color: var(--like, #e5484d); font-weight: 600; }
+.dm-unread.muted { background: color-mix(in srgb, var(--text-3, #9aa39d) 60%, var(--surface, #fff)); }
+.dm-new-mark { display: flex; align-items: center; gap: 10px; align-self: stretch; margin: 6px 0 8px; color: var(--primary); font-size: 12px; }
+.dm-new-mark::before, .dm-new-mark::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--primary) 35%, transparent); }
+.dm-mute { flex: none; margin-left: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.dm-mute.on { border-color: transparent; background: var(--surface-2); color: var(--text-3); }
+.dm-mute:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.im-dm-mute { display: inline-flex; align-items: center; }
+.im-dm-mute .dm-mute { margin: 0 4px 0 0; }
+.gp-notify { display: flex; flex-direction: column; gap: 2px; }
+.gp-notify-opt, .device-push-opt { display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px; border-radius: 10px; cursor: pointer; }
+.gp-notify-opt:hover, .device-push-opt:hover { background: var(--surface-2); }
+.gp-notify-opt input, .device-push-opt input { flex: none; margin: 3px 0 0; accent-color: var(--primary); }
+.gp-notify-opt > span, .device-push-opt > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gp-notify-opt b, .device-push-opt b { font-size: 13px; font-weight: 600; }
+.gp-notify-opt small, .device-push-opt small { font-size: 12px; line-height: 1.5; }
+.device-push-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; }
+.device-push-row > span { min-width: 0; overflow-wrap: anywhere; }
+.device-push-row .btn { flex: none; }
+.device-push-scope { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+.device-push-scope[hidden] { display: none; }
+.jh-banner {
+  position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); left: 50%; z-index: 2147483000; display: flex; align-items: stretch;
+  width: max-content; max-width: min(420px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text);
+  box-shadow: 0 12px 36px rgba(0,0,0,.18); opacity: 0; transform: translate(-50%, -12px); transition: opacity .18s, transform .18s;
+}
+.jh-banner.show { opacity: 1; transform: translate(-50%, 0); }
+.jh-banner-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 10px 4px 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.jh-banner-main strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.jh-banner-main span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 12px; }
+.jh-banner-x { flex: none; width: 36px; border: 0; background: none; color: var(--text-3); font-size: 18px; cursor: pointer; }
+.jh-banner :focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 12px; }
+@media (prefers-reduced-motion: reduce) { .jh-banner { transition: none; } }

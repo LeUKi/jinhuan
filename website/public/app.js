@@ -2904,7 +2904,7 @@ function renderActions() {
   if (S.me) {
     const n = NOTIF.unread
     kids.splice(kids.length - 1, 0, h('button', { class: 'btn-icon notif-btn', title: '互动提醒', 'aria-label': n ? `互动提醒，${n} 条未读` : '互动提醒', 'data-pop': 'notif', onclick: (e) => notifPanel(e.currentTarget) },
-      icon('bell'), h('i', { class: 'chat-badge notif-badge', 'data-notif-badge': '', hidden: !n }, n > 99 ? '99+' : n)))
+      icon('bell'), h('i', { class: 'chat-badge notif-badge', 'data-notif-badge': '', hidden: !n }, n)))
     kids.push(h('a', { class: 'me-link', href: '/me', 'data-link': '', 'data-nav': 'me' },
       avatar(S.me.avatar, S.me.username, 30), h('span', { class: 'lbl' }, '我的')))
   } else {
@@ -2982,12 +2982,14 @@ NOTIF_TABS.push(['farm','农场',['farm_conflict']])
 NOTIF_TABS.push(['system','系统',['release','skin_alert','pet_refund']])
 function syncNotifBadge() {
   const n = NOTIF.unread
-  document.querySelectorAll('[data-notif-badge]').forEach((el) => { el.textContent = n > 99 ? '99+' : n; el.hidden = !n })
+  document.querySelectorAll('[data-notif-badge]').forEach((el) => { el.textContent = n; el.hidden = !n })
   document.querySelectorAll('.notif-btn').forEach((b) => b.setAttribute('aria-label', n ? `互动提醒，${n} 条未读` : '互动提醒'))
   syncTab()
 }
-// 标签页标题上的数：只算通知（群聊有自己的角标，不往铃铛里算）
-const tabCount = () => (S.me ? NOTIF.unread + (GF?.mounted && gfPref('badge', '1') === '1' ? GF.fresh : 0) : 0)
+// 标签页标题上的数：通知 + 没静音的私信未读（群聊有自己的角标，不往这里算；老板键模式不显示）
+// CHAT 在后面才声明，启动早期调用时按 0 算
+const tabDmUnread = () => { try { return CHAT.dmUnread || 0 } catch { return 0 } }
+const tabCount = () => (S.me ? NOTIF.unread + tabDmUnread() + (GF?.mounted && gfPref('badge', '1') === '1' ? GF.fresh : 0) : 0)
 async function loadNotifs() {
   if (!S.me || notifWrites) return
   const sequence = ++notifSequence, uid = S.me.id
@@ -2995,7 +2997,7 @@ async function loadNotifs() {
   try {
     const [d,skinAlerts,refundItems] = await Promise.all([api('/notifs?system=1'),S.me?.owner&&notifOn('release')?skinStatusAlerts.list():Promise.resolve([]),Date.now()<1793808000000?import('/pet-refund.js?v=472f7fbf').then((m)=>m.refundNotifs()).catch(()=>[]):Promise.resolve([])])
     if (sequence !== notifSequence || S.me?.id !== uid) return
-    Object.assign(NOTIF, { unread: Math.min(100,d.unread+skinAlerts.filter(x=>x.unread).length+refundItems.filter(x=>x.unread).length), items: [...d.items,...skinAlerts,...refundItems].sort((a,b)=>Number(b.unread)-Number(a.unread)||b.at-a.at).slice(0,60) })
+    Object.assign(NOTIF, { unread: d.unread+skinAlerts.filter(x=>x.unread).length+refundItems.filter(x=>x.unread).length, items: [...d.items,...skinAlerts,...refundItems].sort((a,b)=>Number(b.unread)-Number(a.unread)||b.at-a.at).slice(0,60) })
     syncNotifBadge()
     if (POP?.key === 'notif') NOTIF.draw?.()
   } catch {}
@@ -3018,16 +3020,17 @@ function readNotif(n) {
   if(n.kind==='skin_alert'){++notifSequence;return}
   return persistNotifRead({ item: { kind: n.kind, meme_id: n.meme_id, user_id: n.user_id, at: n.at, gid: n.gid } })
 }
-// 群里已经看到（已读游标推到 upto）的 @ / 回复提醒：本地直接标已读、刷角标；服务端按游标过滤，不用逐条发
-function chatNotifSeen(gid, upto) {
+// 群里真正看到的 @ / 回复提醒：本地直接标已读、刷角标；服务端由 /seen 记下，铃铛按它过滤
+function chatNotifSeen(gid, ids) {
+  const seen = new Set(ids)
   let n = 0
-  NOTIF.items?.forEach((x) => { if (x.unread && isChatNotif(x) && x.gid === gid && x.meme_id <= upto) { x.unread = false; n++ } })
+  NOTIF.items?.forEach((x) => { if (x.unread && isChatNotif(x) && x.gid === gid && seen.has(x.meme_id)) { x.unread = false; n++ } })
   if (!n) return
   ++notifSequence
   NOTIF.unread = Math.max(0, NOTIF.unread - n)
   syncNotifBadge()
   // 打开着的提醒面板也跟着变
-  document.querySelectorAll('.notif-row.unread').forEach((r) => { if (r.dataset.gid == gid && Number(r.dataset.mid) <= upto) r.classList.remove('unread') })
+  document.querySelectorAll('.notif-row.unread').forEach((r) => { if (r.dataset.gid == gid && seen.has(Number(r.dataset.mid))) r.classList.remove('unread') })
   if (POP?.key === 'notif') NOTIF.draw?.()
 }
 // 群聊提醒：打开那个群并跳到那条消息（已经开着就直接跳）
@@ -3157,7 +3160,7 @@ async function notifPanel(anchor) {
     tabsEl.replaceChildren(...NOTIF_TABS.filter((t) => !t[2] || t[0] === NOTIF.tab || all.some((n) => t[2].includes(n.kind))).map(([k, label, kinds]) => {
       const un = all.filter((n) => n.unread && (!kinds || kinds.includes(n.kind))).length
       return h('button', { class: 'notif-tab' + (k === tab[0] ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(k === tab[0]),
-        onclick: () => { NOTIF.tab = k; draw() } }, label, un > 0 && h('i', { class: 'notif-tab-n' }, un > 99 ? '99+' : un))
+        onclick: () => { NOTIF.tab = k; draw() } }, label, un > 0 && h('i', { class: 'notif-tab-n' }, un))
     }))
     list.replaceChildren(...(items.length ? items.map(notifRow) : [h('p', { class: 'muted notif-empty' }, NOTIF.items ? (NOTIF.onlyUnread ? '没有未读提醒' : tab[2] ? '这一类暂时没有提醒' : '暂无提醒') : '加载中…')]))
   }
@@ -4814,6 +4817,8 @@ async function renderMe() {
       // 先尝试提交已经读到的位置，连接不可用时仍能及时退出。
       await Promise.race([chatReads.flush(undefined, { departing: true }), new Promise(resolve => setTimeout(resolve, 1000))])
       await api('/auth/logout',{method:'POST'})
+      await navigator.clearAppBadge?.().catch(()=>{})
+      await clearPushNotifications()
       location.href='/'
     } catch (err) { button.disabled=false;toast(err.message,'err') }
   }},icon('logout','i tiny'),'退出登录')
@@ -6888,7 +6893,7 @@ function syncTab() {
   const title = mode === 'doc' ? bossTitle() + ' - 飞书云文档' : TAB[mode].title
   // 老板键（云文档）不带数字，免得露馅；其它伪装和原站都像正常网页一样显示 (N)
   const n = mode === 'doc' ? 0 : tabCount()
-  document.title = n ? `(${n > 99 ? '99+' : n}) ${title}` : title
+  document.title = n ? `(${n}) ${title}` : title
   document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach((l) => {
     if (l.dataset.origHref == null) { l.dataset.origHref = l.getAttribute('href'); l.dataset.origType = l.getAttribute('type') || '' }
     if (mode === 'site') {
@@ -7056,7 +7061,8 @@ function imMount() {
     IM.chat, IM.threadEl)
   document.body.append(IM.root)
   IM.drawRail = drawRail
-  IM.offChat = onChat(() => { if (IM.dmUnread !== CHAT.dmUnread) { IM.dmUnread = CHAT.dmUnread; imLoadDms() } drawConvs(); drawRail() })
+  // 免打扰的私信来了新消息时未读总数不变，按最新一条私信的编号判断要不要刷新列表
+  IM.offChat = onChat(() => { if (IM.dmUnread !== CHAT.dmUnread || IM.dmLatest !== CHAT.dmLatest?.id) { IM.dmUnread = CHAT.dmUnread; IM.dmLatest = CHAT.dmLatest?.id; imLoadDms() } drawConvs(); drawRail() })
   drawRail()
   drawTabs()
   imLoadConvs()
@@ -7066,7 +7072,7 @@ function drawRail() {
   if (!IM) return
   const unread = IM.convs.reduce((a, c) => a + (c.unseen || 0), 0) + chatUnread()
   const item = (ic, label, { on, badge, onclick, pop } = {}) => h('button', { class: 'im-rail-item' + (on ? ' on' : ''), type: 'button', title: label, 'data-pop': pop || null, onclick },
-    icon(ic), h('span', null, label), badge > 0 && h('i', { class: 'im-badge' }, badge > 99 ? '99+' : badge))
+    icon(ic), h('span', null, label), badge > 0 && h('i', { class: 'im-badge' }, badge))
   IM.rail.replaceChildren(
     h('a', { class: 'im-rail-me', href: S.me ? null : loginHref(), title: S.me ? S.me.username : '登录',
       onclick: (e) => { if (S.me) { e.preventDefault(); userCard(S.me.username, e.currentTarget) } }, 'data-pop': S.me ? 'u' + S.me.username : null },
@@ -7132,7 +7138,7 @@ function drawTabs() {
 function drawConvs() {
   if (!IM) return
   let list = IM.tab === 'tag' ? IM.tags : [...imGroupConvs(), ...(IM.dms || []), ...IM.convs]
-  if (IM.tab === 'unread') list = list.filter((c) => c.unseen > 0)
+  if (IM.tab === 'unread') list = list.filter((c) => c.unseen > 0 || c.badges?.length)
   if (IM.kw) list = list.filter((c) => c.title.includes(IM.kw) || c.latest?.text?.includes(IM.kw))
   IM.list.replaceChildren(...(list.length ? list.map(convRow)
     : [h('div', { class: 'im-hint' }, IM.kw ? '回车搜索全部消息' : IM.tab === 'unread' ? '没有未读消息' : '暂无会话')]))
@@ -7144,7 +7150,8 @@ function convRow(c) {
     c.dm ? avatar(c.avatar, c.title, 40) : groupAvatar(c.title),
     h('span', { class: 'im-conv-main' },
       h('span', { class: 'im-conv-top' }, h('strong', null, c.title), h('time', null, convTime(c.latest?.at ?? c.at))),
-      h('span', { class: 'im-conv-sub' }, h('span', null, sub), c.unseen > 0 && h('i', { class: 'im-badge' }, c.unseen > 99 ? '99+' : c.unseen))))
+      h('span', { class: 'im-conv-sub' }, h('span', null, c.rel && h('span', { class: 'chat-rel-tag' }, c.rel.kind === 'reply' ? '[有人回复我]' : '[有人@我]'), sub),
+        c.badges ? badgesEl(c.badges, 'im-badge') : c.unseen > 0 && h('i', { class: 'im-badge' }, c.unseen))))
 }
 
 function imOpen(c) {
@@ -7947,6 +7954,182 @@ const chatReads = createChatReadQueue({
   }),
   onConfirmed: confirmChatRead,
 })
+
+// ---------- 在线状态、「和我有关」看过、站内横幅、图标角标 ----------
+// 页面看得见、有焦点、5 分钟内有操作才算「在看」：只有这时自动已读、记下看过的 @我 / 回复我。
+// 状态和正在看的会话经实时连接告诉服务端：正在看那个会话什么都不推，在站内其他页面只弹横幅，都不在才推到设备。
+const CHAT_IDLE_MS = 5 * 60000
+let chatInputAt = Date.now()
+function chatIdle() { return Date.now() - chatInputAt >= CHAT_IDLE_MS }
+function noteChatInput() {
+  const wasIdle = chatIdle()
+  chatInputAt = Date.now()
+  if (wasIdle) { syncPresence(); dispatchEvent(new Event('jh-chat-active')) }
+}
+function watchChatInput(win) {
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll']) win.addEventListener(type, noteChatInput, { capture: true, passive: true })
+}
+watchChatInput(window)
+function chatViews() {
+  const views = []
+  for (const p of CHAT.panes) if (p.group?.id > 0 && p.el.isConnected && (p.el.offsetParent || p.el.ownerDocument !== document)) views.push('g:' + p.group.id)
+  const dm = Number(location.pathname.match(/^\/dm\/(\d+)$/)?.[1] || IM?.cur?.dm || 0)
+  if (dm > 0) views.push('dm:' + dm)
+  return views
+}
+function presenceState() {
+  if (BOSS) return 'hidden'
+  const pip = [...PIPS].some(win => popupDocument(win)?.hasFocus())
+  if (pip || (!document.hidden && document.hasFocus())) return chatIdle() ? 'idle' : 'active'
+  return document.hidden ? 'hidden' : 'idle'
+}
+let presenceTimer = 0
+function syncPresence() {
+  clearTimeout(presenceTimer)
+  presenceTimer = setTimeout(() => {
+    if (!S.me) return
+    const state = presenceState()
+    chatRealtime.setPresence(state, state === 'active' ? chatViews() : [])
+    if (state === 'active') clearPushNotifications()
+  }, 120)
+}
+for (const type of ['focus', 'blur', 'jh:route']) addEventListener(type, syncPresence)
+document.addEventListener('visibilitychange', syncPresence)
+setInterval(syncPresence, 15000) // 进入空闲、开关面板、飞书伪装里切换会话
+
+// 看过的「和我有关」攒一小会儿一起报告
+const chatSeenQueue = new Map()
+let chatSeenTimer = 0, chatSeenOwner = null, chatSeenSending = false
+function scheduleChatSeen(delay) {
+  if (!chatSeenSending && !chatSeenTimer && chatSeenQueue.size) chatSeenTimer = setTimeout(flushChatSeen, delay)
+}
+function queueChatSeen(gid, ids) {
+  if (!S.me || !ids.length) return
+  if (chatSeenOwner !== S.me.id) {
+    chatSeenQueue.clear()
+    chatSeenOwner = S.me.id
+  }
+  let set = chatSeenQueue.get(gid)
+  if (!set) chatSeenQueue.set(gid, set = new Set())
+  for (const id of ids) set.add(id)
+  scheduleChatSeen(400)
+}
+async function flushChatSeen() {
+  chatSeenTimer = 0
+  const owner = chatSeenOwner
+  if (owner !== S.me?.id) { chatSeenQueue.clear(); return }
+  chatSeenSending = true
+  let retry = false
+  try {
+    for (const [gid, set] of chatSeenQueue) {
+      if (owner !== S.me?.id) break
+      const ids = [...set].slice(0, 200)
+      try {
+        const { seen } = await api(`/chat/groups/${gid}/seen`, { method: 'POST', body: { ids } })
+        if (owner !== S.me?.id || set !== chatSeenQueue.get(gid)) break
+        for (const id of ids) set.delete(id)
+        if (!set.size) chatSeenQueue.delete(gid)
+        chatNotifSeen(gid, ids)
+        const g = findGroup(gid)
+        if (seen && g) {
+          g.at_me = Math.max(0, (g.at_me || 0) - seen)
+          g.at_past = Math.min(g.at_past || 0, g.at_me)
+          if (!g.at_me || ids.includes(g.rel?.id)) g.rel = null
+          trackGroupDelivery(g)
+          CHAT.subs.forEach(fn => fn())
+        }
+      } catch (error) {
+        if (owner !== S.me?.id || set !== chatSeenQueue.get(gid)) break
+        if ([401, 403, 404].includes(error.status)) chatSeenQueue.delete(gid)
+        else retry = true
+      }
+    }
+  } finally {
+    chatSeenSending = false
+    scheduleChatSeen(retry ? 3000 : 100)
+  }
+}
+
+// 群列表快照到了：和我有关变了就刷新铃铛；有新的 @我 / 回复我、新私信，而人在站内别的地方，弹一条横幅。
+let inboxNotedUser = null, notifRefreshTimer = 0
+function noteInbox(d, userId) {
+  const first = inboxNotedUser !== userId
+  inboxNotedUser = userId
+  const before = new Map((first ? [] : CHAT.groups).map(g => [g.id, g]))
+  const recent = Date.now() / 1000 - 120
+  let relChanged = false, banner = null
+  for (const g of d.groups) {
+    const old = before.get(g.id)
+    if (!first && ((old?.at_me || 0) !== (g.at_me || 0) || old?.rel?.id !== g.rel?.id)) relChanged = true
+    if (!first && g.rel && g.rel.id > (old?.rel?.id || 0) && g.rel.at > recent && groupLevel(g) < 2 && !chatViews().includes('g:' + g.id))
+      banner = { title: `${g.rel.by ? g.rel.by + ' ' : '有人'}${g.rel.kind === 'reply' ? '回复了你' : '@了你'} · ${g.name}`, text: g.rel.text, open: () => openChatMsg(g.id, g.rel.id) }
+  }
+  const dm = d.dm_latest
+  if (dm && dm.id !== CHAT.dmLatest?.id) dispatchEvent(new Event('jh-dm-changed'))
+  if (!first && dm && dm.id > (CHAT.dmLatest?.id || 0) && dm.at > recent && !chatViews().includes('dm:' + dm.thread))
+    banner = { title: `${dm.by || '有人'} 给你发了私信`, text: dm.text, open: () => navigate('/dm/' + dm.thread) }
+  if (relChanged) { clearTimeout(notifRefreshTimer); notifRefreshTimer = setTimeout(loadNotifs, 300) }
+  if (banner && presenceState() === 'active') chatBanner(banner)
+}
+let bannerEl = null, bannerTimer = 0
+function chatBanner({ title, text, open }) {
+  bannerEl?.remove()
+  const close = () => { clearTimeout(bannerTimer); el.classList.remove('show'); setTimeout(() => el.remove(), 200); if (bannerEl === el) bannerEl = null }
+  const el = bannerEl = h('div', { class: 'jh-banner', role: 'status', 'aria-live': 'polite' },
+    h('button', { class: 'jh-banner-main', type: 'button', onclick: () => { close(); open() } },
+      h('strong', null, title), text && h('span', null, text)),
+    h('button', { class: 'jh-banner-x', type: 'button', 'aria-label': '关闭', onclick: close }, '×'))
+  document.body.append(el)
+  requestAnimationFrame(() => el.classList.add('show'))
+  bannerTimer = setTimeout(close, 6000)
+}
+
+// 主屏幕 / 已安装应用的图标角标：没看过的 @我 / 回复我（完全静音的群除外）+ 没静音的私信未读。
+// 只在这台设备开着后台通知时设置（关掉后台通知、退出登录都会清掉），关着页面时由推送带来的数更新。
+const PUSH_OWNER_KEY = 'jh-push-owner'
+const pushOwnedByMe = () => { try { return !!S.me && localStorage.getItem(PUSH_OWNER_KEY) === String(S.me.id) } catch { return false } }
+let appBadgeValue = -1
+function syncAppBadge() {
+  if (typeof navigator.setAppBadge !== 'function') return
+  const n = pushOwnedByMe() ? CHAT.groups.reduce((a, g) => a + (groupLevel(g) < 2 ? g.at_me || 0 : 0), 0) + CHAT.dmUnread : 0
+  if (n === appBadgeValue) return
+  appBadgeValue = n
+  ;(n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {})
+}
+// 回到页面时收起已经过时的系统通知
+async function clearPushNotifications() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration()
+    for (const n of await reg?.getNotifications() || []) if (/^jh-/.test(n.tag)) n.close()
+  } catch {}
+}
+// 点系统通知：后台的 Service Worker 让已经开着的页面打开那个会话，跳到那条消息
+function openPushUrl(url) {
+  let u
+  try { u = new URL(url, location.origin) } catch { return }
+  if (u.origin !== location.origin) return
+  const g = u.pathname.match(/^\/chat\/(\d+)$/), mid = Number(u.searchParams.get('m'))
+  if (g && mid > 0) return openChatMsg(Number(g[1]), mid)
+  navigate(u.pathname)
+}
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'jh-open' && typeof e.data.url === 'string') openPushUrl(e.data.url) })
+// 同一账号退出后重新登录（会话变了，旧的设备订阅随旧会话删掉了）：浏览器里的订阅还在、权限还在，就自动重新绑定。
+let pushRebindUser = null
+async function rebindDevicePush() {
+  if (!S.me || pushRebindUser === S.me.id) return
+  pushRebindUser = S.me.id
+  if (!pushOwnedByMe() || typeof Notification === 'undefined' || Notification.permission !== 'granted' || !navigator.serviceWorker) return
+  try {
+    const reg = await navigator.serviceWorker.getRegistration()
+    const sub = await reg?.pushManager.getSubscription()
+    if (!sub) return
+    const state = await api('/push/status', { method: 'POST', body: { endpoint: sub.endpoint } })
+    if (state.enabled) return
+    let scope = 0
+    try { scope = Number(localStorage.getItem('jh-push-scope')) === 1 ? 1 : 0 } catch {}
+    await api('/push/subscription', { method: 'POST', body: { ...sub.toJSON(), scope } })
+  } catch {}
+}
 const chatPacketOwner = new WeakMap()
 const CHAT_RESUME_IDLE_MS = 60000
 let chatInactiveAt = document.hidden ? Date.now() : null
@@ -7977,8 +8160,23 @@ function chatCommandId() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
-// 免打扰的群只算 @ 我的
-const groupUnread = () => CHAT.groups.reduce((a, g) => a + (g.muted ? (g.at_me || 0) : (g.unread || 0)), 0)
+// 群角标：「@N」（还没看过的 @我 / 回复我）和未读数并排，都显示真实数字，不计入总数的显示为灰色。原站、飞书、Linux.do 伪装共用。
+// 通知等级 0 所有消息：@N + 红色未读数；1 仅和我有关：@N + 灰色未读数；2 完全静音：两个都是灰色。
+// 总数只算计入的部分：等级 0 是未读数加上已读游标跳过、还没看过的 @（at_past），等级 1 是 @ 数，等级 2 不算。
+const groupLevel = (g) => Number.isInteger(g?.notify_level) ? g.notify_level : g?.muted ? 1 : 0
+function groupBadges(g) {
+  const level = groupLevel(g), unread = g.unread || 0, rel = g.at_me || 0, list = []
+  if (rel) list.push({ text: '@' + rel, at: true, red: level < 2 })
+  if (unread) list.push({ text: String(unread), red: level === 0 })
+  return list
+}
+const groupCount = (g) => { const level = groupLevel(g); return level === 0 ? (g.unread || 0) + (g.at_past || 0) : level === 1 ? g.at_me || 0 : 0 }
+const badgeClass = (b, base = 'chat-badge') => base + (b.at ? ' at' : '') + (b.red ? '' : ' grey')
+const badgesEl = (list, base) => list?.length ? h('em', { class: 'chat-badges' }, list.map((b) => h('i', { class: badgeClass(b, base) }, b.text))) : null
+const groupBadgeEl = (g, base) => badgesEl(groupBadges(g), base)
+// 列表预览前的「[有人@我]」：还没看过的和我有关里最新的一条
+const relTag = (g) => g.rel && h('span', { class: 'chat-rel-tag' }, g.rel.kind === 'reply' ? '[有人回复我]' : '[有人@我]')
+const groupUnread = () => CHAT.groups.reduce((a, g) => a + groupCount(g), 0)
 const chatUnread = () => groupUnread() + CHAT.dmUnread
 const findGroup = (id) => CHAT.groups.find((g) => g.id === id)
 const pinnedGroup = () => CHAT.groups.find((g) => g.pinned)
@@ -7992,30 +8190,26 @@ function confirmChatRead(id, upto) {
     group.last_read = upto
     if (latest <= upto) {
       group.unread = 0
-      group.at_me = 0
+      // 已读游标越过不等于看过：没看过的 @我 / 回复我留在 at_me，改记为「跳过的」
+      group.at_past = group.at_me || 0
     } else {
       // 只有连续覆盖剩余消息的面板能重算未读。关闭面板后由群列表刷新补齐。
       const pane = [...CHAT.panes].find(p => p.group.id === id && p.st.done && !p.st.after &&
         p.st.first <= upto && p.st.items.at(-1)?.id >= latest)
       if (pane) {
         const left = pane.st.items.filter(m => m.id > upto && !m.mine && !m.deleted)
-        const mention = chatMentionPattern()
         group.unread = left.length
-        group.at_me = left.filter(m => chatMentionsMe(m, mention)).length
+        group.at_past = pane.st.mentions.filter(x => x.id <= upto).length
       } else {
-        // 渐进已读（没滑到底、或在跳转窗口里）：按面板记的最新楼层估剩余未读，@ 数取面板里还没看的
+        // 渐进已读（没滑到底、或在跳转窗口里）：按面板记的最新楼层估剩余未读
         const reader = [...CHAT.panes].find(p => p.group.id === id && p.st.total > 0)
         const floor = reader?.st.items.find(m => m.id === upto)?.floor
-        if (floor) {
-          group.unread = Math.min(100, Math.max(0, reader.st.total - floor))
-          group.at_me = Math.min(20, reader.st.mentions.filter(x => x.kind === 'at' && x.id > upto).length)
-        }
+        if (floor) group.unread = Math.max(0, reader.st.total - floor)
       }
     }
     trackGroupDelivery(group)
     CHAT.subs.forEach(fn => fn())
   }
-  chatNotifSeen(id, upto)
 }
 // 只保存消息编号与视口偏移，不缓存聊天正文；同一浏览器按账号、群隔离。
 const CHAT_POS = {
@@ -8104,12 +8298,13 @@ function applyGroups(d, userId, deliveryRevision) {
       if (newerMessage) group.latest = current.latest
       group.last_read = Math.max(group.last_read || 0, current.last_read || 0)
       group.unread = current.unread
-      group.at_me = current.at_me
+      group.at_past = current.at_past
       groupDeliveryAt.set(group, groupDeliveryAt.get(current))
     }
   }
   groupsAppliedUser = userId
-  Object.assign(CHAT, { groups: d.groups, dmUnread: Math.max(0, Number(d.dm_unread)||0), gone: d.gone || [], canManage: d.can_manage, canCreate: !!d.can_create, loaded: true, at: Date.now() })
+  noteInbox(d, userId)
+  Object.assign(CHAT, { groups: d.groups, dmUnread: Math.max(0, Number(d.dm_unread)||0), dmLatest: d.dm_latest || null, gone: d.gone || [], canManage: d.can_manage, canCreate: !!d.can_create, loaded: true, at: Date.now() })
 }
 // 登录后订阅群列表推送；推送连着就不再定时拉 /chat/groups。服务端生成快照时不知道本地收到了哪些消息，
 // 所以本地收到过消息的群一律按「可能更新」合并（只在本地的最新一条或已读更靠后时保留本地）。
@@ -8136,6 +8331,7 @@ function ensureChatInbox() {
     // 会话失效或服务端不支持：退回 HTTP；下一轮 ensureChatInbox 不再重订（换账号时才重订）
     revoked() { CHAT.inboxLive = false; stopInbox = null },
   }) || null
+  syncPresence()
 }
 async function loadGroups({ background = false } = {}) {
   const userId = S.me?.id
@@ -8169,6 +8365,7 @@ async function loadGroups({ background = false } = {}) {
 // HTTP 回退：各面板的 poll() 在自己的订阅连着时直接返回；群列表推送连着时不拉
 setInterval(() => {
   ensureChatInbox()
+  void rebindDevicePush()
   if (!S.me || document.hidden) return
   CHAT.panes.forEach((p) => { if (!p.st.ownPoll) p.poll() })
   if (!CHAT.inboxLive && Date.now() - CHAT.at > 30000) loadGroups({ background: true })
@@ -8181,17 +8378,18 @@ document.addEventListener('visibilitychange', () => {
 function syncChatBadges() {
   const n = chatUnread()
   syncTab()
-  document.querySelectorAll('[data-chat-badge]').forEach((el) => { el.textContent = n > 99 ? '99+' : n; el.hidden = !n })
-  document.querySelectorAll('[data-dm-badge]').forEach(el => { el.textContent = CHAT.dmUnread > 99 ? '99+' : CHAT.dmUnread; el.hidden = !CHAT.dmUnread })
-  document.querySelectorAll('[data-group-badge]').forEach(el => { const count=groupUnread(); el.textContent=count>99?'99+':count; el.hidden=!count })
-  document.querySelectorAll('[data-conversation-kind]').forEach(el => { const dm=el.dataset.conversationKind==='dm',count=dm?CHAT.dmUnread:groupUnread();el.setAttribute('aria-label',(dm?'私信':'群聊')+(count?`，${count>99?'99+':count} 条未读`:'')) })
-  document.querySelectorAll('.mobile-nav [data-nav="chat"]').forEach(el => el.setAttribute('aria-label', n ? `群聊，${n > 99 ? '99+' : n} 条未读` : '群聊'))
+  syncAppBadge()
+  document.querySelectorAll('[data-chat-badge]').forEach((el) => { el.textContent = n; el.hidden = !n })
+  document.querySelectorAll('[data-dm-badge]').forEach(el => { el.textContent = CHAT.dmUnread; el.hidden = !CHAT.dmUnread })
+  document.querySelectorAll('[data-group-badge]').forEach(el => { const count=groupUnread(); el.textContent=count; el.hidden=!count })
+  document.querySelectorAll('[data-conversation-kind]').forEach(el => { const dm=el.dataset.conversationKind==='dm',count=dm?CHAT.dmUnread:groupUnread();el.setAttribute('aria-label',(dm?'私信':'群聊')+(count?`，${count} 条未读`:'')) })
+  document.querySelectorAll('.mobile-nav [data-nav="chat"]').forEach(el => el.setAttribute('aria-label', n ? `群聊，${n} 条未读` : '群聊'))
   const title = document.getElementById('mobile-page-title')
-  if (title) title.setAttribute('aria-label', `切换页面，当前${title.firstChild?.textContent || ''}${n ? `，群聊 ${n > 99 ? '99+' : n} 条未读` : ''}`)
+  if (title) title.setAttribute('aria-label', `切换页面，当前${title.firstChild?.textContent || ''}${n ? `，群聊 ${n} 条未读` : ''}`)
 }
 onChat(syncChatBadges)
-const chatBadge = (cls = 'chat-badge') => { const n = chatUnread(); return h('i', { class: cls, 'data-chat-badge': '', hidden: !n }, n > 99 ? '99+' : n) }
-const dmBadge = () => h('i', {class:'chat-badge', 'data-dm-badge':'', hidden:!CHAT.dmUnread}, CHAT.dmUnread>99?'99+':CHAT.dmUnread)
+const chatBadge = (cls = 'chat-badge') => { const n = chatUnread(); return h('i', { class: cls, 'data-chat-badge': '', hidden: !n }, n) }
+const dmBadge = () => h('i', {class:'chat-badge', 'data-dm-badge':'', hidden:!CHAT.dmUnread}, CHAT.dmUnread)
 
 // 正文：[quote="名字, msg:id"]…[/quote] 引用块 + 折叠 / 遮挡 / 链接 / 表情；站内图片链接下面附一张预览卡
 const QUOTE_RE = /\[quote(?:="([^"]*)")?\]([\s\S]*?)\[\/quote\]/g
@@ -9325,7 +9523,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   // 右下角跳转按钮（主列表、历史层、/chat、抽屉、小窗、飞书 / LD 皮肤共用这一个 pane），从上到下：
   // ↑ 回到「以下是新消息」（在上方、这次还没看到时）；@ 下一条没看的 @我 / 回复我；↓ 最新（刚跳走过就先回跳转前的位置）
   // 滚动跟随：只有「页面看得见、没失焦、没开历史层、贴着底部」时来新消息才跟着滚；否则只记数
-  const fmtN = (n) => n > 99 ? '99+' : String(n)
+  const fmtN = (n) => String(n)
   const fabBtn = (cls, onclick, ...kids) => h('button', { class: 'cm-fab-btn ' + cls, type: 'button', hidden: true, onclick }, ...kids)
   const markN = h('i', { class: 'cm-fab-n' }), markTip = h('span', { class: 'cm-fab-tip' })
   const markBtn = fabBtn('cm-fab-mark', () => goMark(), icon('chevU', 'i'), markTip, markN)
@@ -9429,25 +9627,38 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (last > 0) st.back = st.back.filter((x) => x.id > last)
     return st.back.at(-1) || null
   }
-  // 看到哪条读到哪条（不必滑到最底）：按视口里最后一条推进已读，顺带划掉看过的 @
+  // 看到哪条读到哪条（不必滑到最底）：按视口里最后一条推进已读。@我 / 回复我要真正出现在视口里才算看过，
+  // 跳过去的不算；看过的报告给服务端（群列表 @ 数、铃铛、其他设备、对方的 @ 已读回执随之更新）。
+  // 失焦、隐藏、5 分钟没有操作时都不算在看。
   let seenFrame = 0, readTimer = 0
   const seenSoon = () => { if (!seenFrame) seenFrame = requestAnimationFrame(() => { seenFrame = 0; trackSeen() }) }
+  st.seenRel = new Set()
   function trackSeen() {
-    if (st.gliding || !st.done || st.restoring || st.destroyed || histEl || doc.hidden || st.blur || !scroller.clientHeight || !scroller.isConnected) return
+    if (st.gliding || !st.done || st.restoring || st.destroyed || histEl || doc.hidden || !doc.hasFocus() || st.blur || chatIdle() || !scroller.clientHeight || !scroller.isConnected) return
     const [first, last] = visibleRange()
     if (!(last > 0)) return
-    const prev = st.seenUpto
-    if (last > prev) {
+    if (last > st.seenUpto) {
       st.seenUpto = last
       st.readFloor = Math.max(st.readFloor, floorOf(last))
       clearTimeout(readTimer)
       readTimer = setTimeout(markRead, 600)
     }
+    const seen = []
+    for (const m of st.items) {
+      if (m.id < first) continue
+      if (m.id > last) break
+      if (rows.has(m.id) && !st.seenRel.has(m.id) && (mentionsMe(m) || st.mentions.some((x) => x.id === m.id))) { st.seenRel.add(m.id); seen.push(m.id) }
+    }
+    if (seen.length) queueChatSeen(g.id, seen)
     if (st.mentions.length) {
-      const left = st.mentions.filter((x) => !(rows.has(x.id) && x.id <= last && (x.id >= first || x.id > prev)))
+      const left = st.mentions.filter((x) => !(rows.has(x.id) && x.id >= first && x.id <= last))
       if (left.length !== st.mentions.length) { st.mentions = left; drawAt() }
     }
   }
+  // 从空闲回来：补记这段时间停在视口里的
+  const onChatActive = () => { if (!st.destroyed) { seenSoon(); if (st.stick && !st.followPaused) markRead() } }
+  addEventListener('jh-chat-active', onChatActive)
+  onRemoval(list, () => removeEventListener('jh-chat-active', onChatActive))
   // 远距离跳转：瞬间换到目标后让内容从目标方向滑入一小段（像 Telegram），不用滚过几千像素；系统减少动态效果时不播
   function glide(dir) {
     if (!dir || REDUCED.matches || !list.animate) return
@@ -9498,7 +9709,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (row) { pauseFollow(); reveal(row, 40, -1); seenSoon() }
     drawDown()
   }
-  // @：从最早一条没看的开始，跳过去就算看过
+  // @：从最早一条没看的开始，跳到后停在视口里才算看过
   async function nextMention() {
     const x = st.mentions[0]
     if (!x) return
@@ -9941,7 +10152,10 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       const recovery = initial ? readingRecovery : null
       const saved = initial && !st.forceLatest && !recovery ? CHAT_POS.get(positionKey) : null
       const currentGroup = initial ? findGroup(g.id) || g : g
-      const resume = recovery?.position || (saved && (!saved.bottom || (currentGroup.latest?.id || 0) > saved.tail) ? saved : null)
+      // 本机记的阅读位置只在账号已读位置没有超过它时才用：别的设备已经读到更后面，就按账号的已读位置进
+      // （有未读停在「以下是新消息」，没有就到最新）。
+      const localOk = saved && (currentGroup.last_read || 0) <= saved.tail
+      const resume = recovery?.position || (localOk && (!saved.bottom || (currentGroup.latest?.id || 0) > saved.tail) ? saved : null)
       const around = initial && !st.forceLatest ? (resume?.id || (currentGroup.unread > 0 ? Math.max(1, currentGroup.last_read || 0) : 0)) : 0
       if (manual) recovery?.history?.loading()
       const d = await api(`/chat/groups/${g.id}/messages` + (st.first ? `?before=${st.first}` : around ? `?around=${around}` : ''))
@@ -9970,7 +10184,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         // 断线恢复重载时 st.markAfter 不随列表重置，原起点照旧
         if (!st.forceLatest && !recovery) {
           // 上次跳到最新前没看完的位置优先（那时服务端已读已推到最新），其次是服务端已读位置；回到最新时保留原起点，↑ 还能回去
-          const kept = saved?.mark && saved.mark.after < lr ? saved.mark : null
+          const kept = localOk && saved?.mark && saved.mark.after < lr ? saved.mark : null
           const after = kept ? kept.after : lr
           const unread = kept || d.more_after || d.items.some((m) => m.id > lr && !m.mine)
           if (unread && after < Math.max(currentGroup.latest?.id || 0, d.items.at(-1)?.id || 0)) {
@@ -10021,8 +10235,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         trackSeen()
         drawDown()
         if (st.stick && !st.followPaused) markRead()
-        // 有未读时取一次从起点往后的 @我 / 回复我，之后靠轮询补
-        if (!fromLatest && st.markAfter != null) loadMentions(st.markAfter)
+        // 还有没看过的 @我 / 回复我（包括已读位置之前跳过去的）就取一次，之后靠新消息补
+        if (st.markAfter != null || (findGroup(g.id)?.at_me || 0) > 0) loadMentions(0)
         queuePosition()
         refreshReads()
         onHead?.(d.group, d.total)
@@ -10200,8 +10414,9 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       if (gg && last.id > (gg.latest?.id || 0)) {
         const fresh = others.filter(m => m.id > Math.max(gg.last_read || 0, gg.latest?.id || 0))
         const mention = chatMentionPattern()
-        gg.unread = Math.min(100, (gg.unread || 0) + fresh.length)
-        gg.at_me = Math.min(20, (gg.at_me || 0) + fresh.filter(m => chatMentionsMe(m, mention)).length)
+        gg.unread = (gg.unread || 0) + fresh.length
+        // 和我有关的准确数由服务端在几百毫秒内推来，这里先加上，免得角标晚一拍
+        gg.at_me = (gg.at_me || 0) + fresh.filter(m => chatMentionsMe(m, mention) || (m.reply_to && (m.reply_to.me ?? m.reply_to.username === S.me?.username))).length
         gg.latest = { id: last.id, at: last.created_at, by: last.user.name || last.user.username, text: previewText(last.body || '') }
         trackGroupDelivery(gg)
         CHAT.subs.forEach(fn => fn())
@@ -10633,7 +10848,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   })).catch(() => {})
   // 渐进已读：贴着最新时读到最后一条，否则读到看过的最后一条（不必滑到底）；服务端 last_read 只增不减，读队列合并发送
   function markRead() {
-    if (!userId || !active() || !st.done || st.restoring || st.blur || doc.hidden || !scroller.offsetParent || histEl) return
+    if (!userId || !active() || !st.done || st.restoring || st.blur || doc.hidden || chatIdle() || !scroller.offsetParent || histEl) return
     const upto = !st.after && !st.followPaused && exactBottom() ? st.items.at(-1)?.id || 0 : st.seenUpto
     if (!(upto > 0)) return
     if (upto > st.seenUpto) st.seenUpto = upto
@@ -12396,10 +12611,10 @@ function chatGalleryDock(workspace) {
   function draw() {
     const c = GF.counts, n = GF.fresh
     freshBtn.hidden = !n
-    freshBtn.textContent = (n > 99 ? '99+' : n) + ' 条新帖'
+    freshBtn.textContent = n + ' 条新帖'
     const badge = n || (c?.unread ?? 0)
     // 设置可关闭数字角标。收起的图廊有新帖时，入口仍显示渐变边框与字样，首次出现时短暂移动。
-    const pill = badge && gfPref('badge', '1') === '1' ? h('i', { class: 'chat-badge' }, badge > 99 ? '99+' : badge) : null
+    const pill = badge && gfPref('badge', '1') === '1' ? h('i', { class: 'chat-badge' }, badge) : null
     const word = () => h('span', { class: 'gf-rail-label' }, h('b', null, '图'), h('b', null, '廊'))
     // 「有新内容」= 上次打开侧栏之后又发了帖子（记在本机 gf:seen），或侧栏开着期间轮询到的新帖。
     // 打开侧栏（电脑展开 / 手机拉出抽屉）看到列表后才清掉；每次进群聊重新加载不会把它归零。
@@ -12414,7 +12629,7 @@ function chatGalleryDock(workspace) {
     handle.replaceChildren(...[icon('image'), word(), pill && pill.cloneNode(true)].filter(Boolean))
     tabs.replaceChildren(...[['unread', '未读', c?.unread], ['all', '全部'], ['featured', '精华', 0, 'star'], ['random', '随机', 0, 'dice']].map(([v, t, k, ic]) => h('button', { type: 'button', role: 'tab', class: GF.view === v ? 'on' : '', 'aria-selected': String(GF.view === v),
       title: v === 'random' ? '随机一批；再点一次换一批' : null,
-      onclick: () => { if (GF.view === v && v !== 'random') return; savePos(); GF.view = v; list.scrollTop = 0; restoring = v !== 'random'; gfLoad() } }, ic ? icon(ic, 'i tiny') : null, t, k ? h('span', { class: 'n' }, k > 99 ? '99+' : k) : null)))
+      onclick: () => { if (GF.view === v && v !== 'random') return; savePos(); GF.view = v; list.scrollTop = 0; restoring = v !== 'random'; gfLoad() } }, ic ? icon(ic, 'i tiny') : null, t, k ? h('span', { class: 'n' }, k) : null)))
     hiddenLink.replaceChildren(icon('dislike', 'i tiny'), '不喜欢的', c?.hidden ? ' ' + c.hidden : '')
     hiddenLink.classList.toggle('on', GF.view === 'hidden')
     viewBar.hidden = GF.view !== 'random' && GF.view !== 'hidden'
@@ -12613,7 +12828,7 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
   const sideContents=h('div',{class:'chat-side-content'})
   const category=(dm)=>h('a',{class:'chat-category'+(!!dmPath===dm?' on':''),href:dm?'/dm':'/chat','data-link':'','data-conversation-kind':dm?'dm':'group',
     'aria-current':!!dmPath===dm?'page':null,title:dm?'私信':'群聊',onclick:()=>{if(collapsed)setCollapsed(false)}},
-    icon(dm?'chat':'users'),h('span',{class:'chat-category-label'},dm?'私信':'群聊'),dm?dmBadge():h('i',{class:'chat-badge','data-group-badge':'',hidden:!groupUnread()},groupUnread()>99?'99+':groupUnread()))
+    icon(dm?'chat':'users'),h('span',{class:'chat-category-label'},dm?'私信':'群聊'),dm?dmBadge():h('i',{class:'chat-badge','data-group-badge':'',hidden:!groupUnread()},groupUnread()))
   side.append(h('div',{class:'chat-side-head'},h('strong',null,'消息'),h('span',{class:'grow'}),collapseButton),
     h('nav',{class:'chat-categories','aria-label':'消息分类'},category(false),category(true)),sideContents)
   const drawSide = () => {
@@ -12627,7 +12842,7 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
   if(dmPath){
     drawSide()
     document.body.classList.toggle('chat-open',dmPath!=='/dm')
-    mountDm(body,{path:dmPath,me:S.me,navigate,onLeave:onPageLeave,sidebarHost:sideContents,onRead:()=>loadGroups(),compose:createDmComposer,renderText:text=>richBody(text,{md:'lite'}),renderMedia:dmMedia})
+    mountDm(body,{path:dmPath,me:S.me,navigate,onLeave:onPageLeave,sidebarHost:sideContents,onRead:()=>loadGroups(),compose:createDmComposer,renderText:text=>richBody(text,{md:'lite'}),renderMedia:dmMedia,idle:chatIdle})
     return
   }
   // 只有一个群：不要群列表这一层，直接进
@@ -12668,9 +12883,9 @@ function groupRow(g, on, onclick) {
           g.pinned && h('span', { title: '已置顶', 'aria-label': '已置顶' }, icon('pin', 'i tiny muted')),
           !g.gone && Number.isFinite(g.online) && h('span', { class: 'chat-inline-online' }, `${g.online} 人在线`)),
         h('time', null, convTime(g.latest?.at))),
-      h('span', { class: 'chat-gr-sub' }, h('span', null, sub),
-        g.muted && icon('bellOff', 'i tiny muted'),
-        (g.muted ? g.at_me > 0 : g.unread > 0) && h('i', { class: 'chat-badge' + (g.muted ? ' at' : '') }, g.muted ? '@' + g.at_me : g.unread > 99 ? '99+' : g.unread))))
+      h('span', { class: 'chat-gr-sub' }, h('span', null, !g.gone && relTag(g), sub),
+        !g.gone && groupLevel(g) > 0 && h('em', { class: 'chat-gr-mute', title: groupLevel(g) === 2 ? '完全静音' : '仅和我有关', 'aria-label': groupLevel(g) === 2 ? '完全静音' : '仅和我有关' }, icon('bellOff', 'i tiny muted')),
+        !g.gone && groupBadgeEl(g))))
 }
 // 群头部：人数跟着群列表（30 秒刷一次、进退群立即刷）动态变
 function memberCount(g, fmt, cls = 'muted') {
@@ -13114,13 +13329,21 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
       try{const r=await api(`/chat/groups/${g.id}/members`,{method:'POST',body:{usernames:names}});toast(`拉进 ${r.added} 人${r.missing.length?`，没找到：${r.missing.join('、')}`:''}`,r.added?'ok':'');await changed()}
       catch(err){toast(err.message,'err')}finally{button.disabled=false}
     }},'拉进群')),d.group.is_default?'被移出或自己退群的人，也可以在这里拉回来':'只能拉登录过本站的人')
-    const mutedState=h('span',{class:'deco-pref-state'},findGroup(g.id)?.muted?'已开启':'已关闭')
-    const mutedInput=h('input',{type:'checkbox',checked:!!findGroup(g.id)?.muted,onchange:async e=>{
-      const input=e.currentTarget,muted=input.checked;input.disabled=true;mutedState.textContent='保存中…'
-      try{await api(`/chat/groups/${g.id}/mute`,{method:'PUT',body:{muted}});const x=findGroup(g.id);if(x)x.muted=muted;syncChatBadges();loadGroups();toast(muted?'已开免打扰：只有 @ 你的消息才算未读':'已取消免打扰','ok')}
-      catch(err){input.checked=!muted;toast(err.message,'err')}
-      finally{input.disabled=false;mutedState.textContent=input.checked?'已开启':'已关闭'}
-    }})
+    // 消息通知：三档等级跨设备同步；下面一行是这台设备的后台通知（与提醒设置里的是同一个开关）
+    const notifyBox=h('div',{class:'gp-notify',role:'radiogroup','aria-label':'消息通知'})
+    const NOTIFY_LEVELS=[[0,'所有消息','未读数显示为红色并计入总数；开了后台通知时，离开页面也会提醒（每 5 分钟最多一条）'],
+      [1,'仅和我有关','只有 @我、回复我计入总数并提醒；其余新消息的数量显示为灰色'],[2,'完全静音','全部显示为灰色，不计入总数，也不推送']]
+    const drawNotify=(busy=false)=>{const level=groupLevel(findGroup(g.id));notifyBox.replaceChildren(...NOTIFY_LEVELS.map(([value,label,hint])=>h('label',{class:'gp-notify-opt'},
+      h('input',{type:'radio',name:'gp-notify-'+g.id,checked:level===value,disabled:busy,onchange:()=>setNotify(value)}),h('span',null,h('b',null,label),h('small',{class:'muted'},hint)))))}
+    const setNotify=async level=>{
+      drawNotify(true)
+      try{await api(`/chat/groups/${g.id}/notify`,{method:'PUT',body:{level}});const x=findGroup(g.id);if(x){x.notify_level=level;x.muted=level>0;trackGroupDelivery(x)}CHAT.subs.forEach(fn=>fn());loadGroups();toast(['已改为所有消息','已改为仅和我有关','已完全静音'][level],'ok')}
+      catch(err){toast(err.message,'err')}
+      finally{drawNotify()}
+    }
+    drawNotify()
+    const devicePush=h('div',{class:'device-push-host'})
+    import('/device-push.js?v=472f7fbf').then(({devicePushRow})=>devicePush.replaceChildren(devicePushRow({api,h,userId:S.me.id}))).catch(()=>{devicePush.textContent='设备通知设置加载失败，请重新打开。'})
     const anonSec=anonSettingsSection(g)
     const pinnedState=h('span',{class:'deco-pref-state'},findGroup(g.id)?.pinned?'已置顶':'未置顶')
     const pinnedInput=h('input',{type:'checkbox','aria-label':'置顶此群',checked:!!findGroup(g.id)?.pinned,onchange:async e=>{
@@ -13145,11 +13368,11 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
       {id:'requests',label:'移出与申请',keywords:'审批 同意 拒绝 退出 移出 拉回 申请',available:()=>admin,nodes:[outsideBox]},
       {id:'resources',label:'水群榜',keywords:'水群 早起 夜聊 排名 榜单',nodes:[h('button',{class:'btn sm',type:'button',onclick:()=>chatRankPanel(g)},'水群榜 · 消息 / 早起 / 夜聊')]},
       {id:'anon',label:'匿名身份',keywords:'匿名 角色 系列 真名 实名 头像',available:()=>!!findGroup(g.id)?.anon,nodes:[anonSec]},
-      {id:'preferences',label:'我的偏好',keywords:'置顶 默认 进入 免打扰 红包 提醒 离开 滚动 气泡 动画 装扮 隐藏 媒体 图片 视频 缩小 消息 布局 靠右 左侧',nodes:[
+      {id:'preferences',label:'我的偏好',keywords:'置顶 默认 进入 免打扰 静音 通知 推送 后台 红包 提醒 离开 滚动 气泡 动画 装扮 隐藏 媒体 图片 视频 缩小 消息 布局 靠右 左侧',nodes:[
         h('label',{class:'deco-pref-toggle'},pinnedInput,h('span',null,'置顶此群'),pinnedState),
         h('p',{class:'muted sm'},'每个账号可置顶一个群，跨设备同步。置顶群排在最前，打开群聊时默认进入。'),
-        h('label',{class:'deco-pref-toggle'},mutedInput,h('span',null,'消息免打扰'),mutedState),
-        h('p',{class:'muted sm'},'只影响当前账号在本群的提醒，跨设备同步；开启后只有 @ 我的消息计数和提醒。'),packetBagReminderSettings(g.id),
+        h('h4',null,'消息通知'),notifyBox,devicePush,
+        h('p',{class:'muted sm'},'通知等级只影响当前账号在本群的计数和提醒，跨设备同步。「和我有关」包括 @我、回复我，可在铃铛的提醒设置里分别关闭。'),packetBagReminderSettings(g.id),
         h('h4',null,'本浏览器的阅读与装扮显示'),h('p',{class:'muted sm'},'下列设置立即生效，仅保存在本浏览器。阅读设置用于全部群聊，装扮屏蔽也用于帖子。'),chatOwnRightSettings(),awaySettings(),chatAutoSettings(),chatLinkSettings(),chatMediaScaleSettings({uid:S.me?.id,h,onRemoval}),decoHideSettings()]},
       {id:'manage',label:'退出与管理',keywords:'退出 退群 解散 删除',nodes:[danger]},
     ]})
@@ -13333,6 +13556,7 @@ async function chatPopout(g0, { pip = false } = {}) {
   doc.body.append(bar, pane.el, h('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite' }))
   saveCp()
   bindMsgTools(doc)
+  watchChatInput(win)
   PIPS.add(win)
   // 实时订阅与主窗口共享，HTTP 回退保留小窗计时器，主页面隐藏时仍能刷新。
   pane.st.ownPoll = win.setInterval(() => {
@@ -13610,7 +13834,7 @@ onChat(() => {
 
 // ---------- 飞书伪装：群聊会话 ----------
 const imGroupConvs = () => [...CHAT.groups.map((g) => ({
-  key: 'g:' + g.id, gid: g.id, title: g.name, unseen: g.unread, latest: g.latest,
+  key: 'g:' + g.id, gid: g.id, title: g.name, unseen: groupCount(g), badges: groupBadges(g), rel: g.rel, latest: g.latest,
   sub: g.latest ? null : g.is_default ? '全员群 · 来说第一句吧' : '暂无消息',
 })), ...(CHAT.gone || []).map((x) => ({ key: 'g:' + x.id, gid: x.id, title: goneAsGroup(x).name, unseen: 0, latest: null, sub: x.internal ? '内部群 · 可申请' : x.kind === 'left' ? '你已退出' : '暂时关闭' }))]
 function imOpenGroup(c) {
@@ -13652,7 +13876,9 @@ async function imLoadDms() {
   try {
     const { threads } = await api('/dm/threads')
     if (!IM) return
-    IM.dms = threads.map((t) => ({ key: 'dm:' + t.id, dm: t.id, title: t.peer_name || t.peer_username, avatar: t.peer_avatar, at: t.last_at, unseen: t.unread,
+    // 免打扰的私信显示灰色未读数，不计入总数
+    IM.dms = threads.map((t) => ({ key: 'dm:' + t.id, dm: t.id, title: t.peer_name || t.peer_username, avatar: t.peer_avatar, at: t.last_at, unseen: t.muted ? 0 : t.unread,
+      badges: t.unread ? [{ text: String(t.unread), red: !t.muted }] : [],
       sub: t.last_body ? (t.last_sender === S.me.id ? '我：' : '') + (previewText(t.last_body) || '[附件]') : '开始聊天' }))
     drawConvs()
   } catch {}
@@ -13678,17 +13904,19 @@ async function imOpenDm(path) {
   IM.list.querySelectorAll('.im-conv').forEach((el) => el.classList.toggle('on', el.dataset.key === IM.cur.key))
   const title = h('strong', null, c?.title || '单聊')
   const body = h('div', { class: 'im-dm' })
+  const muteHost = h('span', { class: 'im-dm-mute' })
   IM.chat.replaceChildren(
     h('header', { class: 'im-chat-head' },
       h('button', { class: 'im-ibtn im-back', 'aria-label': '返回', onclick: () => IM.root.classList.remove('chat-open') }, icon('chevL')),
       avatar(c?.avatar, c?.title || '单聊', 32),
       h('span', { class: 'im-chat-title' }, title, h('span', { class: 'im-chat-n' }, '单聊')),
       h('span', { class: 'grow' }),
+      muteHost,
       h('button', { class: 'im-ibtn', title: '设置', 'data-pop': 'imset', onclick: (e) => imSettings(e.currentTarget) }, icon('more'))),
     body)
   IM.root.classList.add('chat-open')
-  renderDmPage(body, { path, me: S.me, navigate, onLeave: (fn) => IM.clean.push(fn), sidebarHost: h('div'), onRead: () => { loadGroups({ background: true }); imLoadDms() },
-    compose: createDmComposer, renderText: (text) => richBody(text, { md: 'lite' }), renderMedia: dmMedia })
+  renderDmPage(body, { path, me: S.me, navigate, onLeave: (fn) => IM.clean.push(fn), sidebarHost: h('div'), muteHost, onRead: () => { loadGroups({ background: true }); imLoadDms() },
+    compose: createDmComposer, renderText: (text) => richBody(text, { md: 'lite' }), renderMedia: dmMedia, idle: chatIdle })
   // 新建的单聊列表里还没有，标题跟着 dm.js 读到的对方资料走
   const head = body.querySelector('.dm-pane-head')
   if (head) {
@@ -14229,7 +14457,7 @@ function ldSide() {
     h('div', { class: 'ld-s-sec' }, h('div', { class: 'ld-s-h' }, '频道'),
       S.me
         ? CHAT.groups.map((g) => a('chat', g.name, () => { document.documentElement.classList.remove('ld-side-open'); ldChat(g.id) },
-          g.unread > 0 && h('i', { class: 'ld-s-n' }, g.unread > 99 ? '99+' : g.unread)))
+          groupBadgeEl(g, 'ld-s-n')))
         : h('a', { class: 'ld-s-link muted', href: loginHref() }, '登录后加入迷友群')))
 }
 
@@ -14504,6 +14732,9 @@ function navigate(path, { replace = false, state } = {}) {
 
 function route() {
   window.dispatchEvent(new Event('jh:route'))
+  // 推送和提醒里的消息直达：/chat/群号?m=消息号，首屏加载完跳到那条
+  const pushMsg = location.pathname.match(/^\/chat\/(\d+)$/) && Number(new URLSearchParams(location.search).get('m'))
+  if (pushMsg > 0) { CHAT.jump = { gid: Number(location.pathname.slice(6)), id: pushMsg }; history.replaceState(history.state, '', location.pathname) }
   if(/^\/(?:slime|arcade(?:\/(?:mole|rift))?)$/.test(location.pathname)){location.replace(location.pathname);return}
   document.dispatchEvent(new Event('bubbleeffectreset'))
   dockSync()

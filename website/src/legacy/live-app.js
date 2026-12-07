@@ -3,7 +3,7 @@
 // 提取之后这里就是正式源码（已删除音乐模块等），不要再重新生成覆盖；整理时按功能拆分，见 docs/consolidation-plan.md。
 import { assertChatHistory } from '../services/chat-access'
 import { ANON_GROUP_IDS, ANON_HISTORY_SECONDS, ANON_IDLE_SECONDS, TRUSTED_GROUP_IDS, finalizeChatMessageView, identityMaskMiddleware, inTrustedGroup, isNewbie, seesAnonGroup } from '../services/identity-mask'
-import { AnonError, SEARCHABLE_SQL, anonRoster, anonSettings, claimCharacter, drawCharacter, unlockTheme, finishMessages, isAnonGroup, insertNewMessageMentions, mentionStatements, mentionTargets, messagePeople, realIdOf, rewriteOutgoing, senderFilter, setAnonEnabled, tagMembers } from '../services/anon-identity'
+import { AnonError, SEARCHABLE_SQL, SERIES, anonRoster, anonSettings, claimCharacter, drawCharacter, unlockTheme, finishMessages, isAnonGroup, insertNewMessageMentions, mentionStatements, mentionTargets, messagePeople, realIdOf, rewriteOutgoing, senderFilter, setAnonEnabled, tagMembers } from '../services/anon-identity'
 import { accountProof } from '../services/account-binding'
 import { handleExt } from '../services/ext-proxy'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
@@ -115,6 +115,7 @@ import { completeSignup } from '../services/accounts'
 import { authConfiguration, authRateLimit, authRequestGuard, requireAuthOpen } from '../services/auth-gate'
 import { canManage, canManageAi, findSessionUser, isChatAdmin, isFancy, isOwner, needUser, ownerNames, rateOn } from '../services/auth'
 import { CHAT_HISTORY_FLOOR, CHAT_READ_FLOOR, CHAT_READ_SINCE, assertCurrentAccess, needHistoryReader, needMember } from '../services/chat-access'
+import { editedMessageRelevance, markAllRelevanceSeen, markRelevanceSeen, newMessageRelevance, pruneRelevance, relevanceKinds, relevanceNames, unseenRelevanceFrom } from '../services/chat-relevance'
 import { chatActivationRequired } from '../services/chat-realtime-access'
 import { readChatReplyCounts } from '../services/chat-message-hydrate'
 import { readChatPacketProjections } from '../services/chat-packet-projection'
@@ -140,7 +141,7 @@ import { postShareLink, socialPostContent, socialPostGallery } from '../services
 import { weiboMediaUrl } from '../services/social-weibo'
 import { xMediaUrl } from '../services/social-x'
 import { claimUploadKeys, cleanupUploads, commitUploadContent, storeUpload } from '../services/upload-operations'
-import { runWebPush } from '../services/web-push'
+import { pushChatMessage, runWebPush } from '../services/web-push'
 import { ACTIVITY_REWARDS, activityReward } from '../shared/activity-rewards'
 import { cleanDeco, decoOf } from '../shared/deco'
 import { FARM_BADGES, farmBadgeProgress } from '../shared/farm-badges'
@@ -11768,6 +11769,15 @@ app.post("/api/admin/badges/settle", async (c) => {
 		awarded: await settleBadges(c, day)
 	});
 });
+// 只有当前成员才能收到群聊提醒，匿名群还须服从当前账号的历史可见时间。
+const chatNotifySince = cutoff => `CASE WHEN cm.group_id IN (${[...ANON_GROUP_IDS].join(",")}) THEN MAX(cm.joined_at,${cutoff}) ELSE cm.joined_at END`;
+const chatNoticePart = kind => `SELECT 'chat_${kind}' AS kind, x.id AS meme_id, x.group_id AS gid, x.user_id, x.body AS val, x.created_at AS at
+    FROM chat_relevance r INDEXED BY idx_chat_relevance_recent
+    JOIN chat_members cm ON cm.group_id = r.group_id AND cm.user_id = r.user_id
+    CROSS JOIN chat_messages x ON x.id = r.message_id AND x.group_id = cm.group_id
+    WHERE r.user_id = ?1 AND r.kind = '${kind}' AND r.created_at > ?2 AND x.deleted = 0 AND cm.notify_level < 2
+      AND x.created_at >= cm.joined_at AND x.id >= ${CHAT_HISTORY_FLOOR} AND ${mainStreamSql("x")}
+      AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=cm.user_id)`;
 var NOTIF_PARTS = {
 	chat_poll: `SELECT 'chat_poll' AS kind,m.id AS meme_id,p.group_id AS gid,0 AS user_id,p.question AS val,p.created_at AS at
 	 FROM chat_poll_recipients r JOIN chat_polls p ON p.id=r.poll_id JOIN chat_messages m ON m.system_kind='chat_poll' AND m.system_ref=p.id
@@ -11816,21 +11826,11 @@ var NOTIF_PARTS = {
     WHERE n.user_id = ?1 AND n.at > ?2`,
 	badge: `SELECT 'badge' AS kind, l.rowid AS meme_id, -1 AS gid, l.user_id, l.badge AS val, l.at FROM badge_log l
     WHERE l.user_id = ?1 AND l.at > ?2`,
-	chat_at: `SELECT 'chat_at' AS kind, x.id AS meme_id, x.group_id AS gid, x.user_id, x.body AS val, x.created_at AS at FROM chat_messages x INDEXED BY idx_chat_msg_mentions
-    JOIN chat_members cm ON cm.group_id = x.group_id AND cm.user_id = ?1
-    WHERE x.created_at > ?2 AND x.created_at >= cm.joined_at AND x.id >= ${CHAT_HISTORY_FLOOR} AND x.deleted = 0 AND instr(x.body, '@') > 0 AND (x.user_id != ?1 OR instr(x.body, '[quote=') = 0)
-      AND (instr(lower(x.body), '@' || lower((SELECT username FROM users WHERE id = ?1))) > 0 OR EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id = x.id AND am.user_id = ?1))
-      AND ${mainStreamSql("x")}`,
+	// 群聊 @我 / 回复我：发消息时写入 chat_relevance（见 services/chat-relevance），在群里看到、从铃铛打开或全部已读才算读过
+	chat_at: chatNoticePart("at"),
 	// 匿名角色被侵占：只告诉原主人角色名，不说是谁
 	anon_seized: `SELECT 'anon_seized' AS kind, d.id AS meme_id, d.group_id AS gid, 0 AS user_id, d.name AS val, d.created_at AS at FROM anon_draws d WHERE d.victim_id = ?1 AND d.created_at > ?2 AND d.result = 'seized'`,
-	chat_reply: `SELECT 'chat_reply' AS kind, x.id AS meme_id, x.group_id AS gid, x.user_id, x.body AS val, x.created_at AS at FROM chat_messages x
-    JOIN chat_messages p ON p.id = x.reply_to JOIN chat_members cm ON cm.group_id = x.group_id AND cm.user_id = ?1
-    WHERE x.created_at > ?2 AND x.created_at >= cm.joined_at AND x.id >= ${CHAT_HISTORY_FLOOR}
-      AND p.group_id = x.group_id AND p.created_at >= cm.joined_at AND p.id >= ${CHAT_HISTORY_FLOOR}
-      AND x.deleted = 0 AND p.user_id = ?1 AND x.user_id != ?1
-      AND instr(lower(x.body), '@' || lower((SELECT username FROM users WHERE id = ?1))) = 0
-      AND NOT EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id = x.id AND am.user_id = ?1)
-      AND ${mainStreamSql("x")}`
+	chat_reply: chatNoticePart("reply")
 };
 var NOTIF_RECENT_INDEX = {
 	like: ["likes l", "idx_likes_recent"],
@@ -11875,13 +11875,11 @@ var notifSql = (p, recent = false) => {
 	const parts = Object.keys(NOTIF_PARTS).filter((k) => p[k]).map((k) => {
 		const hint = recent && NOTIF_RECENT_INDEX[k];
 		const part = hint ? NOTIF_PARTS[k].replace(`FROM ${hint[0]}`, `FROM ${hint[0]} INDEXED BY ${hint[1]}`) : NOTIF_PARTS[k];
-		// 每类只取最新 100 条再合并：最终只显示 60 条，避免「新帖」一类把 30 天内几千条全部拿去判断已读和排序
-		const capped = `SELECT * FROM (${part} ORDER BY at DESC LIMIT 100)`;
 		return p.ai_comment === false && [
 			"comment",
 			"creply",
 			"mention"
-		].includes(k) ? `SELECT * FROM (${capped}) WHERE user_id != ${AI_BOT_ID}` : capped;
+		].includes(k) ? `SELECT * FROM (${part}) WHERE user_id != ${AI_BOT_ID}` : part;
 	});
 	const chunks = [];
 	for (let i = 0; i < parts.length; i += 4) chunks.push(`SELECT * FROM (${parts.slice(i, i + 4).join("\n  UNION ALL ")})`);
@@ -11890,7 +11888,7 @@ var notifSql = (p, recent = false) => {
 var NOT_READ = `NOT EXISTS (SELECT 1 FROM notif_reads r WHERE r.user_id = ?1 AND r.kind = n.kind
   AND r.meme_id = CASE WHEN n.kind = 'join_req' THEN n.gid ELSE n.meme_id END AND r.actor_id = n.user_id AND r.at = n.at)
   AND NOT (n.kind IN ('chat_at', 'mention') AND n.user_id = ?1)
-  AND NOT (n.kind IN ('chat_at', 'chat_reply') AND n.meme_id <= COALESCE((SELECT last_read FROM chat_members WHERE group_id = n.gid AND user_id = ?1), 0))`;
+  AND NOT (n.kind IN ('chat_at', 'chat_reply') AND EXISTS(SELECT 1 FROM chat_relevance cr WHERE cr.user_id = ?1 AND cr.message_id = n.meme_id AND cr.seen_at IS NOT NULL))`;
 var notifPlanCache = /* @__PURE__ */ new Map();
 async function notifRecentPlan(db, uid) {
 	const cached = notifPlanCache.get(uid), t = now();
@@ -11919,7 +11917,11 @@ app.get("/api/notifs", async (c) => {
 	if (hit && hit.key === cacheKey && hit.notifRead === (u.notif_read ?? 0) && Date.now() - hit.at < NOTIF_CACHE_MS) return c.json(hit.body);
 	const res = await notifsList(c, u);
 	if (notifCache.size > 5e3) notifCache.clear();
-	notifCache.set(u.id, { key: cacheKey, notifRead: u.notif_read ?? 0, at: Date.now(), body: await res.clone().json() });
+	const body = await res.clone().json();
+	// 群消息范围会因退群、撤回、匿名保留期或调整通知等级而变化。
+	if (!body.items.some(n => n.kind === "chat_at" || n.kind === "chat_reply")) {
+		notifCache.set(u.id, { key: cacheKey, notifRead: u.notif_read ?? 0, at: Date.now(), body });
+	}
 	return res;
 });
 async function notifsList(c, u) {
@@ -11930,22 +11932,24 @@ async function notifsList(c, u) {
 	prefs.release = prefs.release && c.req.query("system") === "1";
 	const db = c.env.DB;
 	const sql = notifSql(prefs, await notifRecentPlan(db, u.id));
-	const visible = `(n.gid!=0 OR ${autumnVisibleSql(await seesAutumn(c),'n.meme_id')})`;
+	const visible = `(n.gid!=0 OR ${autumnVisibleSql(await seesAutumn(c),'n.meme_id')})
+       AND (n.kind NOT IN ('chat_at','chat_reply') OR n.gid NOT IN (${[...ANON_GROUP_IDS].join(",")}) OR n.at >= ?4)`;
 	const list = await db.prepare(`SELECT n.*, u.username, COALESCE(u.name, bm.name, bm.username) AS name, COALESCE(u.avatar, bm.avatar) AS avatar, m.title, m.thumb_url, m.image_url, m.image_key, ${autumnImageTagged('m.id')} AS autumn_restricted, g.name AS group_name,
        CASE WHEN n.kind='badge' THEN COALESCE((SELECT n FROM user_badges WHERE user_id=n.user_id AND badge=n.val),0) END AS badge_n,
        (m.id IS NOT NULL OR g.id IS NOT NULL OR n.kind IN ('badge','farm_conflict','release','bottle_like','bottle_reply','bottle_re')) AS displayable
-       FROM (SELECT n.*, n.at > ?3 AND ${NOT_READ} AS unread FROM (${sql}) n WHERE ${visible} ORDER BY unread DESC, at DESC LIMIT 60) n
+       FROM (SELECT candidates.*, SUM(unread) OVER () AS total_unread FROM
+         (SELECT n.*, (n.kind IN ('chat_at','chat_reply') OR n.at > ?3) AND ${NOT_READ} AS unread FROM (${sql}) n WHERE ${visible}) candidates
+         ORDER BY unread DESC, at DESC LIMIT 60) n
        LEFT JOIN users u ON u.id = n.user_id LEFT JOIN bottle_mini_users bm ON bm.id = n.user_id AND n.gid = -4 LEFT JOIN memes m ON m.id = n.meme_id AND n.gid = 0
        LEFT JOIN chat_groups g ON g.id = n.gid AND n.gid > 0
-       ORDER BY n.unread DESC, n.at DESC`).bind(u.id, since, read).all();
-	let unread = list.results.filter((r) => r.unread).length;
-	if (unread === 60) unread = (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT * FROM (${sql}) n WHERE ${NOT_READ} AND ${visible} LIMIT 100)`).bind(u.id, Math.max(read, since)).first())?.n ?? 0;
+       ORDER BY n.unread DESC, n.at DESC`).bind(u.id, since, read, seesAnonGroup(c.env,u) ? 0 : now() - ANON_HISTORY_SECONDS).all();
+	const unread = list.results[0]?.total_unread || 0;
 	const alerts = isOwner(c, u) ? await aiAlerts(db, u.id, since, read, now()) : [];
 	return c.json({
-		unread: Math.min(100, unread + alerts.filter((n) => n.unread).length),
+		unread: unread + alerts.filter((n) => n.unread).length,
 		read_at: read,
 		prefs,
-		items: [...list.results.filter((r) => r.displayable).map(({ displayable, thumb_url, image_url, image_key, ...r }) => ({
+		items: [...list.results.filter((r) => r.displayable).map(({ displayable, total_unread, thumb_url, image_url, image_key, ...r }) => ({
 			...r,
 			val: r.gid > 0 && r.kind !== "join_req" ? chatPreview(r.val ?? "", 60) : [
 				"comment",
@@ -11979,11 +11983,14 @@ app.post("/api/notifs/read", async (c) => {
 		const mid = kind === "join_req" ? intIn(item.gid, 0, big, 0) : intIn(item.meme_id, 0, big, 0);
 		// 匿名群的通知里发起人是对外身份，按消息换回真实作者才能对上
 		const author = ["chat_at", "chat_reply"].includes(kind) ? (await db.prepare("SELECT user_id FROM chat_messages WHERE id=? AND group_id IN (SELECT value FROM json_each(?))").bind(mid, JSON.stringify([...ANON_GROUP_IDS])).first())?.user_id : null;
-		await db.prepare("INSERT OR IGNORE INTO notif_reads (user_id, kind, meme_id, actor_id, at) VALUES (?, ?, ?, ?, ?)").bind(u.id, kind, mid, author ?? intIn(item.user_id, -big, big, 0), intIn(item.at, 0, big, 0)).run();
+		await db.batch([
+			db.prepare("INSERT OR IGNORE INTO notif_reads (user_id, kind, meme_id, actor_id, at) VALUES (?, ?, ?, ?, ?)").bind(u.id, kind, mid, author ?? intIn(item.user_id, -big, big, 0), intIn(item.at, 0, big, 0)),
+			...["chat_at", "chat_reply"].includes(kind) ? [markRelevanceSeen(db, u.id, [mid], now())] : []
+		]);
 		return c.json({ ok: true });
 	}
 	const t = now();
-	await db.batch([db.prepare("UPDATE users SET notif_read = ? WHERE id = ?").bind(t, u.id), db.prepare("DELETE FROM notif_reads WHERE user_id = ? AND at <= ?").bind(u.id, t)]);
+	await db.batch([db.prepare("UPDATE users SET notif_read = ? WHERE id = ?").bind(t, u.id), db.prepare("DELETE FROM notif_reads WHERE user_id = ? AND at <= ?").bind(u.id, t), markAllRelevanceSeen(db, u.id, t)]);
 	return c.json({ ok: true });
 });
 app.put("/api/notifs/prefs", async (c) => {
@@ -12244,6 +12251,7 @@ var chatRefText = (s, n = 600) => {
 	return t.length > n ? t.slice(0, n) + "…" : t;
 };
 var likeEsc = (s) => s.replace(/[\\%_]/g, (x) => "\\" + x);
+const ordinaryMentionNames = (body, roles) => relevanceNames(body, roles.map(r => SERIES[r.series]?.items[r.item - 1]?.name));
 var needAdmin = (c) => {
 	const u = needUser(c);
 	if (!isChatAdmin(u)) fail(403, "只有管理员能管理群组");
@@ -12292,16 +12300,21 @@ async function atReads(c, rows) {
 	if (!want.length) return out;
 	const gids = [...new Set(want.map((x) => x.r.group_id))];
 	const names = [...new Set(want.flatMap((x) => x.names))];
-	const { results } = await c.env.DB.prepare(`SELECT cm.group_id, lower(u.username) AS n, cm.last_read, cm.joined_at, ${CHAT_HISTORY_FLOOR} AS history_floor FROM json_each(?2) names
+	// 被 @ 的人真正看到这条才算已读（chat_relevance.seen_at）；没有记录的（自己 @ 自己、90 天前的旧消息）按已读游标判断。
+	const [{ results }, { results: seen }] = await Promise.all([c.env.DB.prepare(`SELECT cm.group_id, lower(u.username) AS n, cm.last_read, cm.joined_at, ${CHAT_HISTORY_FLOOR} AS history_floor FROM json_each(?2) names
      CROSS JOIN users u ON u.username = names.value COLLATE NOCASE
      CROSS JOIN chat_members cm ON cm.user_id = u.id
-     WHERE cm.group_id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(gids), JSON.stringify(names)).all();
+     WHERE cm.group_id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(gids), JSON.stringify(names)).all(),
+		c.env.DB.prepare(`SELECT r.message_id, lower(u.username) AS n, r.seen_at IS NOT NULL AS seen FROM chat_relevance r INDEXED BY idx_chat_relevance_message
+     JOIN users u ON u.id = r.user_id WHERE r.message_id IN (SELECT value FROM json_each(?1)) AND r.kind = 'at'`).bind(JSON.stringify(want.map((x) => x.r.id))).all()]);
 	const lr = new Map(results.map((x) => [x.group_id + ":" + x.n, x]));
+	const rel = new Map(seen.map((x) => [x.message_id + ":" + x.n, !!x.seen]));
 	for (const { r, names: ns } of want) {
 		const o = {};
 		for (const n of ns) {
 			const v = lr.get(r.group_id + ":" + n);
-			if (v && r.created_at >= v.joined_at && r.id >= v.history_floor) o[n] = v.last_read >= r.id;
+			if (!v || r.created_at < v.joined_at || r.id < v.history_floor) continue;
+			o[n] = rel.get(r.id + ":" + n) ?? v.last_read >= r.id;
 		}
 		if (Object.keys(o).length) out.set(r.id, o);
 	}
@@ -12454,32 +12467,52 @@ app.get("/api/chat/groups", async (c) => {
      ORDER BY g.is_default DESC, b.created_at DESC`).bind(u.id).all();
 	const pend = isChatAdmin(u) ? await c.env.DB.prepare(`SELECT group_id AS gid, COUNT(*) AS n FROM chat_join_reqs r WHERE status = 0 ${isOwner(c, u) ? "" : "AND COALESCE((SELECT trust_level FROM users WHERE id = r.user_id),0) < 4 AND r.group_id NOT IN (SELECT group_id FROM chat_group_policy)"} GROUP BY group_id`).all() : null;
 	const pm = new Map((pend?.results ?? []).map((x) => [x.gid, x.n]));
-	const { results } = await c.env.DB.prepare(`SELECT g.id, g.name, g.avatar, g.is_default, g.created_at, cm.last_read, cm.muted, cm.pinned, g.notice, g.notice_at, (SELECT open_apply FROM chat_group_policy p WHERE p.group_id=g.id) AS internal_open,
+	// 「和我有关」：未看过的 @我 / 回复我，按提醒设置里的两个开关过滤；latest_rel 给其他页面的应用内横幅用。
+	const kinds = relevanceKinds(u);
+	const since = chatNotifySince("?2");
+	const unseen = `${unseenRelevanceFrom(kinds)} AND r.user_id = ?1 AND r.group_id = g.id
+       AND x.deleted=0 AND x.created_at>=${since} AND x.id>=${CHAT_HISTORY_FLOOR}`;
+	const { results } = await c.env.DB.prepare(`SELECT g.id, g.name, g.avatar, g.is_default, g.created_at, cm.last_read, cm.muted, cm.notify_level, cm.pinned, g.notice, g.notice_at, (SELECT open_apply FROM chat_group_policy p WHERE p.group_id=g.id) AS internal_open,
        g.member_count-(SELECT COUNT(*) FROM chat_members bm JOIN users bu ON bu.id=bm.user_id WHERE bm.group_id=g.id AND bu.kind='bot') AS members,
        (SELECT COUNT(*) FROM chat_members om JOIN users ou ON ou.id = om.user_id WHERE om.group_id = g.id AND ou.kind='user' AND ou.last_seen > ?3) AS online,
-       (SELECT COUNT(*) FROM (SELECT 1 FROM chat_messages m WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.created_at>=cm.joined_at AND m.deleted = 0 AND m.user_id != ?1 AND ${mainStreamSql("m")} LIMIT 100)) AS unread,
-       (SELECT COUNT(*) FROM (SELECT 1 FROM chat_messages m INDEXED BY idx_chat_msg_at_unread WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.deleted = 0 AND m.user_id != ?1
-          AND m.created_at>=cm.joined_at AND instr(m.body,'@') > 0 AND (m.body LIKE ?2 ESCAPE '\\' OR EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id=m.id AND am.user_id=?1)) AND ${mainStreamSql("m")} LIMIT 20)) AS at_me,
+       (SELECT COUNT(*) FROM chat_messages m WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.created_at>=${since} AND m.deleted = 0 AND m.user_id != ?1 AND ${mainStreamSql("m")}) AS unread,
+       (SELECT COUNT(*) FROM ${unseen}) AS at_me,
+       (SELECT COUNT(*) FROM ${unseen} AND r.message_id <= cm.last_read) AS at_past,
+       (SELECT json_object('id', r.message_id, 'kind', r.kind, 'at', r.created_at, 'uid', x.user_id, 'body', x.body)
+          FROM ${unseen} ORDER BY r.message_id DESC LIMIT 1) AS rel,
        l.id AS last_id, l.body AS last_body, l.image_key AS last_image, l.deleted AS last_deleted, l.created_at AS last_at,
        lu.username AS last_by, CASE WHEN l.system_kind='chat_bot' THEN COALESCE(lu.nick,lu.name) ELSE lu.name END AS last_by_name
      FROM chat_members cm JOIN chat_groups g ON g.id = cm.group_id
-     LEFT JOIN chat_messages l ON l.id = (SELECT lm.id FROM chat_messages lm WHERE lm.group_id = g.id AND ${mainStreamSql("lm")} ORDER BY lm.id DESC LIMIT 1) AND l.created_at>=cm.joined_at AND l.id>=${CHAT_HISTORY_FLOOR}
+     LEFT JOIN chat_messages l ON l.id = (SELECT lm.id FROM chat_messages lm WHERE lm.group_id = g.id AND ${mainStreamSql("lm")} ORDER BY lm.id DESC LIMIT 1) AND l.created_at>=${since} AND l.id>=${CHAT_HISTORY_FLOOR}
      LEFT JOIN users lu ON lu.id = l.user_id
-     WHERE cm.user_id = ?1 ORDER BY cm.pinned DESC, g.is_default DESC, COALESCE(l.created_at, g.created_at) DESC`).bind(u.id, `%@${likeEsc(u.username)}%`, now() - 300).all();
-	const dmUnread = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM (
+     WHERE cm.user_id = ?1 AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=cm.user_id)
+     ORDER BY cm.pinned DESC, g.is_default DESC, COALESCE(l.created_at, g.created_at) DESC`).bind(u.id, seesAnonGroup(c.env,u) ? 0 : now()-ANON_HISTORY_SECONDS, now() - 300).all();
+	const rels = results.filter((g) => g.rel).map((g) => ({ g, ...JSON.parse(g.rel) }));
+	const relBy = new Map(rels.length ? (await c.env.DB.prepare("SELECT id, username, name FROM users WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify([...new Set(rels.map((x) => x.uid))])).all()).results.map((x) => [x.id, x.name || x.username]) : []);
+	for (const x of rels) x.g.rel = {
+		id: x.id,
+		kind: x.kind,
+		at: x.at,
+		// 匿名群的发送者按对外身份显示，横幅里不写名字
+		by: isAnonGroup(x.g.id) ? null : relBy.get(x.uid) ?? null,
+		text: chatPreview(x.body ?? "", 40)
+	};
+	// 私信：静音的会话不计入；latest_dm 给其他页面的应用内横幅用。
+	const dmUnread = await c.env.DB.prepare(`SELECT COUNT(*) AS n, MAX(m.id) AS last FROM (
     SELECT m.id FROM dm_threads t JOIN dm_messages m INDEXED BY idx_dm_messages_thread
       ON m.thread_id=t.id AND m.id>t.read_low
-    WHERE t.user_low=?1 AND t.last_message_id>t.read_low AND m.sender_id<>?1
+    WHERE t.user_low=?1 AND t.mute_low=0 AND t.last_message_id>t.read_low AND m.sender_id<>?1
     UNION ALL
     SELECT m.id FROM dm_threads t JOIN dm_messages m INDEXED BY idx_dm_messages_thread
       ON m.thread_id=t.id AND m.id>t.read_high
-    WHERE t.user_high=?1 AND t.last_message_id>t.read_high AND m.sender_id<>?1
-    LIMIT 100
-  )`).bind(u.id).first();
+    WHERE t.user_high=?1 AND t.mute_high=0 AND t.last_message_id>t.read_high AND m.sender_id<>?1
+  ) m`).bind(u.id).first();
+	const dmLatest = dmUnread?.last ? await c.env.DB.prepare(`SELECT m.id, m.thread_id, m.body, m.created_at, COALESCE(s.name, s.username) AS by FROM dm_messages m JOIN users s ON s.id = m.sender_id WHERE m.id = ?`).bind(dmUnread.last).first() : null;
 	return c.json({
 		can_manage: isChatAdmin(u),
 		can_create: false,
 		dm_unread: dmUnread?.n ?? 0,
+		dm_latest: dmLatest ? { id: dmLatest.id, thread: dmLatest.thread_id, at: dmLatest.created_at, by: dmLatest.by, text: chatPreview(dmLatest.body ?? "", 40) } : null,
 		gone: gone.results.map((x) => ({
 			id: x.id,
 			name: x.name,
@@ -12502,6 +12535,10 @@ app.get("/api/chat/groups", async (c) => {
 			online: g.online,
 			unread: g.unread,
 			at_me: g.at_me,
+			// 已读位置之前还没看过的「和我有关」（跳过去的），「所有消息」的群里加到未读数上
+			at_past: g.at_past,
+			rel: g.rel ?? null,
+			notify_level: g.notify_level,
 			muted: !!g.muted,
 			pinned: !!g.pinned,
 			last_read: g.last_read,
@@ -13217,6 +13254,7 @@ async function createChatMessage(c, u, g, command) {
 		...chatRoadStatements(db, null, body, roadAttachments, t),
 		...command && shared ? [chatCommandSharedPacket(db, u.id, command, shared)] : [],
 		...insertNewMessageMentions(db, g.id, mentioned),
+		newMessageRelevance(db, g.id, ordinaryMentionNames(body, mentioned), mentioned.map((x) => x.user_id)),
 		// 在 BOT 空间里发的消息、/help 这类由群机器人直接回应的指令留在侧栏（触发回调的指令由迁移 0240 的触发器登记）；
 		// 同一事务里本人在本群本秒发的最后一条就是刚插入的这条
 		...botSpace || botEvent?.id === null ? [db.prepare(`INSERT OR IGNORE INTO chat_bot_space_messages(message_id,group_id,source)
@@ -13229,6 +13267,11 @@ async function createChatMessage(c, u, g, command) {
 	const botIndex = beforeMessage.length + (command ? 2 : 1);
 	if (botEvent?.id && committed[botIndex].results.length) c.executionCtx.waitUntil(deliverBotEvent(c.env, botEvent.id).catch(() => console.error("chat_bot_delivery_failed")));
 	if (!command && shared) await db.batch(sharedPacketStatements(db, id, body, shared));
+	// 被 @ / 被回复的人：铃铛缓存立即失效，设备推送按在线状态决定（见 services/web-push）。
+	c.executionCtx.waitUntil((async () => {
+		for (const r of (await db.prepare("SELECT user_id FROM chat_relevance WHERE message_id=?").bind(id).all()).results) notifCache.delete(r.user_id);
+		await pushChatMessage(c.env, id);
+	})().catch(() => console.error("chat_push_failed")));
 	c.executionCtx.waitUntil(handleNativeGameMessage(c, {
 		id,
 		group_id: g.id,
@@ -13938,7 +13981,8 @@ app.patch("/api/chat/messages/:id", async (c) => {
 		c.env.DB.prepare("UPDATE chat_messages SET body = ?, edited_at = ?, updated_at = ? WHERE id = ? AND deleted = 0").bind(body, t, t, m.id),
 		c.env.DB.prepare("DELETE FROM chat_boosts WHERE message_id=? AND ai_status<>''").bind(m.id),
 		...chatRoadStatements(c.env.DB, m.id, body, chatRoadAttachments(m), t),
-		...sharedPacketStatements(c.env.DB, m.id, body, sharedPacket(body))
+		...sharedPacketStatements(c.env.DB, m.id, body, sharedPacket(body)),
+		...editedMessageRelevance(c.env.DB, m.id, ordinaryMentionNames(body, mentioned), mentioned.map((x) => x.user_id), t)
 	];
 	if (command) {
 		await writeChatMutation(c.env.DB, g, m, command, t, writes);
@@ -14050,14 +14094,37 @@ app.get("/api/chat/groups/:id/reads", async (c) => {
 	const { results } = await c.env.DB.prepare("SELECT id, group_id, body, deleted, created_at FROM chat_messages WHERE group_id = ? AND id IN (SELECT value FROM json_each(?)) AND created_at>=? AND id>=?").bind(g.id, JSON.stringify(ids), g.joined_at, g.history_floor).all();
 	return c.json({ reads: Object.fromEntries(await atReads(c, results)) });
 });
+// 通知等级：0 所有消息（红色未读数），1 仅和我有关（灰点 + 红色 @ 数，原免打扰），2 完全静音（都是灰色、不计入总数、不推送）。
+// muted 留给旧版页面，与等级同步；旧版的开关只在 0 和「至少 1」之间切换。
 app.put("/api/chat/groups/:id/mute", async (c) => {
 	const { u, g } = await needMember(c, groupId(c));
 	const muted = !!(await jsonBody(c)).muted;
-	await c.env.DB.prepare("UPDATE chat_members SET muted = ? WHERE group_id = ? AND user_id = ?").bind(muted ? 1 : 0, g.id, u.id).run();
+	const row = await c.env.DB.prepare("UPDATE chat_members SET muted = ?1, notify_level = CASE WHEN ?1 = 0 THEN 0 WHEN notify_level = 0 THEN 1 ELSE notify_level END WHERE group_id = ?2 AND user_id = ?3 RETURNING notify_level").bind(muted ? 1 : 0, g.id, u.id).first();
+	notifCache.delete(u.id);
 	return c.json({
 		ok: true,
-		muted
+		muted,
+		notify_level: row?.notify_level ?? (muted ? 1 : 0)
 	});
+});
+app.put("/api/chat/groups/:id/notify", async (c) => {
+	const { u, g } = await needMember(c, groupId(c));
+	const level = (await jsonBody(c)).level;
+	if (![0, 1, 2].includes(level)) fail(400, "通知设置无效");
+	await c.env.DB.prepare("UPDATE chat_members SET notify_level = ?1, muted = ?2 WHERE group_id = ?3 AND user_id = ?4").bind(level, level ? 1 : 0, g.id, u.id).run();
+	notifCache.delete(u.id);
+	return c.json({ ok: true, notify_level: level, muted: level > 0 });
+});
+// 「和我有关」的消息真正显示在屏幕上时由页面报告；已读游标跳过的不算。
+app.post("/api/chat/groups/:id/seen", async (c) => {
+	const { u, g } = await needMember(c, groupId(c));
+	const raw = (await jsonBody(c)).ids;
+	const ids = Array.isArray(raw) ? [...new Set(raw.filter((x) => Number.isSafeInteger(x) && x > 0))].slice(0, 200) : [];
+	if (!ids.length) return c.json({ ok: true, seen: 0 });
+	const { meta } = await c.env.DB.prepare(`UPDATE chat_relevance SET seen_at = ?3
+    WHERE user_id = ?1 AND group_id = ?4 AND message_id IN (SELECT value FROM json_each(?2)) AND seen_at IS NULL`).bind(u.id, JSON.stringify(ids), now(), g.id).run();
+	if (meta?.changes) notifCache.delete(u.id);
+	return c.json({ ok: true, seen: meta?.changes ?? 0 });
 });
 app.post("/api/chat/groups/:id/read", async (c) => {
 	const { u, g } = await needMember(c, groupId(c));
@@ -38786,6 +38853,7 @@ var worker_entry_default = {
 			await env.DB.prepare("DELETE FROM farm_guest_visits WHERE rowid IN (SELECT rowid FROM farm_guest_visits WHERE visited_at<? ORDER BY visited_at LIMIT 500)").bind(t - 7776e3).run().catch(() => console.error("farm_guest_cleanup_failed"));
 			await env.DB.prepare("DELETE FROM guess_reference_preparations WHERE packet_id IN (SELECT packet_id FROM guess_reference_preparations WHERE expires_at<? ORDER BY expires_at LIMIT 500)").bind(t).run().catch(() => console.error("guess_reference_cleanup_failed"));
 			await cleanupAccounts(env.DB, t);
+			await pruneRelevance(env.DB, t).run().catch(() => console.error("chat_relevance_cleanup_failed"));
 			await buildMemorial(env.DB, t).catch(() => console.error("autumn_memorial_failed"));
 			await runDouAuto(env.DB, t).catch(() => console.error("dou_auto_failed"));
 			for (let batch = 0; batch < 5; batch++) {

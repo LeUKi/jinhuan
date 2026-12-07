@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { initializeChatRealtimeTestDb } from './chat-realtime-test-db.mjs'
 
 const website = fileURLToPath(new URL('../', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'group-bot-appearance-'))
@@ -57,9 +58,8 @@ function form({ nickname = '看图助手', title = '今日值班', bubble = 'aur
 }
 
 try {
-  db.exec(readFileSync(join(website, 'schema.sql'), 'utf8'))
-  // schema.sql 是 2026-11-25 的生产快照，之后的迁移在这里补上（已存在的列/表跳过）
-  for (const file of readdirSync(join(website, 'migrations')).filter(f => f >= '0222').sort()) db.exec(readFileSync(join(website, 'migrations', file), 'utf8'))
+  // schema.sql 快照加上之后的全部迁移（与生产库一致）
+  initializeChatRealtimeTestDb(db)
   db.exec("INSERT INTO chat_groups(id,name,created_at) VALUES (8,'外观测试',unixepoch()-60),(9,'另一测试群',unixepoch()-60)")
   child = spawn(process.execPath, ['server/main.mjs'], { cwd:website, stdio:['ignore','pipe','pipe'],
     env: { ...process.env, HOST:'127.0.0.1', PORT:String(port), MEME_ROOT:root, ENV_FILE:join(root, 'config/.env'), CLIENT_DIR:join(website,'public'), DISABLE_CRON:'1' } })
