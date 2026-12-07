@@ -14,11 +14,11 @@
 /* 图鉴页：参考站 frame 是 520px，我们把它约束在同宽并补上 img 缩略图 */
 .dr-binder-shell{width:100%}
 .dr-binder{max-width:520px;margin:0 auto;padding:4px 2px 28px}
-.dr-thumb img{width:100%;height:100%;display:block;object-fit:cover}
+.dr-thumb>img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}
 .dr-thumb-av-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:1}
-.dr-thumb-av,.dr-thumb-av-ph{width:40px;height:40px;border-radius:50%;border:2px solid #f7eed6;box-shadow:0 0 0 1.5px #1c161f,0 4px 10px rgba(0,0,0,.45)}
-.dr-thumb-av{object-fit:cover;background:#1b4d3e}
-.dr-thumb-av-ph{display:grid;place-items:center;font-size:15px;font-weight:900;color:#fff7de;background:linear-gradient(135deg,#2a7860,#143d30)}
+.dr-thumb .dr-thumb-av,.dr-thumb .dr-thumb-av-ph{width:31cqi;height:31cqi;flex:none;border-radius:50%;border:2px solid #f7eed6;box-shadow:0 0 0 1.5px #1c161f,0 4px 10px rgba(0,0,0,.45)}
+.dr-thumb .dr-thumb-av{object-fit:cover;background:#1b4d3e}
+.dr-thumb .dr-thumb-av-ph{display:grid;place-items:center;font-size:12cqi;font-weight:900;color:#fff7de;background:linear-gradient(135deg,#2a7860,#143d30)}
 .dr-binder .dr-binder-sort select{max-width:46vw}
 
 /* 奖杯页：参考站 section 在 520px frame 内 */

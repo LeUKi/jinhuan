@@ -517,7 +517,7 @@ export async function inspectDrawCardDialog(cardId, { api, h, toast }) {
     document.head.append(h('link', { id: 'draw-ref-styles', rel: 'stylesheet', href: '/draw-ref.css?v=20261203f' }))
   }
   if (!document.getElementById('draw-ref-bridge')) {
-    document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261204g' }))
+    document.head.append(h('link', { id: 'draw-ref-bridge', rel: 'stylesheet', href: '/draw-ref-bridge.css?v=20261207a' }))
   }
   const d = h('dialog', { class: 'dr-dialog dr-card-sheet', 'aria-label': '卡牌详情' })
   const body = h('div', { class: 'dr-dialog-body' }, h('p', null, '正在取出卡面…'))
@@ -1671,7 +1671,7 @@ export async function mountDraw(main, ctx) {
                       const initial = (c.name || '欢').slice(0, 1)
                       let avNode
                       if (c.avatar) {
-                        avNode = avatarImage(h, c.avatar, c.name, 40, 'dr-thumb-av')
+                        avNode = avatarImage(h, c.avatar, c.name, 74, 'dr-thumb-av')
                         const imgEl = avNode.tagName === 'IMG' ? avNode : avNode.querySelector('img')
                         if (imgEl) imgEl.addEventListener('error', () => avNode.replaceWith(h('span', { class: 'dr-thumb-av-ph' }, initial)))
                       } else avNode = h('span', { class: 'dr-thumb-av-ph' }, initial)
