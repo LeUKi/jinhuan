@@ -533,7 +533,9 @@ function packTabs(packs) {
   return [...tabs.values()].sort((a, b) => (b.key === 'p:💗') - (a.key === 'p:💗')).map((t) => ({ ...t, items: () => {
     const seen = new Set()
     // 同一张图在几个包里都有（比如 ld:bili_040 和 bm:doge）：只留 dupes.json 指定的那一个
-    return t.list.flatMap((p) => p.items.map((n) => `${p.key}:${n}`)).filter((k) => !STICKER_DUPES[k] && !seen.has(k) && seen.add(k))
+    const items = t.list.flatMap((p) => p.items.map((n) => `${p.key}:${n}`)).filter((k) => !STICKER_DUPES[k] && !seen.has(k) && seen.add(k))
+    // 💗 的内置表情按入库顺序追加，面板从最新的一张开始显示。
+    return t.key === 'p:💗' ? items.reverse() : items
   } })).filter((t) => t.items().length)
 }
 // 精选：照 linux.do 帖子底部那排回应，顺序也一样；不拿别的表情凑数
