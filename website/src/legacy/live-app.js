@@ -11769,6 +11769,15 @@ app.post("/api/admin/badges/settle", async (c) => {
 		awarded: await settleBadges(c, day)
 	});
 });
+// 只有当前成员才能收到群聊提醒，匿名群还须服从当前账号的历史可见时间。
+const chatNotifySince = cutoff => `CASE WHEN cm.group_id IN (${[...ANON_GROUP_IDS].join(",")}) THEN MAX(cm.joined_at,${cutoff}) ELSE cm.joined_at END`;
+const chatNoticePart = kind => `SELECT 'chat_${kind}' AS kind, x.id AS meme_id, x.group_id AS gid, x.user_id, x.body AS val, x.created_at AS at
+    FROM chat_relevance r INDEXED BY idx_chat_relevance_recent
+    JOIN chat_members cm ON cm.group_id = r.group_id AND cm.user_id = r.user_id
+    CROSS JOIN chat_messages x ON x.id = r.message_id AND x.group_id = cm.group_id
+    WHERE r.user_id = ?1 AND r.kind = '${kind}' AND r.created_at > ?2 AND x.deleted = 0 AND cm.notify_level < 2
+      AND x.created_at >= cm.joined_at AND x.id >= ${CHAT_HISTORY_FLOOR} AND ${mainStreamSql("x")}
+      AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=cm.user_id)`;
 var NOTIF_PARTS = {
 	chat_poll: `SELECT 'chat_poll' AS kind,m.id AS meme_id,p.group_id AS gid,0 AS user_id,p.question AS val,p.created_at AS at
 	 FROM chat_poll_recipients r JOIN chat_polls p ON p.id=r.poll_id JOIN chat_messages m ON m.system_kind='chat_poll' AND m.system_ref=p.id
@@ -11818,14 +11827,10 @@ var NOTIF_PARTS = {
 	badge: `SELECT 'badge' AS kind, l.rowid AS meme_id, -1 AS gid, l.user_id, l.badge AS val, l.at FROM badge_log l
     WHERE l.user_id = ?1 AND l.at > ?2`,
 	// 群聊 @我 / 回复我：发消息时写入 chat_relevance（见 services/chat-relevance），在群里看到、从铃铛打开或全部已读才算读过
-	chat_at: `SELECT 'chat_at' AS kind, x.id AS meme_id, x.group_id AS gid, x.user_id, x.body AS val, x.created_at AS at
-    FROM chat_relevance r INDEXED BY idx_chat_relevance_recent CROSS JOIN chat_messages x ON x.id = r.message_id
-    WHERE r.user_id = ?1 AND r.kind = 'at' AND r.created_at > ?2 AND x.deleted = 0 AND ${mainStreamSql("x")}`,
+	chat_at: chatNoticePart("at"),
 	// 匿名角色被侵占：只告诉原主人角色名，不说是谁
 	anon_seized: `SELECT 'anon_seized' AS kind, d.id AS meme_id, d.group_id AS gid, 0 AS user_id, d.name AS val, d.created_at AS at FROM anon_draws d WHERE d.victim_id = ?1 AND d.created_at > ?2 AND d.result = 'seized'`,
-	chat_reply: `SELECT 'chat_reply' AS kind, x.id AS meme_id, x.group_id AS gid, x.user_id, x.body AS val, x.created_at AS at
-    FROM chat_relevance r INDEXED BY idx_chat_relevance_recent CROSS JOIN chat_messages x ON x.id = r.message_id
-    WHERE r.user_id = ?1 AND r.kind = 'reply' AND r.created_at > ?2 AND x.deleted = 0 AND ${mainStreamSql("x")}`
+	chat_reply: chatNoticePart("reply")
 };
 var NOTIF_RECENT_INDEX = {
 	like: ["likes l", "idx_likes_recent"],
@@ -11866,17 +11871,15 @@ function notifPrefs(u) {
 	} catch {}
 	return Object.fromEntries(Object.entries(NOTIF_DEFAULT).map(([k, v]) => [k, typeof raw[k] === "boolean" ? raw[k] : v]));
 }
-var notifSql = (p, recent = false, cap = 100) => {
+var notifSql = (p, recent = false) => {
 	const parts = Object.keys(NOTIF_PARTS).filter((k) => p[k]).map((k) => {
 		const hint = recent && NOTIF_RECENT_INDEX[k];
 		const part = hint ? NOTIF_PARTS[k].replace(`FROM ${hint[0]}`, `FROM ${hint[0]} INDEXED BY ${hint[1]}`) : NOTIF_PARTS[k];
-		// 每类只取最新 100 条再合并：最终只显示 60 条，避免「新帖」一类把 30 天内几千条全部拿去判断已读和排序
-		const capped = `SELECT * FROM (${part} ORDER BY at DESC LIMIT ${cap})`;
 		return p.ai_comment === false && [
 			"comment",
 			"creply",
 			"mention"
-		].includes(k) ? `SELECT * FROM (${capped}) WHERE user_id != ${AI_BOT_ID}` : capped;
+		].includes(k) ? `SELECT * FROM (${part}) WHERE user_id != ${AI_BOT_ID}` : part;
 	});
 	const chunks = [];
 	for (let i = 0; i < parts.length; i += 4) chunks.push(`SELECT * FROM (${parts.slice(i, i + 4).join("\n  UNION ALL ")})`);
@@ -11914,7 +11917,11 @@ app.get("/api/notifs", async (c) => {
 	if (hit && hit.key === cacheKey && hit.notifRead === (u.notif_read ?? 0) && Date.now() - hit.at < NOTIF_CACHE_MS) return c.json(hit.body);
 	const res = await notifsList(c, u);
 	if (notifCache.size > 5e3) notifCache.clear();
-	notifCache.set(u.id, { key: cacheKey, notifRead: u.notif_read ?? 0, at: Date.now(), body: await res.clone().json() });
+	const body = await res.clone().json();
+	// 群消息范围会因退群、撤回、匿名保留期或调整通知等级而变化。
+	if (!body.items.some(n => n.kind === "chat_at" || n.kind === "chat_reply")) {
+		notifCache.set(u.id, { key: cacheKey, notifRead: u.notif_read ?? 0, at: Date.now(), body });
+	}
 	return res;
 });
 async function notifsList(c, u) {
@@ -11925,23 +11932,24 @@ async function notifsList(c, u) {
 	prefs.release = prefs.release && c.req.query("system") === "1";
 	const db = c.env.DB;
 	const sql = notifSql(prefs, await notifRecentPlan(db, u.id));
-	const visible = `(n.gid!=0 OR ${autumnVisibleSql(await seesAutumn(c),'n.meme_id')})`;
+	const visible = `(n.gid!=0 OR ${autumnVisibleSql(await seesAutumn(c),'n.meme_id')})
+       AND (n.kind NOT IN ('chat_at','chat_reply') OR n.gid NOT IN (${[...ANON_GROUP_IDS].join(",")}) OR n.at >= ?4)`;
 	const list = await db.prepare(`SELECT n.*, u.username, COALESCE(u.name, bm.name, bm.username) AS name, COALESCE(u.avatar, bm.avatar) AS avatar, m.title, m.thumb_url, m.image_url, m.image_key, ${autumnImageTagged('m.id')} AS autumn_restricted, g.name AS group_name,
        CASE WHEN n.kind='badge' THEN COALESCE((SELECT n FROM user_badges WHERE user_id=n.user_id AND badge=n.val),0) END AS badge_n,
        (m.id IS NOT NULL OR g.id IS NOT NULL OR n.kind IN ('badge','farm_conflict','release','bottle_like','bottle_reply','bottle_re')) AS displayable
-       FROM (SELECT n.*, n.at > ?3 AND ${NOT_READ} AS unread FROM (${sql}) n WHERE ${visible} ORDER BY unread DESC, at DESC LIMIT 60) n
+       FROM (SELECT candidates.*, SUM(unread) OVER () AS total_unread FROM
+         (SELECT n.*, (n.kind IN ('chat_at','chat_reply') OR n.at > ?3) AND ${NOT_READ} AS unread FROM (${sql}) n WHERE ${visible}) candidates
+         ORDER BY unread DESC, at DESC LIMIT 60) n
        LEFT JOIN users u ON u.id = n.user_id LEFT JOIN bottle_mini_users bm ON bm.id = n.user_id AND n.gid = -4 LEFT JOIN memes m ON m.id = n.meme_id AND n.gid = 0
        LEFT JOIN chat_groups g ON g.id = n.gid AND n.gid > 0
-       ORDER BY n.unread DESC, n.at DESC`).bind(u.id, since, read).all();
-	let unread = list.results.filter((r) => r.unread).length;
-	// 列表只放 60 条；未读更多时另数一次，显示真实数字（每类最多数到 1000 条）
-	if (unread === 60) unread = (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM (${notifSql(prefs, await notifRecentPlan(db, u.id), 1000)}) n WHERE ${NOT_READ} AND ${visible})`).bind(u.id, Math.max(read, since)).first())?.n ?? 0;
+       ORDER BY n.unread DESC, n.at DESC`).bind(u.id, since, read, seesAnonGroup(c.env,u) ? 0 : now() - ANON_HISTORY_SECONDS).all();
+	const unread = list.results[0]?.total_unread || 0;
 	const alerts = isOwner(c, u) ? await aiAlerts(db, u.id, since, read, now()) : [];
 	return c.json({
 		unread: unread + alerts.filter((n) => n.unread).length,
 		read_at: read,
 		prefs,
-		items: [...list.results.filter((r) => r.displayable).map(({ displayable, thumb_url, image_url, image_key, ...r }) => ({
+		items: [...list.results.filter((r) => r.displayable).map(({ displayable, total_unread, thumb_url, image_url, image_key, ...r }) => ({
 			...r,
 			val: r.gid > 0 && r.kind !== "join_req" ? chatPreview(r.val ?? "", 60) : [
 				"comment",
@@ -12458,31 +12466,26 @@ app.get("/api/chat/groups", async (c) => {
      ORDER BY g.is_default DESC, b.created_at DESC`).bind(u.id).all();
 	const pend = isChatAdmin(u) ? await c.env.DB.prepare(`SELECT group_id AS gid, COUNT(*) AS n FROM chat_join_reqs r WHERE status = 0 ${isOwner(c, u) ? "" : "AND COALESCE((SELECT trust_level FROM users WHERE id = r.user_id),0) < 4 AND r.group_id NOT IN (SELECT group_id FROM chat_group_policy)"} GROUP BY group_id`).all() : null;
 	const pm = new Map((pend?.results ?? []).map((x) => [x.gid, x.n]));
-	// 未读：100 条以内逐条数，超过后按楼层差减去自己发的估算（含已撤回和 BOT 空间的消息）。
 	// 「和我有关」：未看过的 @我 / 回复我，按提醒设置里的两个开关过滤；latest_rel 给其他页面的应用内横幅用。
 	const kinds = relevanceKinds(u);
+	const since = chatNotifySince("?2");
+	const unseen = `${unseenRelevanceFrom(kinds)} AND r.user_id = ?1 AND r.group_id = g.id
+       AND x.deleted=0 AND x.created_at>=${since} AND x.id>=${CHAT_HISTORY_FLOOR}`;
 	const { results } = await c.env.DB.prepare(`SELECT g.id, g.name, g.avatar, g.is_default, g.created_at, cm.last_read, cm.muted, cm.notify_level, cm.pinned, g.notice, g.notice_at, (SELECT open_apply FROM chat_group_policy p WHERE p.group_id=g.id) AS internal_open,
        g.member_count-(SELECT COUNT(*) FROM chat_members bm JOIN users bu ON bu.id=bm.user_id WHERE bm.group_id=g.id AND bu.kind='bot') AS members,
        (SELECT COUNT(*) FROM chat_members om JOIN users ou ON ou.id = om.user_id WHERE om.group_id = g.id AND ou.kind='user' AND ou.last_seen > ?3) AS online,
-       MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AS read_from,
-       (SELECT COUNT(*) FROM (SELECT 1 FROM chat_messages m WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.created_at>=cm.joined_at AND m.deleted = 0 AND m.user_id != ?1 AND ${mainStreamSql("m")} LIMIT 101)) AS unread,
-       (SELECT COUNT(*) FROM ${unseenRelevanceFrom(kinds)} AND r.user_id = ?1 AND r.group_id = g.id) AS at_me,
-       (SELECT COUNT(*) FROM ${unseenRelevanceFrom(kinds)} AND r.user_id = ?1 AND r.group_id = g.id AND r.message_id <= cm.last_read) AS at_past,
+       (SELECT COUNT(*) FROM chat_messages m WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.created_at>=${since} AND m.deleted = 0 AND m.user_id != ?1 AND ${mainStreamSql("m")}) AS unread,
+       (SELECT COUNT(*) FROM ${unseen}) AS at_me,
+       (SELECT COUNT(*) FROM ${unseen} AND r.message_id <= cm.last_read) AS at_past,
        (SELECT json_object('id', r.message_id, 'kind', r.kind, 'at', r.created_at, 'uid', x.user_id, 'body', x.body)
-          FROM ${unseenRelevanceFrom(kinds)} AND r.user_id = ?1 AND r.group_id = g.id ORDER BY r.message_id DESC LIMIT 1) AS rel,
+          FROM ${unseen} ORDER BY r.message_id DESC LIMIT 1) AS rel,
        l.id AS last_id, l.body AS last_body, l.image_key AS last_image, l.deleted AS last_deleted, l.created_at AS last_at,
        lu.username AS last_by, CASE WHEN l.system_kind='chat_bot' THEN COALESCE(lu.nick,lu.name) ELSE lu.name END AS last_by_name
      FROM chat_members cm JOIN chat_groups g ON g.id = cm.group_id
-     LEFT JOIN chat_messages l ON l.id = (SELECT lm.id FROM chat_messages lm WHERE lm.group_id = g.id AND ${mainStreamSql("lm")} ORDER BY lm.id DESC LIMIT 1) AND l.created_at>=cm.joined_at AND l.id>=${CHAT_HISTORY_FLOOR}
+     LEFT JOIN chat_messages l ON l.id = (SELECT lm.id FROM chat_messages lm WHERE lm.group_id = g.id AND ${mainStreamSql("lm")} ORDER BY lm.id DESC LIMIT 1) AND l.created_at>=${since} AND l.id>=${CHAT_HISTORY_FLOOR}
      LEFT JOIN users lu ON lu.id = l.user_id
-     WHERE cm.user_id = ?1 ORDER BY cm.pinned DESC, g.is_default DESC, COALESCE(l.created_at, g.created_at) DESC`).bind(u.id, null, now() - 300).all();
-	const over = results.filter((g) => g.unread > 100);
-	if (over.length) {
-		const est = await c.env.DB.batch(over.map((g) => c.env.DB.prepare(`SELECT COALESCE((SELECT seq FROM chat_messages WHERE group_id=?1 ORDER BY id DESC LIMIT 1),0)
-       - COALESCE((SELECT seq FROM chat_messages WHERE group_id=?1 AND id<=?2 ORDER BY id DESC LIMIT 1),0)
-       - (SELECT COUNT(*) FROM chat_messages INDEXED BY idx_chat_msg_sender_page WHERE user_id=?3 AND group_id=?1 AND id>?2 AND deleted=0) AS n`).bind(g.id, g.read_from, u.id)));
-		over.forEach((g, i) => g.unread = Math.max(101, est[i].results[0]?.n ?? 0));
-	}
+     WHERE cm.user_id = ?1 AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=cm.user_id)
+     ORDER BY cm.pinned DESC, g.is_default DESC, COALESCE(l.created_at, g.created_at) DESC`).bind(u.id, seesAnonGroup(c.env,u) ? 0 : now()-ANON_HISTORY_SECONDS, now() - 300).all();
 	const rels = results.filter((g) => g.rel).map((g) => ({ g, ...JSON.parse(g.rel) }));
 	const relBy = new Map(rels.length ? (await c.env.DB.prepare("SELECT id, username, name FROM users WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify([...new Set(rels.map((x) => x.uid))])).all()).results.map((x) => [x.id, x.name || x.username]) : []);
 	for (const x of rels) x.g.rel = {
@@ -14096,6 +14099,7 @@ app.put("/api/chat/groups/:id/mute", async (c) => {
 	const { u, g } = await needMember(c, groupId(c));
 	const muted = !!(await jsonBody(c)).muted;
 	const row = await c.env.DB.prepare("UPDATE chat_members SET muted = ?1, notify_level = CASE WHEN ?1 = 0 THEN 0 WHEN notify_level = 0 THEN 1 ELSE notify_level END WHERE group_id = ?2 AND user_id = ?3 RETURNING notify_level").bind(muted ? 1 : 0, g.id, u.id).first();
+	notifCache.delete(u.id);
 	return c.json({
 		ok: true,
 		muted,
@@ -14107,6 +14111,7 @@ app.put("/api/chat/groups/:id/notify", async (c) => {
 	const level = (await jsonBody(c)).level;
 	if (![0, 1, 2].includes(level)) fail(400, "通知设置无效");
 	await c.env.DB.prepare("UPDATE chat_members SET notify_level = ?1, muted = ?2 WHERE group_id = ?3 AND user_id = ?4").bind(level, level ? 1 : 0, g.id, u.id).run();
+	notifCache.delete(u.id);
 	return c.json({ ok: true, notify_level: level, muted: level > 0 });
 });
 // 「和我有关」的消息真正显示在屏幕上时由页面报告；已读游标跳过的不算。

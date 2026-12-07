@@ -123,15 +123,48 @@ try {
   g = await row(bob)
   assert.equal(g.notify_level, 2)
   assert.equal(g.muted, true)
+  const quiet = await send(alice, `@${bob.username} 静音时仍可在群里查看`)
+  assert.deepEqual(await mentions(bob), [[quiet.id, 'at']])
+  assert.deepEqual(await bell(bob), [], '完全静音的群不应出现在铃铛内')
   assert.equal((await api(`/chat/groups/${GID}/mute`, 200, { who: bob, method: 'PUT', body: { muted: true } })).notify_level, 2, '旧开关打开时保留更严格的等级')
   assert.equal((await api(`/chat/groups/${GID}/mute`, 200, { who: bob, method: 'PUT', body: { muted: false } })).notify_level, 0)
   assert.equal((await api(`/chat/groups/${GID}/mute`, 200, { who: bob, method: 'PUT', body: { muted: true } })).notify_level, 1)
   await api(`/chat/groups/${GID}/notify`, 400, { who: bob, method: 'PUT', body: { level: 3 } })
 
-  // 7. 群未读超过 100 条时显示估算的真实数字，不封顶
+  // 7. 实际可见的主消息流计数；撤回、自己发的和 BOT 空间的消息均不计入。
+  const initialUnread = (await row(bob)).unread
   for (let i = 0; i < 105; i++) db.prepare("INSERT INTO chat_messages(group_id,user_id,body,created_at,updated_at,seq) VALUES(?,?,?,unixepoch(),unixepoch(),(SELECT COALESCE(MAX(seq),0)+1 FROM chat_messages WHERE group_id=?))").run(GID, alice.id, '刷屏 ' + i, GID)
+  const extra = db.prepare("INSERT INTO chat_messages(group_id,user_id,body,deleted,created_at,updated_at,seq) VALUES(?,?,?, ?,unixepoch(),unixepoch(),(SELECT COALESCE(MAX(seq),0)+1 FROM chat_messages WHERE group_id=?))")
+  extra.run(GID, alice.id, '已撤回', 1, GID)
+  extra.run(GID, bob.id, '自己发的', 0, GID)
+  const bot = extra.run(GID, alice.id, 'BOT 空间', 0, GID)
+  db.prepare("INSERT INTO chat_bot_space_messages(message_id,group_id,source) VALUES(?,?,'panel')").run(bot.lastInsertRowid, GID)
   g = await row(bob)
-  assert.ok(g.unread >= 105, `unread should not be capped, got ${g.unread}`)
+  assert.equal(g.unread, initialUnread + 105)
+
+  // 匿名群的 24 小时保留期同样约束群列表预览与铃铛；以前的消息仍留在存储中。
+  db.exec("INSERT OR IGNORE INTO chat_groups(id,name,created_at) VALUES(1,'匿名测试',unixepoch()-259200)")
+  db.prepare('INSERT OR IGNORE INTO chat_members(group_id,user_id,joined_at) VALUES(1,?,unixepoch()-259200)').run(bob.id)
+  db.prepare('UPDATE chat_members SET joined_at=unixepoch()-259200 WHERE group_id=1 AND user_id=?').run(bob.id)
+  const expired = extra.run(1, alice.id, '过期的匿名提醒', 0, 1).lastInsertRowid
+  db.prepare('UPDATE chat_messages SET created_at=unixepoch()-90000 WHERE id=?').run(expired)
+  db.prepare("INSERT INTO chat_relevance(user_id,message_id,group_id,kind,created_at) VALUES(?,?,1,'at',unixepoch()-90000)").run(bob.id, expired)
+  const anonGroup = (await groups(bob)).groups.find(x => x.id === 1)
+  assert.equal(anonGroup.at_me, 0)
+  assert.equal(anonGroup.rel, null)
+  assert.equal((await api('/notifs', 200, {who:bob})).items.some(x => x.gid === 1 && x.meme_id === Number(expired)), false)
+
+  // 铃铛即使只展示 60 条也返回完整计数。
+  const beforeBell = (await api('/notifs', 200, {who:bob})).unread
+  db.exec('BEGIN')
+  for (let i=0;i<1005;i++) {
+    const added=extra.run(GID,alice.id,'批量测试提醒',0,GID)
+    db.prepare("INSERT INTO chat_relevance(user_id,message_id,group_id,kind,created_at) VALUES(?,?,?,'at',unixepoch())").run(bob.id,added.lastInsertRowid,GID)
+  }
+  db.exec('COMMIT')
+  const largeBell = await api('/notifs', 200, {who:bob})
+  assert.equal(largeBell.unread, beforeBell + 1005)
+  assert.ok(largeBell.items.length <= 60)
 
   // 8. 私信：从第一条未读打开；免打扰后不计入总数
   const first = await api(`/dm/users/${bob.id}/messages`, 200, { who: alice, method: 'POST', body: { body: '在吗', nonce: nonce() } })

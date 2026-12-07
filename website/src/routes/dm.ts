@@ -155,7 +155,7 @@ async function send(c:C,threadId:number,uid:number,input: ReturnType<typeof mess
   const message=await existing()
   if (!message) fail(429,'发送太频繁，请稍后重试')
   if (message!.thread_id!==thread.id||message!.body!==body) fail(409,'消息重试标识已被使用')
-  const push=pushDm(c.env,thread.id).catch(()=>console.error('dm_push_failed'))
+  const push=pushDm(c.env,thread.id,message!.id).catch(()=>console.error('dm_push_failed'))
   try{c.executionCtx.waitUntil(push)}catch{}
   return c.json({thread_id:thread.id,message:messageView(message!),replayed:false})
 }

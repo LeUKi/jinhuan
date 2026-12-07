@@ -7999,32 +7999,54 @@ setInterval(syncPresence, 15000) // 进入空闲、开关面板、飞书伪装�
 
 // 看过的「和我有关」攒一小会儿一起报告
 const chatSeenQueue = new Map()
-let chatSeenTimer = 0
+let chatSeenTimer = 0, chatSeenOwner = null, chatSeenSending = false
+function scheduleChatSeen(delay) {
+  if (!chatSeenSending && !chatSeenTimer && chatSeenQueue.size) chatSeenTimer = setTimeout(flushChatSeen, delay)
+}
 function queueChatSeen(gid, ids) {
   if (!S.me || !ids.length) return
+  if (chatSeenOwner !== S.me.id) {
+    chatSeenQueue.clear()
+    chatSeenOwner = S.me.id
+  }
   let set = chatSeenQueue.get(gid)
   if (!set) chatSeenQueue.set(gid, set = new Set())
   for (const id of ids) set.add(id)
-  clearTimeout(chatSeenTimer)
-  chatSeenTimer = setTimeout(flushChatSeen, 400)
+  scheduleChatSeen(400)
 }
 async function flushChatSeen() {
-  const batch = [...chatSeenQueue]
-  chatSeenQueue.clear()
-  for (const [gid, set] of batch) {
-    const ids = [...set]
-    try {
-      const { seen } = await api(`/chat/groups/${gid}/seen`, { method: 'POST', body: { ids } })
-      chatNotifSeen(gid, ids)
-      const g = findGroup(gid)
-      if (seen && g) {
-        g.at_me = Math.max(0, (g.at_me || 0) - seen)
-        g.at_past = Math.min(g.at_past || 0, g.at_me)
-        if (!g.at_me || ids.includes(g.rel?.id)) g.rel = null
-        trackGroupDelivery(g)
-        CHAT.subs.forEach(fn => fn())
+  chatSeenTimer = 0
+  const owner = chatSeenOwner
+  if (owner !== S.me?.id) { chatSeenQueue.clear(); return }
+  chatSeenSending = true
+  let retry = false
+  try {
+    for (const [gid, set] of chatSeenQueue) {
+      if (owner !== S.me?.id) break
+      const ids = [...set].slice(0, 200)
+      try {
+        const { seen } = await api(`/chat/groups/${gid}/seen`, { method: 'POST', body: { ids } })
+        if (owner !== S.me?.id || set !== chatSeenQueue.get(gid)) break
+        for (const id of ids) set.delete(id)
+        if (!set.size) chatSeenQueue.delete(gid)
+        chatNotifSeen(gid, ids)
+        const g = findGroup(gid)
+        if (seen && g) {
+          g.at_me = Math.max(0, (g.at_me || 0) - seen)
+          g.at_past = Math.min(g.at_past || 0, g.at_me)
+          if (!g.at_me || ids.includes(g.rel?.id)) g.rel = null
+          trackGroupDelivery(g)
+          CHAT.subs.forEach(fn => fn())
+        }
+      } catch (error) {
+        if (owner !== S.me?.id || set !== chatSeenQueue.get(gid)) break
+        if ([401, 403, 404].includes(error.status)) chatSeenQueue.delete(gid)
+        else retry = true
       }
-    } catch {}
+    }
+  } finally {
+    chatSeenSending = false
+    scheduleChatSeen(retry ? 3000 : 100)
   }
 }
 
@@ -9612,7 +9634,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   const seenSoon = () => { if (!seenFrame) seenFrame = requestAnimationFrame(() => { seenFrame = 0; trackSeen() }) }
   st.seenRel = new Set()
   function trackSeen() {
-    if (st.gliding || !st.done || st.restoring || st.destroyed || histEl || doc.hidden || st.blur || chatIdle() || !scroller.clientHeight || !scroller.isConnected) return
+    if (st.gliding || !st.done || st.restoring || st.destroyed || histEl || doc.hidden || !doc.hasFocus() || st.blur || chatIdle() || !scroller.clientHeight || !scroller.isConnected) return
     const [first, last] = visibleRange()
     if (!(last > 0)) return
     if (last > st.seenUpto) {
