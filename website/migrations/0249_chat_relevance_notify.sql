@@ -17,26 +17,71 @@ CREATE INDEX idx_chat_relevance_message ON chat_relevance(message_id);
 CREATE INDEX idx_chat_relevance_recent ON chat_relevance(user_id, created_at);
 CREATE INDEX idx_chat_relevance_push ON chat_relevance(created_at) WHERE seen_at IS NULL AND pushed_at IS NULL;
 
--- 回填最近 30 天：沿用旧规则（正文包含 @用户名、匿名群点名、回复我的消息），已读游标之前的记为看过；
--- 推送时间记为发送时间，上线时不补推旧消息。
-INSERT OR IGNORE INTO chat_relevance(user_id, message_id, group_id, kind, created_at, seen_at, pushed_at)
-SELECT cm.user_id, m.id, m.group_id, 'at', m.created_at,
+-- 最近 30 天按消息解析点名，再按用户名索引找成员，避免逐条消息遍历整个群。
+-- 匿名群角色可能已经换人，只使用当时记录的 anon_mentions 和同群回复关系。
+WITH RECURSIVE
+recent AS MATERIALIZED (
+  SELECT id, group_id, user_id, body, reply_to, created_at FROM chat_messages
+  WHERE created_at >= unixepoch() - 2592000 AND deleted = 0
+    AND (reply_to IS NOT NULL OR instr(body, '@') > 0 OR instr(body, '＠') > 0)
+),
+-- 跳过 [quote...]...[/quote]，有残缺的引用时保守地忽略引用内剩余的正文。
+unquoted(id, plain, tail, inside) AS (
+  SELECT id, '', body, 0 FROM recent WHERE group_id <> 1 AND instr(body,'@') > 0
+  UNION ALL
+  SELECT id, plain || CASE
+      WHEN inside THEN ''
+      WHEN instr(tail,'[quote') > 0 THEN substr(tail,1,instr(tail,'[quote')-1)
+      ELSE tail END,
+    CASE
+      WHEN inside AND instr(tail,'[/quote]') > 0 THEN substr(tail,instr(tail,'[/quote]')+8)
+      WHEN NOT inside AND instr(tail,'[quote') > 0 THEN substr(tail,instr(tail,'[quote')+6)
+      ELSE '' END,
+    NOT inside
+  FROM unquoted WHERE tail <> ''
+),
+mentions(id, body, pos) AS (
+  SELECT id, substr(plain,1,4000), instr(substr(plain,1,4000),'@') FROM unquoted WHERE tail = ''
+  UNION ALL
+  SELECT id, body, pos + instr(substr(body,pos+1),'@') FROM mentions
+  WHERE pos > 0 AND instr(substr(body,pos+1),'@') > 0
+),
+-- 读完整用户名后再比对，@Ann 不会匹配 @Anna，邮件地址和引用不产生提醒。
+words(id, pos, tail, n) AS (
+  SELECT id, pos, substr(body,pos+1), 1 FROM mentions
+  WHERE pos > 0 AND substr(body,pos-1,1) NOT GLOB '[a-zA-Z0-9_@.]'
+    AND substr(body,pos+1,1) GLOB '[a-zA-Z0-9_]'
+  UNION ALL
+  SELECT id, pos, tail, n+1 FROM words WHERE substr(tail,n+1,1) GLOB '[a-zA-Z0-9_.-]'
+),
+names AS (
+  SELECT id, lower(rtrim(substr(tail,1,n),'.-')) AS name, min(pos) AS first_pos
+  FROM words WHERE substr(tail,n+1,1) NOT GLOB '[a-zA-Z0-9_.-]'
+  GROUP BY id, lower(rtrim(substr(tail,1,n),'.-'))
+),
+ranked AS (
+  SELECT id, name, row_number() OVER (PARTITION BY id ORDER BY first_pos) AS ord
+  FROM names WHERE length(name) BETWEEN 2 AND 32
+),
+targets(id, uid, kind) AS (
+  SELECT n.id, u.id, 'at' FROM ranked n JOIN users u ON u.username = n.name COLLATE NOCASE WHERE n.ord <= 20
+  UNION ALL
+  SELECT m.id, am.user_id, 'at' FROM recent m JOIN anon_mentions am ON am.message_id=m.id WHERE m.group_id=1
+  UNION ALL
+  SELECT m.id, p.user_id, 'reply' FROM recent m JOIN chat_messages p ON p.id=m.reply_to AND p.group_id=m.group_id
+)
+INSERT INTO chat_relevance(user_id, message_id, group_id, kind, created_at, seen_at, pushed_at)
+SELECT cm.user_id, m.id, m.group_id, min(t.kind), m.created_at,
   CASE WHEN m.id <= cm.last_read THEN m.created_at END, m.created_at
-FROM chat_messages m
-JOIN chat_members cm ON cm.group_id = m.group_id AND cm.user_id <> m.user_id AND m.created_at >= cm.joined_at
-JOIN users u ON u.id = cm.user_id AND u.kind = 'user'
-WHERE m.created_at >= CAST(strftime('%s','now') AS INTEGER) - 2592000 AND m.deleted = 0 AND instr(m.body, '@') > 0
-  AND (instr(lower(m.body), '@' || lower(u.username)) > 0
-    OR EXISTS(SELECT 1 FROM anon_mentions am WHERE am.message_id = m.id AND am.user_id = cm.user_id));
-
-INSERT OR IGNORE INTO chat_relevance(user_id, message_id, group_id, kind, created_at, seen_at, pushed_at)
-SELECT cm.user_id, m.id, m.group_id, 'reply', m.created_at,
-  CASE WHEN m.id <= cm.last_read THEN m.created_at END, m.created_at
-FROM chat_messages m
-JOIN chat_messages p ON p.id = m.reply_to AND p.group_id = m.group_id
-JOIN chat_members cm ON cm.group_id = m.group_id AND cm.user_id = p.user_id AND cm.user_id <> m.user_id AND m.created_at >= cm.joined_at
-JOIN users u ON u.id = cm.user_id AND u.kind = 'user'
-WHERE m.created_at >= CAST(strftime('%s','now') AS INTEGER) - 2592000 AND m.deleted = 0;
+FROM targets t JOIN recent m ON m.id=t.id
+JOIN chat_members cm ON cm.group_id=m.group_id AND cm.user_id=t.uid
+JOIN users u ON u.id=t.uid AND u.kind='user'
+WHERE t.uid<>m.user_id AND m.created_at>=cm.joined_at
+  AND NOT EXISTS (SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=cm.user_id)
+  AND m.id>=COALESCE(
+    (SELECT max(j.id) FROM chat_messages j INDEXED BY idx_chat_msg_user WHERE j.user_id=cm.user_id AND j.created_at=cm.joined_at AND j.group_id=cm.group_id AND j.system_kind='join'),
+    (SELECT max(j.id)+1 FROM chat_messages j INDEXED BY idx_chat_msg_at WHERE j.created_at=cm.joined_at AND j.group_id=cm.group_id), 0)
+GROUP BY m.id, cm.user_id;
 
 -- 变化走现有的账号级实时通道：群列表 @ 数、铃铛、@ 已读回执在其他设备上随之刷新。
 CREATE TRIGGER chat_relevance_event_insert AFTER INSERT ON chat_relevance BEGIN
