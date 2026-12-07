@@ -418,12 +418,52 @@ const cleanBgTheme = (raw: unknown): ThemeKey => {
 
 // 卡面图片只收站内图片（审查修复）：原版放行任意 https 地址，等于让任何人往所有抽到这张卡的人页面里塞外链图片（追踪像素 / 不良图片），
 // 站内路径的正则还允许 ../ 跳到别的接口。
-export const cleanSafeImgUrl = (raw: unknown): string => {
-  const s = String(raw ?? '').trim().slice(0, 300)
+// 兼容用户复制同站完整地址（如 https://52dmeme.com/img/...）以及带 #av=... 裁剪参数的站内头像地址。
+export const cleanSafeImgUrl = (raw: unknown, allowedOrigin?: string): string => {
+  let s = String(raw ?? '').trim().slice(0, 400)
+  if (!s) return ''
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s)
+      if (!allowedOrigin || u.origin !== allowedOrigin || u.search) return ''
+      s = u.pathname + u.hash
+    } catch {
+      return ''
+    }
+  }
+  s = s.slice(0, 300)
   if (!s || s.includes('..') || s.includes('//')) return ''
+  if (/^\/img\/a\/\d{4}\/\d{2}\/[a-f0-9]{24}\.(?:gif|webp|png|jpg)(?:#av=\d{1,4},\d{1,4},(?:0|90|180|270),[\d.]{1,8},[\d.]{1,8},[\d.]{1,8})?$/.test(s)) return s
   if (/^\/img\/[A-Za-z0-9][A-Za-z0-9._\-/]*$/.test(s) && !/^\/img\/[dqx]\//.test(s)) return s
   if (/^\/draw-bg\/[a-z]+\.webp$/.test(s)) return s
   return ''
+}
+
+export function validateSafeImgUrl(raw: unknown, label: string, allowedOrigin?: string): string {
+  const trimmed = String(raw ?? '').trim()
+  if (!trimmed) return ''
+  const cleaned = cleanSafeImgUrl(trimmed, allowedOrigin)
+  if (!cleaned) {
+    throw new DrawGameError(`${label}仅支持本站图片地址（/img/... 或同站链接），也可以直接点击「上传图片」本地上传`, 400)
+  }
+  return cleaned
+}
+
+export async function claimDrawImageUploads(db: D1Database, uid: number, urls: string[]): Promise<void> {
+  const keys = [...new Set(
+    urls
+      .filter((u) => typeof u === 'string' && u.startsWith('/img/'))
+      .map((u) => u.slice(5).split('#')[0])
+      .filter((k) => k && !/^[dqx]\//.test(k)),
+  )]
+  if (!keys.length) return
+  try {
+    await db.prepare(
+      `UPDATE uploads SET used=1 WHERE user_id=? AND used=0 AND key IN (SELECT value FROM json_each(?))`,
+    ).bind(uid, JSON.stringify(keys)).run()
+  } catch {
+    // 兼容未建 uploads 表的轻量单测库
+  }
 }
 
 export function emptyFormConfig(): MemberFormConfig {
@@ -468,7 +508,11 @@ export function parseCustomTalents(raw: unknown, defaultRarity: Rarity = 'R'): M
   return out
 }
 
-export function parseMemberForms(rawForms: unknown, legacy?: { title?: string; quote?: string; talents?: MemberCustomTalent[] }): Record<Rarity, MemberFormConfig> {
+export function parseMemberForms(
+  rawForms: unknown,
+  legacy?: { title?: string; quote?: string; talents?: MemberCustomTalent[] },
+  opts?: { allowedOrigin?: string; strictImg?: boolean },
+): Record<Rarity, MemberFormConfig> {
   const forms = emptyFormsMap()
   let obj: Record<string, unknown> = {}
   if (typeof rawForms === 'string') {
@@ -484,13 +528,19 @@ export function parseMemberForms(rawForms: unknown, legacy?: { title?: string; q
     hasAnyForm = true
     const rec = raw as Record<string, unknown>
     const pIdx = Number(rec.palette_idx)
+    const customBg = opts?.strictImg
+      ? validateSafeImgUrl(rec.custom_bg, `${r} 形态自定义背景`, opts.allowedOrigin)
+      : cleanSafeImgUrl(rec.custom_bg, opts?.allowedOrigin)
+    const customAv = opts?.strictImg
+      ? validateSafeImgUrl(rec.custom_avatar, `${r} 形态自定义头像`, opts.allowedOrigin)
+      : cleanSafeImgUrl(rec.custom_avatar, opts?.allowedOrigin)
     forms[r] = {
       title: cleanInlineText(rec.title, 18),
       blurb: cleanInlineText(rec.blurb, 80),
       quote: cleanInlineText(rec.quote, 80),
       bg_theme: cleanBgTheme(rec.bg_theme),
-      custom_bg: cleanSafeImgUrl(rec.custom_bg),
-      custom_avatar: cleanSafeImgUrl(rec.custom_avatar),
+      custom_bg: customBg,
+      custom_avatar: customAv,
       palette_idx: Number.isInteger(pIdx) && pIdx >= 0 && pIdx < JINHUAN_USER_PALETTES.length ? pIdx : -1,
       talents: parseCustomTalents(rec.talents, r),
     }
@@ -882,15 +932,17 @@ export async function openDrawPack(
   } else if (pack.id === 'mix-basic' && p.useFree !== false && refill.free_packs > 0) {
     canUseFree = true
     cost = 0
-  } else if (p.useInventory !== false) {
+  } else {
     let invQty = 0
     try {
       const invRow = await db.prepare('SELECT qty FROM draw_pack_inventory WHERE user_id=? AND pack_id=?').bind(p.uid, pack.id).first<{ qty: number }>()
       invQty = Number(invRow?.qty ?? 0)
     } catch { invQty = 0 }
-    if (invQty > 0) {
+    if (invQty > 0 && p.useInventory !== false) {
       canUseInv = true
       cost = 0
+    } else {
+      throw new DrawGameError(`背包里没有「${pack.name}」了，请先去「市场」购买或领取后再回来撕开`, 409)
     }
   }
 
@@ -959,6 +1011,46 @@ export async function openDrawPack(
   const effectiveAllowedRarities: Rarity[] | undefined = baseAllowedRarities
   const allowsHighRarity = !effectiveAllowedRarities || effectiveAllowedRarities.some((r) => RARITY_RANK[r] >= RARITY_RANK.SSR)
 
+  // 防重抽机制：同稀有度优先必定抽出尚未拥有的新卡（多主题包会优先挑还有未拥有卡的主题）；
+  // 若该稀有度已全部集齐，则优先保证同一包内不重复；仅当池子总量小于出卡张数时才兜底允许重复。
+  const batchKeys = new Set<string>()
+  const pickFresh = <T>(list: T[], keyOf: (item: T) => string): T => {
+    const unowned = list.filter((x) => {
+      const k = keyOf(x)
+      return !ownedSet.has(k) && !batchKeys.has(k)
+    })
+    if (unowned.length) return unowned[randInt(unowned.length)]
+    const notInBatch = list.filter((x) => !batchKeys.has(keyOf(x)))
+    if (notInBatch.length) return notInBatch[randInt(notInBatch.length)]
+    return list[randInt(list.length)]
+  }
+  const customPoolFor = (rar: Rarity): CustomCardView[] => {
+    const rank = RARITY_RANK[rar]
+    const exact = customCards.filter((c) => c.rarity === rar)
+    if (exact.length) return exact
+    const nearest = (list: CustomCardView[], pickMax: boolean) => {
+      const target = list.reduce((acc, c) => (pickMax ? Math.max(acc, RARITY_RANK[c.rarity]) : Math.min(acc, RARITY_RANK[c.rarity])), pickMax ? -1 : 99)
+      return list.filter((c) => RARITY_RANK[c.rarity] === target)
+    }
+    const lower = customCards.filter((c) => RARITY_RANK[c.rarity] < rank)
+    if (lower.length) return nearest(lower, true)
+    const higher = customCards.filter((c) => RARITY_RANK[c.rarity] > rank)
+    return higher.length ? nearest(higher, false) : customCards
+  }
+  const staticPoolFor = (th: ThemeKey, rar: Rarity, minRar?: Rarity) => {
+    const exact = STATIC_CHARS.filter((c) => c.theme === th && c.rarity === rar)
+    if (exact.length) return exact
+    const minRank = minRar ? RARITY_RANK[minRar] : 0
+    const atLeast = minRank > 0 ? STATIC_CHARS.filter((c) => c.theme === th && RARITY_RANK[c.rarity] >= minRank) : []
+    return atLeast.length ? atLeast : STATIC_CHARS.filter((c) => c.theme === th)
+  }
+  const hasFreshIn = (src: 'custom' | ThemeKey, rar: Rarity, minRar?: Rarity, checkOwned = true): boolean => {
+    const ok = (k: string) => (!checkOwned || !ownedSet.has(k)) && !batchKeys.has(k)
+    if (src === 'custom') return customCards.length > 0 && customPoolFor(rar).some((c) => ok(`custom:${c.id}|${rar}`))
+    if (src === 'jinhuan') return siteMembers.some((m) => ok(`user:${m.id}|${rar}`))
+    return staticPoolFor(src, rar, minRar).some((c) => ok(`${c.key}|${c.rarity}`))
+  }
+
   for (let i = 0; i < pack.count; i++) {
     const isLast = i === pack.count - 1
     let minRarity: Rarity | undefined = customPack ? customPack.min_rarity : undefined
@@ -970,20 +1062,33 @@ export async function openDrawPack(
 
     let rarity = rollRarityAllowed(pack.ratePreset, player.level, effectiveAllowedRarities, minRarity, randFloat)
 
-    // 选择本次出卡来源：custom | jinhuan | static theme
+    // 选择本次出卡来源：custom | jinhuan | static theme（优先从仍有未拥有新卡的来源里抽）
     const nonCustomSources: ThemeKey[] = [...(siteMembers.length ? (['jinhuan'] as ThemeKey[]) : []), ...staticThemes]
+    const customChance = isCustomPack
+      ? 0.58
+      : (!isCustomPack && pack.theme === 'all')
+        ? Math.min(0.28, 0.08 + customCards.length * 0.02)
+        : Math.min(0.35, 0.12 + customCards.length * 0.04)
+
+    const pickSource = (useCustom: boolean, nonList: ThemeKey[]): 'custom' | ThemeKey => {
+      if (useCustom && !nonList.length) return 'custom'
+      if (!useCustom) return nonList[randInt(nonList.length)]
+      return randFloat() < customChance ? 'custom' : nonList[randInt(nonList.length)]
+    }
+
+    const unownedCustom = hasFreshIn('custom', rarity, minRarity, true)
+    const unownedNon = nonCustomSources.filter((s) => hasFreshIn(s, rarity, minRarity, true))
     let source: 'custom' | ThemeKey
-    if (customCards.length && !nonCustomSources.length) {
-      source = 'custom'
-    } else if (!customCards.length) {
-      source = nonCustomSources[randInt(nonCustomSources.length)]
+    if (unownedCustom || unownedNon.length) {
+      source = pickSource(unownedCustom, unownedNon)
     } else {
-      const customChance = isCustomPack
-        ? 0.58
-        : (!isCustomPack && pack.theme === 'all')
-          ? Math.min(0.28, 0.08 + customCards.length * 0.02)
-          : Math.min(0.35, 0.12 + customCards.length * 0.04)
-      source = randFloat() < customChance ? 'custom' : nonCustomSources[randInt(nonCustomSources.length)]
+      const batchCustom = hasFreshIn('custom', rarity, minRarity, false)
+      const batchNon = nonCustomSources.filter((s) => hasFreshIn(s, rarity, minRarity, false))
+      if (batchCustom || batchNon.length) {
+        source = pickSource(batchCustom, batchNon)
+      } else {
+        source = pickSource(customCards.length > 0, nonCustomSources)
+      }
     }
 
     let theme: ThemeKey = 'jinhuan'
@@ -994,18 +1099,8 @@ export async function openDrawPack(
     let talents: CardTalent[] = []
 
     if (source === 'custom') {
-      // 卡面内容就近挑：同稀有度 → 更低里最高的 → 更高里最低的；稀有度保持掷骰结果
-      const rank = RARITY_RANK[rarity]
-      const exact = customCards.filter((c) => c.rarity === rarity)
-      const lower = customCards.filter((c) => RARITY_RANK[c.rarity] < rank)
-      const higher = customCards.filter((c) => RARITY_RANK[c.rarity] > rank)
-      const nearest = (list: CustomCardView[], pickMax: boolean) => {
-        if (!list.length) return list
-        const target = list.reduce((acc, c) => (pickMax ? Math.max(acc, RARITY_RANK[c.rarity]) : Math.min(acc, RARITY_RANK[c.rarity])), pickMax ? -1 : 99)
-        return list.filter((c) => RARITY_RANK[c.rarity] === target)
-      }
-      const pool = exact.length ? exact : lower.length ? nearest(lower, true) : nearest(higher, false)
-      const cc = pool[randInt(pool.length)]
+      const pool = customPoolFor(rarity)
+      const cc = pickFresh(pool, (c) => `custom:${c.id}|${rarity}`)
       theme = cc.bg_theme
       charKey = `custom:${cc.id}`
       formLabel = cc.title || `${cc.rarity} 阶共创`
@@ -1024,7 +1119,7 @@ export async function openDrawPack(
     } else if (source === 'jinhuan') {
       theme = 'jinhuan'
       gainedJinhuan++
-      const member = siteMembers[randInt(siteMembers.length)]
+      const member = pickFresh(siteMembers, (m) => `user:${m.id}|${rarity}`)
       const isOwnerCard = ownerSet.has(member.id)
       if (isOwnerCard) gainedOwnerHits++
 
@@ -1052,11 +1147,8 @@ export async function openDrawPack(
       if (rarity === 'UR') gotJinhuanUr = true
     } else {
       theme = source
-      const candidates = STATIC_CHARS.filter((c) => c.theme === theme && c.rarity === rarity)
-      const minRank = minRarity ? RARITY_RANK[minRarity] : 0
-      const atLeast = minRank > 0 ? STATIC_CHARS.filter((c) => c.theme === theme && RARITY_RANK[c.rarity] >= minRank) : []
-      const fallback = candidates.length ? candidates : atLeast.length ? atLeast : STATIC_CHARS.filter((c) => c.theme === theme)
-      const ch = fallback[randInt(fallback.length)]
+      const fallback = staticPoolFor(theme, rarity, minRarity)
+      const ch = pickFresh(fallback, (c) => `${c.key}|${c.rarity}`)
       rarity = ch.rarity
       charKey = ch.key
       formLabel = ch.title
@@ -1078,6 +1170,7 @@ export async function openDrawPack(
     const colKey = `${charKey}|${rarity}`
     const isNew = !ownedSet.has(colKey)
     ownedSet.add(colKey)
+    batchKeys.add(colKey)
     ownedThemes.add(theme)
 
     gainedExp += RARITY_EXP[rarity] * (isNew ? 2 : 1)
@@ -1510,6 +1603,7 @@ export async function saveDrawMemberProfile(
   ownerIds: number[],
   input: { title?: unknown; quote?: unknown; talents?: unknown; forms?: unknown },
   t: number,
+  allowedOrigin?: string,
 ): Promise<MemberProfile> {
   const canEdit = actorUid === targetUid || isAdmin || ownerIds.includes(actorUid)
   if (!canEdit) throw new DrawGameError('只能编辑自己的卡面；想给群友写梗请走投稿', 403)
@@ -1528,12 +1622,17 @@ export async function saveDrawMemberProfile(
   const legacyQuote = cleanInlineText(input.quote, 80)
   const legacyTalents = parseCustomTalents(input.talents, 'R')
   const forms = input.forms
-    ? parseMemberForms(input.forms)
+    ? parseMemberForms(input.forms, undefined, { allowedOrigin, strictImg: true })
     : parseMemberForms(null, { title: legacyTitle, quote: legacyQuote, talents: legacyTalents })
   for (const r of RARITIES) forms[r].talents = keepSigned(forms[r].talents)
   const legacyTalentsSafe = keepSigned(legacyTalents)
   const summaryTitle = legacyTitle || forms.N.title || forms.R.title || forms.UR.title || ''
   const summaryQuote = legacyQuote || forms.N.quote || forms.R.quote || forms.UR.quote || ''
+  await claimDrawImageUploads(
+    db,
+    actorUid,
+    RARITIES.flatMap((r) => [forms[r].custom_bg, forms[r].custom_avatar]),
+  )
   await db.prepare(
     `INSERT INTO draw_member_profiles(user_id,custom_title,custom_quote,custom_talents,forms_json,updated_at,updated_by)
      VALUES(?,?,?,?,?,?,?)

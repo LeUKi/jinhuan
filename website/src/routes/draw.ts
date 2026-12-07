@@ -18,7 +18,7 @@ import {
   saveDrawMemberProfile, searchOuterPoolMembers, withdrawDrawSubmission, type DrawCardRow,
 } from '../services/draw'
 import {
-  archiveCustomCard, archiveCustomPack, buyMarketPack, claimFreeLegendPackToInventory, forkPackToCustom,
+  archiveCustomCard, archiveCustomPack, batchUpdateCustomCards, buyMarketPack, claimFreeLegendPackToInventory, forkPackToCustom,
   getDrawMarket, getPackInventory, getWorkshopOverview, listActiveCustomPacks, listCustomCardsByPack,
   refreshDrawMarket, saveCustomCard, saveCustomPack,
 } from '../services/draw-ugc'
@@ -247,12 +247,13 @@ draw.put('/api/draw/my-profile', async (c) => {
   const targetUid = b.target_user_id != null ? Number(b.target_user_id) : u.id
   if (!Number.isSafeInteger(targetUid) || targetUid === 0) fail(400, '目标用户无效')
   try {
+    const origin = new URL(c.req.url).origin
     const profile = await saveDrawMemberProfile(c.env.DB, u.id, targetUid, !!u.is_admin, ownerIds, {
       title: b.title,
       quote: b.quote,
       talents: b.talents,
       forms: b.forms,
-    }, now())
+    }, now(), origin)
     return c.json({ profile })
   } catch (e) {
     if (e instanceof DrawGameError) fail(e.status, e.message)
@@ -446,10 +447,26 @@ draw.post('/api/draw/custom-cards', async (c) => {
   const u = needUser(c), b = await boundedJson(c, 16384)
   if (u.silenced) fail(403, '当前账号已禁言，暂不能投稿卡牌')
   try {
+    const origin = new URL(c.req.url).origin
     const ownerIds = await resolveDrawOwnerIds(c.env.DB, c.env.ADMIN_USER_IDS)
     const canMod = !!u.is_admin || ownerIds.includes(u.id)
-    const card = await saveCustomCard(c.env.DB, u.id, canMod, b, now())
+    const card = await saveCustomCard(c.env.DB, u.id, canMod, b, now(), origin)
     return c.json({ card })
+  } catch (e) {
+    if (e instanceof DrawGameError) fail(e.status, e.message)
+    throw e
+  }
+})
+
+draw.post('/api/draw/custom-cards/batch', async (c) => {
+  sameOrigin(c)
+  const u = needUser(c), b = await boundedJson(c, 32768)
+  if (u.silenced) fail(403, '当前账号已禁言，暂不能批量编辑卡牌')
+  try {
+    const origin = new URL(c.req.url).origin
+    const ownerIds = await resolveDrawOwnerIds(c.env.DB, c.env.ADMIN_USER_IDS)
+    const canMod = !!u.is_admin || ownerIds.includes(u.id)
+    return c.json(await batchUpdateCustomCards(c.env.DB, u.id, canMod, b, now(), origin))
   } catch (e) {
     if (e instanceof DrawGameError) fail(e.status, e.message)
     throw e

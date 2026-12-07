@@ -61,6 +61,7 @@ const setBalance = (uid, n) => {
   db.prepare('UPDATE coin52_wallets SET balance=? WHERE user_id=?').run(n, uid)
 }
 const open = (user, body) => call('/draw/open', { user, method: 'POST', body: { request_id: randomUUID(), ...body } })
+const buy = (user, packId) => call('/draw/market/buy', { user, method: 'POST', body: { pack_id: packId } })
 
 try {
   db.exec(readFileSync(join(website, 'schema.sql'), 'utf8'))
@@ -121,9 +122,12 @@ try {
   assert.ok(lb.best_cards.length > 0 && lb.best_cards.every(x => x.card.id === '' && x.card.batch_id === '')); ok('榜单不带卡牌编号')
 
   // ---------- 卡面配置与投稿 ----------
+  for (const image of ['https://tracker.example/p.gif', '/img/../api/me']) {
+    assert.equal((await call('/draw/my-profile', { user: alice, method: 'PUT', body: { forms: { N: { custom_bg: image } } } })).status, 400)
+  }
   const prof = await api('/draw/my-profile', 200, { user: alice, method: 'PUT', body: { forms: {
-    N: { custom_avatar: 'https://tracker.example/p.gif', custom_bg: '/img/../api/me', talents: [{ name: '冒名', desc: 'x', rarity: 'N', by_uid: carol.id, by_name: 'draw-carol' }] },
-    R: { custom_avatar: '/img/a/ok.webp', custom_bg: '/draw-bg/tech.webp' } } } })
+    N: { talents: [{ name: '冒名', desc: 'x', rarity: 'N', by_uid: carol.id, by_name: 'draw-carol' }] },
+    R: { custom_avatar: origin + '/img/a/ok.webp', custom_bg: '/draw-bg/tech.webp' } } } })
   assert.equal(prof.profile.forms.N.custom_avatar, ''); assert.equal(prof.profile.forms.N.custom_bg, '')
   assert.equal(prof.profile.forms.R.custom_avatar, '/img/a/ok.webp'); assert.equal(prof.profile.forms.R.custom_bg, '/draw-bg/tech.webp')
   assert.equal(prof.profile.forms.N.talents[0].by_name, undefined); ok('卡面图片只收站内地址；不能伪造投稿署名')
@@ -143,11 +147,17 @@ try {
   setBalance(dave.id, 0)
   const pack = (await api('/draw/custom-packs', 200, { user: dave, method: 'POST', body: { name: '测试包', card_count: 10, min_rarity: 'N', price: 0 } })).pack
   assert.equal(pack.price, 1700)
-  const urCard = { pack_id: pack.id, name: '自制满分', rarity: 'UR', stats: [100, 100, 100, 100, 100, 100], custom_avatar: 'https://tracker.example/a.png' }
+  const urCard = { pack_id: pack.id, name: '自制满分', rarity: 'UR', stats: [100, 100, 100, 100, 100, 100] }
   assert.equal((await call('/draw/custom-cards', { user: dave, method: 'POST', body: { ...urCard, pack_id: 'mix-basic' } })).status, 403); ok('普通用户不能往官方包挂卡')
   const made = (await api('/draw/custom-cards', 200, { user: dave, method: 'POST', body: urCard })).card
   assert.equal(made.custom_avatar, '')
-  assert.equal((await call('/draw/custom-cards', { user: erin, method: 'POST', body: { ...urCard, pack_id: pack.id } })).status, 403); ok('不能往别人的卡包挂卡；外链头像被丢弃')
+  assert.equal((await call('/draw/custom-cards', { user: dave, method: 'POST', body: { ...urCard, custom_avatar: 'https://tracker.example/a.png' } })).status, 400)
+  assert.equal((await call('/draw/custom-cards', { user: erin, method: 'POST', body: { ...urCard, pack_id: pack.id } })).status, 403); ok('不能往别人的卡包挂卡；外链头像被拒绝')
+  const edit = { card_ids: [made.id], set_title: true, title: '新标题' }
+  await api('/draw/custom-cards/batch', 403, { user: erin, method: 'POST', body: edit })
+  const updated = await api('/draw/custom-cards/batch', 200, { user: dave, method: 'POST', body: edit })
+  assert.equal(updated.updated, 1)
+  assert.equal(db.prepare('SELECT title FROM draw_custom_cards WHERE id=?').get(made.id).title, edit.title); ok('仅本人可以批量编辑自己的卡牌')
   assert.equal((await call('/draw/custom-cards', { user: erin, method: 'POST', body: { ...urCard, id: made.id } })).status, 403)
   await api('/draw/custom-cards/' + made.id, 200, { user: owner, method: 'DELETE' })
   await api('/draw/custom-cards', 200, { user: dave, method: 'POST', body: urCard }); ok('管理员可以下架共创卡')
@@ -155,7 +165,13 @@ try {
   // 只有 UR 共创卡的最低价包：稀有度仍按掷骰，六维按稀有度夹住
   setBalance(dave.id, 1700 * 3); const daveBefore = balance(dave.id), ownerBefore = balance(owner.id)
   const rar = []
-  for (let i = 0; i < 3; i++) { const r = await open(dave, { pack_id: pack.id, use_free: false }); assert.equal(r.status, 200, r.data?.error); rar.push(...r.data.cards) }
+  assert.equal((await open(dave, { pack_id: pack.id, use_free: false })).status, 409); ok('背包空时须先买包')
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await buy(dave, pack.id)).status, 200)
+    const r = await open(dave, { pack_id: pack.id, use_free: false })
+    assert.equal(r.status, 200, r.data?.error)
+    rar.push(...r.data.cards)
+  }
   assert.ok(rar.some(x => x.rarity !== 'UR'), '只放 UR 卡不应每张都出 UR')
   // 正常掷出的 UR 可以满分，其他稀有度不会
   assert.ok(rar.every(x => x.rarity === 'UR' || x.score < 100)); ok('共创包不能刷 UR / 满分')
@@ -163,17 +179,19 @@ try {
 
   // ---------- D币并发 ----------
   // 1) 余额只够一包时并发买：只成功一次
-  setBalance(erin.id, 400)
-  const shots = await Promise.all(Array.from({ length: 6 }, () => open(erin, { pack_id: 'theme-world', use_free: false })))
+  setBalance(erin.id, 250)
+  assert.equal((await buy(erin, 'theme-world')).status, 409); ok('货架专属包不能绕过槽位购买')
+  const shots = await Promise.all(Array.from({ length: 6 }, () => buy(erin, 'mix-basic')))
   assert.equal(shots.filter(s => s.status === 200).length, 1, shots.map(s => s.status).join(','))
-  assert.equal(balance(erin.id), 100)
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM coin52_ledger WHERE user_id=? AND kind='draw-pack-pay'").get(erin.id).n, 1); ok('并发开包不会多扣/多发')
-  // 2) 同一个请求编号重放：只扣一次
-  setBalance(erin.id, 1000)
+  assert.equal(balance(erin.id), 50)
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM coin52_ledger WHERE user_id=? AND kind='draw-market-buy'").get(erin.id).n, 1); ok('并发购买不会多扣/多发')
+  // 2) 同一个开包请求编号重放：只消耗一份库存
   const rid = randomUUID()
-  const [a1, a2] = await Promise.all([open(erin, { request_id: rid, pack_id: 'theme-china', use_free: false }), open(erin, { request_id: rid, pack_id: 'theme-china', use_free: false })])
+  const [a1, a2] = await Promise.all([open(erin, { request_id: rid, pack_id: 'mix-basic', use_free: false }), open(erin, { request_id: rid, pack_id: 'mix-basic', use_free: false })])
   assert.ok([a1, a2].some(x => x.status === 200))
-  assert.equal(balance(erin.id), 700); ok('同一请求编号幂等')
+  assert.equal((await open(erin, { request_id: rid, pack_id: 'mix-basic', use_free: false })).status, 200)
+  assert.equal(db.prepare("SELECT qty FROM draw_pack_inventory WHERE user_id=? AND pack_id='mix-basic'").get(erin.id)?.qty ?? 0, 0)
+  assert.equal(balance(erin.id), 50); ok('同一请求编号幂等')
   // 3) 免费包只剩 1 个、余额 0：并发只开出一包
   db.prepare('UPDATE draw_players SET free_packs=1,free_refill_at=unixepoch() WHERE user_id=?').run(erin.id); setBalance(erin.id, 0)
   const free = await Promise.all(Array.from({ length: 5 }, () => open(erin, { pack_id: 'mix-basic' })))
