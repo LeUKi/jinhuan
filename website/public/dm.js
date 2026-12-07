@@ -132,14 +132,14 @@ export function renderDmPage(root,{path,me,navigate,onLeave,sidebarHost,muteHost
     if(editDraft?.reply?.id===m.id&&m.thread_id===state.threadId)editDraft.reply=m.deleted?null:m
   }
   function showPeer(peer){state.peer=peer;notice.hidden=true;enable(true);drawHead();shell.classList.add('thread-open')}
-  // 免打扰：这个会话的未读只显示灰点、不计入总数，也不推送到设备。
+  // 免打扰：这个会话的未读数显示为灰色、不计入总数，也不推送到设备。
   function drawHead(){
     if(!state.peer)return
     head.replaceChildren(button('←','dm-pane-back',()=>navigate('/dm')),node('strong','',label(state.peer)))
     muteHost?.replaceChildren()
     if(!state.threadId)return
     const mute=button(state.muted?'已免打扰':'免打扰','dm-mute'+(state.muted?' on':''),toggleMute)
-    mute.setAttribute('aria-pressed',String(state.muted));mute.title=state.muted?'未读只显示灰点、不推送通知；点击恢复':'开启后未读只显示灰点、不推送通知'
+    mute.setAttribute('aria-pressed',String(state.muted));mute.title=state.muted?'未读数显示为灰色、不计入总数、不推送通知；点击恢复':'开启后未读数显示为灰色、不计入总数、不推送通知'
     ;(muteHost||head).append(mute)
   }
   async function toggleMute(){
@@ -271,7 +271,7 @@ export function renderDmPage(root,{path,me,navigate,onLeave,sidebarHost,muteHost
         const row=button('', 'dm-thread'+(t.id===state.threadId?' on':''),()=>navigate('/dm/'+t.id))
         row.append(node('strong','',t.peer_name||t.peer_username),node('span','dm-thread-last',t.last_body||'开始聊天'))
         if(t.muted){row.classList.add('muted');row.title='免打扰'}
-        if(t.unread){const n=node('i','dm-unread'+(t.muted?' muted':''),t.muted?'':String(t.unread));if(t.muted)n.setAttribute('aria-label',t.unread+' 条未读（免打扰）');row.append(n)}
+        if(t.unread){const n=node('i','dm-unread'+(t.muted?' muted':''),String(t.unread));if(t.muted)n.setAttribute('aria-label',t.unread+' 条未读（免打扰，不计入总数）');row.append(n)}
         return row}):[node('p','dm-empty','还没有私信，搜索一个成员开始聊天')]))}
     catch(error){report(error)}}
   search.addEventListener('input',()=>{clearTimeout(searchTimer);searchAbort?.abort();const q=search.value.trim();if(!q){results.replaceChildren();return}

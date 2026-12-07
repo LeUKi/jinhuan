@@ -2522,16 +2522,17 @@ html[data-page-hidden="true"] :is(.gf-rail.gf-new,.gf-handle.gf-new) { animation
 @media(prefers-reduced-motion:reduce){.bs-item.bs-flash{animation:none}}
 
 /* ---------- 通知等级、和我有关、站内横幅 ---------- */
-/* 角标显示真实数字，按内容加宽；灰色 = 不计入总数（仅和我有关 / 完全静音的群、免打扰的私信），dot = 只有灰点 */
+/* 角标显示真实数字，按内容加宽；灰色 = 不计入总数（仅和我有关 / 完全静音的群、免打扰的私信）。群的「@N」和未读数并排 */
 .chat-badge, .im-badge, .ld-s-n, .dm-unread, .notif-tab-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* 「at」类名同时是消息里 @ 高亮的样式（主色文字、浅底、小圆角），角标上恢复角标自己的样子 */
 .chat-badge.at, .im-badge.at { padding: 0 5px; border-radius: 9px; color: #fff; font: 600 11px/1 var(--font); }
 .im-badge.at { background: #F54A45; }
 .ld-s-n.at { padding: 0 5px; border-radius: 9px; background: var(--ld-blue); color: #fff; font: 700 11px/18px var(--font); }
 .chat-badge.grey, .ld .chat-badge.grey, .im-badge.grey, .ld-s-n.grey { background: color-mix(in srgb, var(--text-3, #9aa39d) 60%, var(--surface, #fff)); color: #fff; }
-.chat-badge.dot, .im-badge.dot, .ld-s-n.dot { min-width: 8px; width: 8px; height: 8px; padding: 0; border-radius: 50%; font-size: 0; line-height: 0; }
+/* 外层用 em：避开 .chat-gr-sub > span、.ld-s-link > span 这类撑满剩余宽度的规则 */
+.chat-badges, .chat-gr-mute { display: inline-flex; flex: none; align-items: center; gap: 4px; font-style: normal; }
 .chat-rel-tag { flex: none; margin-right: 4px; color: var(--like, #e5484d); font-weight: 600; }
-.dm-unread.muted { top: 16px; right: 14px; min-width: 8px; width: 8px; height: 8px; padding: 0; background: color-mix(in srgb, var(--text-3, #9aa39d) 60%, var(--surface, #fff)); }
+.dm-unread.muted { background: color-mix(in srgb, var(--text-3, #9aa39d) 60%, var(--surface, #fff)); }
 .dm-new-mark { display: flex; align-items: center; gap: 10px; align-self: stretch; margin: 6px 0 8px; color: var(--primary); font-size: 12px; }
 .dm-new-mark::before, .dm-new-mark::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--primary) 35%, transparent); }
 .dm-mute { flex: none; margin-left: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }

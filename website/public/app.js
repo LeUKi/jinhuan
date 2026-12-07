@@ -7138,7 +7138,7 @@ function drawTabs() {
 function drawConvs() {
   if (!IM) return
   let list = IM.tab === 'tag' ? IM.tags : [...imGroupConvs(), ...(IM.dms || []), ...IM.convs]
-  if (IM.tab === 'unread') list = list.filter((c) => c.unseen > 0 || c.badge)
+  if (IM.tab === 'unread') list = list.filter((c) => c.unseen > 0 || c.badges?.length)
   if (IM.kw) list = list.filter((c) => c.title.includes(IM.kw) || c.latest?.text?.includes(IM.kw))
   IM.list.replaceChildren(...(list.length ? list.map(convRow)
     : [h('div', { class: 'im-hint' }, IM.kw ? '回车搜索全部消息' : IM.tab === 'unread' ? '没有未读消息' : '暂无会话')]))
@@ -7151,7 +7151,7 @@ function convRow(c) {
     h('span', { class: 'im-conv-main' },
       h('span', { class: 'im-conv-top' }, h('strong', null, c.title), h('time', null, convTime(c.latest?.at ?? c.at))),
       h('span', { class: 'im-conv-sub' }, h('span', null, c.rel && h('span', { class: 'chat-rel-tag' }, c.rel.kind === 'reply' ? '[有人回复我]' : '[有人@我]'), sub),
-        c.badge ? h('i', { class: badgeClass(c.badge, 'im-badge') }, c.badge.text) : c.unseen > 0 && h('i', { class: 'im-badge' }, c.unseen))))
+        c.badges ? badgesEl(c.badges, 'im-badge') : c.unseen > 0 && h('i', { class: 'im-badge' }, c.unseen))))
 }
 
 function imOpen(c) {
@@ -8138,20 +8138,23 @@ function chatCommandId() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
-// 群的通知等级：0 所有消息（红色未读数；跳过没看的 @我 / 回复我也算上），1 仅和我有关（灰点 + 红色 @ 数），
-// 2 完全静音（灰点 + 灰色 @ 数）。只有红色的计入总数，数字一律显示真实值。原站、飞书、Linux.do 伪装共用。
+// 群角标：「@N」（还没看过的 @我 / 回复我）和未读数并排，都显示真实数字，不计入总数的显示为灰色。原站、飞书、Linux.do 伪装共用。
+// 通知等级 0 所有消息：@N + 红色未读数；1 仅和我有关：@N + 灰色未读数；2 完全静音：两个都是灰色。
+// 总数只算计入的部分：等级 0 是未读数加上已读游标跳过、还没看过的 @（at_past），等级 1 是 @ 数，等级 2 不算。
 const groupLevel = (g) => Number.isInteger(g?.notify_level) ? g.notify_level : g?.muted ? 1 : 0
-function groupBadge(g) {
-  const level = groupLevel(g), unread = g.unread || 0, rel = g.at_me || 0
-  if (level === 0) { const n = unread + (g.at_past || 0); return n ? { n, text: String(n), red: true } : null }
-  if (rel) return { n: level === 1 ? rel : 0, text: '@' + rel, red: level === 1, at: true }
-  return unread ? { n: 0, text: '', red: false, dot: true } : null
+function groupBadges(g) {
+  const level = groupLevel(g), unread = g.unread || 0, rel = g.at_me || 0, list = []
+  if (rel) list.push({ text: '@' + rel, at: true, red: level < 2 })
+  if (unread) list.push({ text: String(unread), red: level === 0 })
+  return list
 }
-const badgeClass = (b, base = 'chat-badge') => base + (b.at ? ' at' : '') + (b.red ? '' : ' grey') + (b.dot ? ' dot' : '')
-const groupBadgeEl = (g, base) => { const b = groupBadge(g); return b && h('i', { class: badgeClass(b, base) }, b.text) }
+const groupCount = (g) => { const level = groupLevel(g); return level === 0 ? (g.unread || 0) + (g.at_past || 0) : level === 1 ? g.at_me || 0 : 0 }
+const badgeClass = (b, base = 'chat-badge') => base + (b.at ? ' at' : '') + (b.red ? '' : ' grey')
+const badgesEl = (list, base) => list?.length ? h('em', { class: 'chat-badges' }, list.map((b) => h('i', { class: badgeClass(b, base) }, b.text))) : null
+const groupBadgeEl = (g, base) => badgesEl(groupBadges(g), base)
 // 列表预览前的「[有人@我]」：还没看过的和我有关里最新的一条
 const relTag = (g) => g.rel && h('span', { class: 'chat-rel-tag' }, g.rel.kind === 'reply' ? '[有人回复我]' : '[有人@我]')
-const groupUnread = () => CHAT.groups.reduce((a, g) => a + (groupBadge(g)?.n || 0), 0)
+const groupUnread = () => CHAT.groups.reduce((a, g) => a + groupCount(g), 0)
 const chatUnread = () => groupUnread() + CHAT.dmUnread
 const findGroup = (id) => CHAT.groups.find((g) => g.id === id)
 const pinnedGroup = () => CHAT.groups.find((g) => g.pinned)
@@ -12859,7 +12862,7 @@ function groupRow(g, on, onclick) {
           !g.gone && Number.isFinite(g.online) && h('span', { class: 'chat-inline-online' }, `${g.online} 人在线`)),
         h('time', null, convTime(g.latest?.at))),
       h('span', { class: 'chat-gr-sub' }, h('span', null, !g.gone && relTag(g), sub),
-        !g.gone && groupLevel(g) > 0 && h('span', { title: groupLevel(g) === 2 ? '完全静音' : '仅和我有关', 'aria-label': groupLevel(g) === 2 ? '完全静音' : '仅和我有关' }, icon('bellOff', 'i tiny muted')),
+        !g.gone && groupLevel(g) > 0 && h('em', { class: 'chat-gr-mute', title: groupLevel(g) === 2 ? '完全静音' : '仅和我有关', 'aria-label': groupLevel(g) === 2 ? '完全静音' : '仅和我有关' }, icon('bellOff', 'i tiny muted')),
         !g.gone && groupBadgeEl(g))))
 }
 // 群头部：人数跟着群列表（30 秒刷一次、进退群立即刷）动态变
@@ -13307,7 +13310,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
     // 消息通知：三档等级跨设备同步；下面一行是这台设备的后台通知（与提醒设置里的是同一个开关）
     const notifyBox=h('div',{class:'gp-notify',role:'radiogroup','aria-label':'消息通知'})
     const NOTIFY_LEVELS=[[0,'所有消息','未读数显示为红色并计入总数；开了后台通知时，离开页面也会提醒（每 5 分钟最多一条）'],
-      [1,'仅和我有关','只有 @我、回复我计入总数并提醒；其余新消息只显示灰点'],[2,'完全静音','全部显示为灰色，不计入总数，也不推送']]
+      [1,'仅和我有关','只有 @我、回复我计入总数并提醒；其余新消息的数量显示为灰色'],[2,'完全静音','全部显示为灰色，不计入总数，也不推送']]
     const drawNotify=(busy=false)=>{const level=groupLevel(findGroup(g.id));notifyBox.replaceChildren(...NOTIFY_LEVELS.map(([value,label,hint])=>h('label',{class:'gp-notify-opt'},
       h('input',{type:'radio',name:'gp-notify-'+g.id,checked:level===value,disabled:busy,onchange:()=>setNotify(value)}),h('span',null,h('b',null,label),h('small',{class:'muted'},hint)))))}
     const setNotify=async level=>{
@@ -13809,7 +13812,7 @@ onChat(() => {
 
 // ---------- 飞书伪装：群聊会话 ----------
 const imGroupConvs = () => [...CHAT.groups.map((g) => ({
-  key: 'g:' + g.id, gid: g.id, title: g.name, unseen: groupBadge(g)?.n || 0, badge: groupBadge(g), rel: g.rel, latest: g.latest,
+  key: 'g:' + g.id, gid: g.id, title: g.name, unseen: groupCount(g), badges: groupBadges(g), rel: g.rel, latest: g.latest,
   sub: g.latest ? null : g.is_default ? '全员群 · 来说第一句吧' : '暂无消息',
 })), ...(CHAT.gone || []).map((x) => ({ key: 'g:' + x.id, gid: x.id, title: goneAsGroup(x).name, unseen: 0, latest: null, sub: x.internal ? '内部群 · 可申请' : x.kind === 'left' ? '你已退出' : '暂时关闭' }))]
 function imOpenGroup(c) {
@@ -13851,9 +13854,9 @@ async function imLoadDms() {
   try {
     const { threads } = await api('/dm/threads')
     if (!IM) return
-    // 静音的私信只给灰点，不计入总数
+    // 免打扰的私信显示灰色未读数，不计入总数
     IM.dms = threads.map((t) => ({ key: 'dm:' + t.id, dm: t.id, title: t.peer_name || t.peer_username, avatar: t.peer_avatar, at: t.last_at, unseen: t.muted ? 0 : t.unread,
-      badge: !t.unread ? null : t.muted ? { n: 0, text: '', dot: true } : { n: t.unread, text: String(t.unread), red: true },
+      badges: t.unread ? [{ text: String(t.unread), red: !t.muted }] : [],
       sub: t.last_body ? (t.last_sender === S.me.id ? '我：' : '') + (previewText(t.last_body) || '[附件]') : '开始聊天' }))
     drawConvs()
   } catch {}
