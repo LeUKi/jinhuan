@@ -1,3 +1,5 @@
+import { installDekarangerSync } from '/dekaranger-sync.js?v=20261129'
+
 const origin = location.hostname === 'cc.52dmeme.com' ? 'https://52dmeme.com' : ''
 const KINDS = ['bubble', 'title', 'badge', 'reply', 'frame']
 const SKIN_SELECTOR = KINDS.map(kind => `.cskin-${kind}`).join(', ')
@@ -52,13 +54,13 @@ function skinParts(skins) {
 const samePart = (a, b) => a?.css === b?.css && a?.rule === b?.rule
 
 function updateStyles(doc, changes, retryFailed = false) {
-  if (!changes.size) return
+  if (!changes.size) return installedStyles.get(doc)?.motion || null
   let state = installedStyles.get(doc)
   if (!state) {
     const style = doc.createElement('style')
     style.id = 'community-skins-style'
     doc.head.append(style)
-    state = { style, parts: new Map() }
+    state = { style, parts: new Map(), motion: null }
     installedStyles.set(doc, state)
   }
   let rulesChanged = false
@@ -92,6 +94,16 @@ function updateStyles(doc, changes, retryFailed = false) {
   }
   if (rulesChanged) state.style.textContent = [...state.parts.values()].map(part => part.rule).filter(Boolean).join('\n')
   if (links.length) doc.head.append(...links)
+  // 与按需加载的部件共用生命周期，小窗和预览各有自己的时间轴。
+  if (KINDS.some(kind => state.parts.has(`cskin-${kind}-dekaranger-oath`))) {
+    if (!state.motion && doc.defaultView && doc.timeline && typeof doc.getAnimations === 'function') {
+      state.motion = installDekarangerSync({ root: doc })
+    }
+  } else if (state.motion) {
+    state.motion.destroy()
+    state.motion = null
+  }
+  return state.motion
 }
 
 // 工坊预览独立安装所选套装。再次调用时移除上一个套装的规则和链接。
@@ -100,7 +112,7 @@ export function installCommunitySkinStyles(doc, skins) {
   for (const cls of installedStyles.get(doc)?.parts.keys() || []) {
     if (!parts.has(cls)) parts.set(cls, null)
   }
-  updateStyles(doc, parts, true)
+  return updateStyles(doc, parts, true)
 }
 
 // 主站和小窗只检查新增或刚显示的子树，以及原地更换装扮类名的元素。
@@ -165,6 +177,11 @@ export function observeCommunitySkinDocument(doc) {
   const stop = () => {
     if (siteDocuments.get(doc)?.stop !== stop) return
     observer.disconnect()
+    const state = installedStyles.get(doc)
+    if (state?.motion) {
+      state.motion.destroy()
+      state.motion = null
+    }
     siteDocuments.delete(doc)
   }
   siteDocuments.set(doc, { refresh, stop })

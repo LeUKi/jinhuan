@@ -86,7 +86,7 @@ function previewSample(skin, length) {
 function skinPreview(skin) {
   let theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
   let length = 'short'
-  let previewDoc
+  let previewDoc, previewMotion
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   const frame = el('iframe', { className: 'ch-preview', title: `${skin.name}聊天样式预览`, referrerPolicy: 'no-referrer' })
   frame.setAttribute('sandbox', 'allow-same-origin')
@@ -96,7 +96,7 @@ function skinPreview(skin) {
     previewDoc = frame.contentDocument
     if (!previewDoc?.body) return
     previewDoc.documentElement.dataset.theme = theme
-    installCommunitySkinStyles(previewDoc, [skin])
+    previewMotion = installCommunitySkinStyles(previewDoc, [skin])
     renderSample()
   }, { once: true })
   frame.srcdoc = PREVIEW_DOCUMENT
@@ -134,7 +134,8 @@ function skinPreview(skin) {
       replayMessage.textContent = '系统已开启减少动态效果。'
       return
     }
-    // 重建预览元素会从头播放发布样式里的动画及前后装饰。
+    // 有共享时间轴的套装也显式回到首帧，再重建预览元素。
+    previewMotion?.seek(0)
     renderSample()
   }, 'btn btn-ghost sm ch-replay')
   replay.dataset.previewReplay = ''
