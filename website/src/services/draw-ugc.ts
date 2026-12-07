@@ -7,7 +7,7 @@ import {
   computePackFloorPrice, type PackDef, type Rarity, type ThemeKey,
 } from './draw-data'
 import {
-  DrawGameError, JINHUAN_USER_PALETTES, cleanSafeImgUrl, parseCustomTalents,
+  DrawGameError, JINHUAN_USER_PALETTES, claimDrawImageUploads, parseCustomTalents, validateSafeImgUrl,
   type MemberCustomTalent,
 } from './draw'
 
@@ -30,7 +30,7 @@ const cleanRarity = (raw: unknown, fb: Rarity = 'N'): Rarity => {
 }
 
 // draw.ts 和本文件互相引用，取值要等到调用时
-const cleanSafeUrl = (raw: unknown) => cleanSafeImgUrl(raw)
+const validateImgUrl = (raw: unknown, label: string, allowedOrigin?: string) => validateSafeImgUrl(raw, label, allowedOrigin)
 
 const cleanHex = (raw: unknown, fb: string) => {
   const s = String(raw ?? '').trim()
@@ -473,6 +473,7 @@ export async function saveCustomCard(
   isAdmin: boolean,
   input: Record<string, unknown>,
   t: number,
+  allowedOrigin?: string,
 ): Promise<CustomCardView> {
   const editId = typeof input.id === 'string' && input.id.startsWith('cc_') ? input.id.trim() : ''
   let existing: CustomCardRow | null = null
@@ -508,8 +509,9 @@ export async function saveCustomCard(
   const blurb = cleanText(input.blurb, 80)
   const quote = cleanText(input.quote, 80)
   const bgTheme = VALID_THEMES.has(input.bg_theme as ThemeKey) ? (input.bg_theme as ThemeKey) : 'world'
-  const customBg = cleanSafeUrl(input.custom_bg)
-  const customAvatar = cleanSafeUrl(input.custom_avatar)
+  const customBg = validateImgUrl(input.custom_bg, '自定义背景图', allowedOrigin)
+  const customAvatar = validateImgUrl(input.custom_avatar, '自定义头像 / 立绘', allowedOrigin)
+  await claimDrawImageUploads(db, uid, [customBg, customAvatar])
   const pIdxRaw = Number(input.palette_idx)
   const paletteIdx = Number.isInteger(pIdxRaw) && pIdxRaw >= 0 && pIdxRaw < JINHUAN_USER_PALETTES.length ? pIdxRaw : -1
 
@@ -547,6 +549,170 @@ export async function archiveCustomCard(db: D1Database, uid: number, isAdmin: bo
   if (row.creator_user_id !== uid && !isAdmin) throw new DrawGameError('只能删除自己投稿的卡牌', 403)
   await db.prepare("UPDATE draw_custom_cards SET status='archived',updated_at=? WHERE id=?").bind(t, cardId).run()
   return { ok: true }
+}
+
+interface BatchTalentDraft {
+  name: string
+  desc: string
+  rarity: Rarity | 'auto'
+}
+
+function parseBatchTalentDrafts(raw: unknown): BatchTalentDraft[] {
+  if (!Array.isArray(raw)) return []
+  const out: BatchTalentDraft[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const name = cleanText(rec.name, 16)
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    const desc = cleanText(rec.desc, 80)
+    const rawR = String(rec.rarity ?? '').trim()
+    const rarity: Rarity | 'auto' = !rawR || rawR.toLowerCase() === 'auto'
+      ? 'auto'
+      : cleanRarity(rawR, 'R')
+    out.push({ name, desc, rarity })
+    if (out.length >= 200) break
+  }
+  return out
+}
+
+export async function batchUpdateCustomCards(
+  db: D1Database,
+  uid: number,
+  isAdmin: boolean,
+  input: Record<string, unknown>,
+  t: number,
+  allowedOrigin?: string,
+): Promise<{ ok: true; updated: number; deleted: number }> {
+  const rawIds = Array.isArray(input.card_ids) ? input.card_ids : []
+  const cardIds = [...new Set(
+    rawIds
+      .map((x) => (typeof x === 'string' ? x.trim() : ''))
+      .filter((x) => /^cc_[a-f0-9]{6,24}$/.test(x)),
+  )]
+  if (!cardIds.length) throw new DrawGameError('请先选择至少一张要批量编辑的卡牌', 400)
+  if (cardIds.length > 100) throw new DrawGameError('单次最多批量操作 100 张卡牌', 400)
+
+  const rows = (await db.prepare(
+    `SELECT * FROM draw_custom_cards WHERE status='active' AND id IN (SELECT value FROM json_each(?))`,
+  ).bind(JSON.stringify(cardIds)).all<CustomCardRow>()).results
+  if (!rows.length) throw new DrawGameError('未找到可编辑的卡牌（可能已被删除）', 404)
+  if (rows.some((r) => r.creator_user_id !== uid && !isAdmin)) {
+    throw new DrawGameError('选中的卡牌中包含他人投稿，只能批量编辑自己创建的卡牌', 403)
+  }
+
+  if (input.action === 'delete') {
+    await db.batch(
+      rows.map((r) => db.prepare("UPDATE draw_custom_cards SET status='archived',updated_at=? WHERE id=?").bind(t, r.id)),
+    )
+    return { ok: true, updated: 0, deleted: rows.length }
+  }
+
+  const talentsModeRaw = String(input.talents_mode ?? '').trim().toLowerCase()
+  const talentsMode: '' | 'append' | 'remove' | 'replace' =
+    talentsModeRaw === 'append' || talentsModeRaw === 'remove' || talentsModeRaw === 'replace' ? talentsModeRaw : ''
+  const patchTalents = talentsMode === 'append' || talentsMode === 'replace' ? parseBatchTalentDrafts(input.talents) : []
+  const removeNames = talentsMode === 'remove'
+    ? new Set(
+        (Array.isArray(input.remove_talent_names) ? input.remove_talent_names : [])
+          .map((x) => cleanText(x, 16))
+          .filter(Boolean),
+      )
+    : new Set<string>()
+  if (talentsMode === 'append' && !patchTalents.length) {
+    throw new DrawGameError('请至少填写一条要批量追加的天赋', 400)
+  }
+  if (talentsMode === 'remove' && !removeNames.size) {
+    throw new DrawGameError('请至少选择或输入一条要批量移除的天赋名', 400)
+  }
+
+  const setBg = !!input.set_bg
+  const nextBgTheme = setBg && VALID_THEMES.has(input.bg_theme as ThemeKey) ? (input.bg_theme as ThemeKey) : 'world'
+  const nextCustomBg = setBg ? validateImgUrl(input.custom_bg, '自定义背景图', allowedOrigin) : ''
+
+  const setPalette = !!input.set_palette
+  const pIdxRaw = Number(input.palette_idx)
+  const nextPaletteIdx = Number.isInteger(pIdxRaw) && pIdxRaw >= 0 && pIdxRaw < JINHUAN_USER_PALETTES.length ? pIdxRaw : -1
+
+  const setEra = !!input.set_era
+  const nextEra = setEra ? (cleanText(input.era, 28) || '社区共创') : ''
+
+  const setTitle = !!input.set_title
+  const rawTitle = setTitle ? cleanText(input.title, 18) : ''
+
+  const setRarity = !!input.set_rarity
+  const nextRarityVal = setRarity ? cleanRarity(input.rarity, 'R') : 'R'
+  const resetStatsOnRarity = setRarity && !!input.reset_stats_on_rarity
+
+  if (!talentsMode && !setBg && !setPalette && !setEra && !setTitle && !setRarity) {
+    throw new DrawGameError('请至少勾选一项要批量修改的内容', 400)
+  }
+
+  if (setBg && nextCustomBg) {
+    await claimDrawImageUploads(db, uid, [nextCustomBg])
+  }
+
+  const defStatsFor = (rk: Rarity) => {
+    const b = { N: 54, R: 66, SR: 76, SSR: 86, UR: 94 }[rk]
+    return [b - 2, b + 3, b + 1, b, b - 1, b + 2]
+  }
+
+  const stmts = rows.map((r) => {
+    const hydrated = hydrateCustomCardRow(r)
+    const effectiveRarity: Rarity = setRarity ? nextRarityVal : hydrated.rarity
+    const effectiveTitle = setTitle ? (rawTitle || `${effectiveRarity} 阶人物`) : hydrated.title
+    const effectiveEra = setEra ? nextEra : hydrated.era
+    const effectiveBgTheme: ThemeKey = setBg ? nextBgTheme : hydrated.bg_theme
+    const effectiveCustomBg = setBg ? nextCustomBg : hydrated.custom_bg
+    const effectivePalette = setPalette ? nextPaletteIdx : hydrated.palette_idx
+    const effectiveStats = resetStatsOnRarity ? defStatsFor(effectiveRarity) : hydrated.stats
+
+    let effectiveTalents: MemberCustomTalent[] = hydrated.talents
+    if (talentsMode === 'append') {
+      const seen = new Set(hydrated.talents.map((x) => x.name))
+      const merged = [...hydrated.talents]
+      for (const dt of patchTalents) {
+        if (seen.has(dt.name) || merged.length >= 200) continue
+        seen.add(dt.name)
+        merged.push({
+          name: dt.name,
+          desc: dt.desc,
+          rarity: dt.rarity === 'auto' ? effectiveRarity : dt.rarity,
+        })
+      }
+      effectiveTalents = merged
+    } else if (talentsMode === 'remove') {
+      effectiveTalents = hydrated.talents.filter((x) => !removeNames.has(x.name))
+    } else if (talentsMode === 'replace') {
+      effectiveTalents = patchTalents.map((dt) => ({
+        name: dt.name,
+        desc: dt.desc,
+        rarity: dt.rarity === 'auto' ? effectiveRarity : dt.rarity,
+      }))
+    }
+
+    return db.prepare(
+      `UPDATE draw_custom_cards
+       SET rarity=?,title=?,era=?,bg_theme=?,custom_bg=?,palette_idx=?,stats=?,talents=?,updated_at=?
+       WHERE id=?`,
+    ).bind(
+      effectiveRarity,
+      effectiveTitle,
+      effectiveEra,
+      effectiveBgTheme,
+      effectiveCustomBg,
+      effectivePalette,
+      JSON.stringify(effectiveStats),
+      JSON.stringify(effectiveTalents),
+      t,
+      r.id,
+    )
+  })
+
+  await db.batch(stmts)
+  return { ok: true, updated: rows.length, deleted: 0 }
 }
 
 export async function getWorkshopOverview(db: D1Database, uid: number) {
@@ -820,6 +986,12 @@ export async function buyMarketPack(
     slotWindowStart = row.window_start
     oldBoughtJson = row.bought_json
     nextBoughtJson = JSON.stringify([...bought, p.marketSlotIdx])
+  } else {
+    const isAlwaysDirect = pack.id === 'mix-basic' || pack.id === 'legend-pack'
+    const isOwnCustom = 'is_custom' in pack && pack.is_custom && pack.creator_user_id === p.uid
+    if (!isAlwaysDirect && !isOwnCustom) {
+      throw new DrawGameError('这款卡包需要在「市场」随机 6 包货架刷出后才能购买', 409)
+    }
   }
 
   await ensureCoinWallet(db, p.uid, p.t)
