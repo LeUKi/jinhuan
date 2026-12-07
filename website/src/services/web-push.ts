@@ -2,6 +2,8 @@ import webpush from 'web-push'
 import type {Env} from '../env'
 import {sha256} from '../lib/crypto'
 import {now} from '../lib/time'
+import {CHAT_HISTORY_FLOOR} from './chat-access'
+import {ANON_GROUP_IDS,ANON_HISTORY_SECONDS,seesAnonGroup} from './identity-mask'
 import {mainStreamSql} from './chat-bot-space'
 import {kindsSql, relevanceKinds, type RelevanceKind} from './chat-relevance'
 
@@ -31,19 +33,30 @@ const GROUP_GAP=300
 const MERGE_MS=10_000
 const RETRY_DISABLED=6*3600 // 连续失败 3 次停用的设备，6 小时后再试一次
 
-type Device={id:string;user_id:number;session_id:string;endpoint:string;p256dh:string;auth:string;failures:number;scope:number;pushed_at:number;pending_at:number|null}
+type Device={id:string;user_id:number;session_id:string;endpoint:string;p256dh:string;auth:string;failures:number;scope:number;pushed_at:number;pending_at:number|null;last_message_id:number}
 export type PushPayload={kind:'relevant'|'dm'|'group';body:string;url:string;tag:string;badge:number}
 
 const presenceOf=(env:Env,uid:number)=>env.CHAT_REALTIME?.presence?.of(uid)??null
 // 有页面正在使用：不推到设备（看着那个会话的什么都不需要，其他页面由应用内横幅提醒）。
 const inUse=(env:Env,uid:number)=>!!presenceOf(env,uid)?.active
 
-const DEVICES=`SELECT p.id,p.user_id,p.session_id,p.endpoint,p.p256dh,p.auth,p.failures,p.scope,p.pushed_at,p.pending_at
+const DEVICES=`SELECT p.id,p.user_id,p.session_id,p.endpoint,p.p256dh,p.auth,p.failures,p.scope,p.pushed_at,p.pending_at,p.last_message_id
  FROM web_push_subscriptions p JOIN sessions s ON s.id=p.session_id AND s.user_id=p.user_id JOIN users u ON u.id=p.user_id
  WHERE p.enabled=1 AND s.expires_at>?2 AND u.disabled=0 AND u.kind='user'`
 const devicesOf=async(env:Env,uid:number,t:number)=>(await env.DB.prepare(`${DEVICES} AND p.user_id=?1`).bind(uid,t).all<Device>()).results
 
+// 消息须在当前群成员可见的范围内，包括入群当天、封禁、撤回及 BOT 空间。
+const visibleMessage=()=>`x.deleted=0 AND x.created_at>=cm.joined_at AND x.id>=${CHAT_HISTORY_FLOOR}
+ AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=cm.user_id)
+ AND ${mainStreamSql('x')}`
+const ordinaryMessage=()=>`${visibleMessage()} AND cm.notify_level=0 AND x.id>cm.last_read AND x.user_id<>cm.user_id
+ AND NOT EXISTS(SELECT 1 FROM chat_relevance r WHERE r.message_id=x.id AND r.user_id=cm.user_id)`
+
 async function deliver(env:Env,device:Device,payload:PushPayload,t:number){
+ const live=await env.DB.prepare(`${DEVICES} AND p.id=?1 AND p.user_id=?3 AND p.session_id=?4 AND (?5=0 OR p.scope=0)`)
+  .bind(device.id,now(),device.user_id,device.session_id,payload.kind==='group'?1:0).first<Device>()
+ if(!live||inUse(env,device.user_id))return false
+ device=live
  let status=0
  try{
   if(!validPushEndpoint(device.endpoint))status=410
@@ -70,18 +83,23 @@ async function deliver(env:Env,device:Device,payload:PushPayload,t:number){
   .bind(device.id,device.session_id,t+RETRY_DISABLED).run()
  return false
 }
-const deliverAll=(env:Env,devices:Device[],payload:PushPayload,t:number)=>Promise.all(devices.map(d=>deliver(env,d,payload,t)))
+async function deliverAll(env:Env,devices:Device[],payload:PushPayload,t:number){
+ let delivered=false
+ await pool(devices,4,async d=>{if(await deliver(env,d,payload,t))delivered=true})
+ return delivered
+}
 
 // 图标角标：没看过的「和我有关」（完全静音的群除外）+ 没静音的私信未读数。页面在线时由页面自己设置。
-export async function badgeCount(db:D1Database,uid:number,kinds:RelevanceKind[]){
- const row=await db.prepare(`SELECT
+export async function badgeCount(env:Env,uid:number,kinds:RelevanceKind[]){
+ const row=await env.DB.prepare(`SELECT
   (SELECT COUNT(*) FROM chat_relevance r INDEXED BY idx_chat_relevance_unseen CROSS JOIN chat_messages x ON x.id=r.message_id
     JOIN chat_members cm ON cm.group_id=r.group_id AND cm.user_id=r.user_id
-    WHERE r.user_id=?1 AND r.seen_at IS NULL AND ${kindsSql(kinds)} AND cm.notify_level<2 AND ${mainStreamSql('x')})
+    WHERE r.user_id=?1 AND r.seen_at IS NULL AND ${kindsSql(kinds)} AND cm.notify_level<2 AND ${visibleMessage()}
+    AND (cm.group_id NOT IN (${[...ANON_GROUP_IDS].join(',')}) OR x.created_at>=?2))
   +(SELECT COUNT(*) FROM dm_threads t JOIN dm_messages m INDEXED BY idx_dm_messages_thread ON m.thread_id=t.id AND m.id>t.read_low
     WHERE t.user_low=?1 AND t.mute_low=0 AND t.last_message_id>t.read_low AND m.sender_id<>?1)
   +(SELECT COUNT(*) FROM dm_threads t JOIN dm_messages m INDEXED BY idx_dm_messages_thread ON m.thread_id=t.id AND m.id>t.read_high
-    WHERE t.user_high=?1 AND t.mute_high=0 AND t.last_message_id>t.read_high AND m.sender_id<>?1) AS n`).bind(uid).first<{n:number}>()
+    WHERE t.user_high=?1 AND t.mute_high=0 AND t.last_message_id>t.read_high AND m.sender_id<>?1) AS n`).bind(uid,seesAnonGroup(env,{id:uid})?0:now()-ANON_HISTORY_SECONDS).first<{n:number}>()
  return row?.n??0
 }
 
@@ -110,6 +128,7 @@ const userKinds=async(db:D1Database,uid:number)=>relevanceKinds(await db.prepare
 // 认领这个群里还没看过、也没推过的「和我有关」，符合条件的合并成一条推出去。认领即记为推过，没有设备的也不再重复检查。
 async function pushRelevantGroup(env:Env,uid:number,gid:number){
  const t=now()
+ if(inUse(env,uid))return
  const claimed=(await env.DB.prepare(`UPDATE chat_relevance SET pushed_at=?3
   WHERE user_id=?1 AND group_id=?2 AND seen_at IS NULL AND pushed_at IS NULL AND created_at>?4 RETURNING message_id,kind`)
   .bind(uid,gid,t,t-RECENT).all<{message_id:number;kind:RelevanceKind}>()).results
@@ -119,54 +138,70 @@ async function pushRelevantGroup(env:Env,uid:number,gid:number){
  if(level===undefined||level>=2)return
  const wanted=claimed.filter(r=>kinds.includes(r.kind))
  if(!wanted.length)return
- const visible=new Set((await env.DB.prepare(`SELECT x.id FROM chat_messages x WHERE x.id IN (SELECT value FROM json_each(?1)) AND x.deleted=0 AND ${mainStreamSql('x')}`)
-  .bind(JSON.stringify(wanted.map(r=>r.message_id))).all<{id:number}>()).results.map(r=>r.id))
+ const visible=new Set((await env.DB.prepare(`SELECT x.id FROM chat_messages x JOIN chat_members cm ON cm.group_id=x.group_id AND cm.user_id=?2 WHERE x.id IN (SELECT value FROM json_each(?1)) AND x.group_id=?3 AND cm.notify_level<2 AND ${visibleMessage()}`)
+  .bind(JSON.stringify(wanted.map(r=>r.message_id)),uid,gid).all<{id:number}>()).results.map(r=>r.id))
  const items=wanted.filter(r=>visible.has(r.message_id)).sort((a,b)=>a.message_id-b.message_id)
  if(!items.length)return
  const devices=await devicesOf(env,uid,t)
  if(!devices.length)return
  const first=items[0]
- await deliverAll(env,devices,{kind:'relevant',tag:'jh-rel-g'+gid,url:`/chat/${gid}?m=${first.message_id}`,badge:await badgeCount(env.DB,uid,kinds),
+ let delivered=false
+ try{
+  delivered=await deliverAll(env,devices,{kind:'relevant',tag:'jh-rel-g'+gid,url:`/chat/${gid}?m=${first.message_id}`,badge:await badgeCount(env,uid,kinds),
   body:items.length>1?`群聊里有 ${items.length} 条和你有关的新消息`:first.kind==='at'?'有人在群聊里 @了你':'有人回复了你的群消息'},t)
+ }finally{
+  if(!delivered)await env.DB.prepare(`UPDATE chat_relevance SET pushed_at=NULL WHERE user_id=?1 AND pushed_at=?2 AND seen_at IS NULL
+   AND message_id IN (SELECT value FROM json_each(?3))`).bind(uid,t,JSON.stringify(items.map(r=>r.message_id))).run()
+ }
 }
 
-type Thread={id:number;user_low:number;user_high:number;last_message_id:number;sender:number|null}
+type Thread={id:number;user_low:number;user_high:number;last_message_id:number;sender:number|null;push_low:number;push_high:number}
 const side=(thread:Thread,uid:number)=>thread.user_low===uid?'low':'high'
 
 // 私信：认领这个会话里还没推过的未读（推送位置记到最后一条），合并成一条。
 async function pushDmThread(env:Env,uid:number,tid:number){
  const t=now()
- const thread=await env.DB.prepare('SELECT id,user_low,user_high FROM dm_threads WHERE id=? AND ? IN (user_low,user_high)').bind(tid,uid).first<Thread>()
+ if(inUse(env,uid))return
+ const thread=await env.DB.prepare('SELECT id,user_low,user_high,push_low,push_high FROM dm_threads WHERE id=? AND ? IN (user_low,user_high)').bind(tid,uid).first<Thread>()
  if(!thread)return
- const s=side(thread,uid)
- const claimed=await env.DB.prepare(`UPDATE dm_threads SET push_${s}=last_message_id
-  WHERE id=?1 AND push_${s}<last_message_id AND read_${s}<last_message_id AND mute_${s}=0 AND last_at>?3
-  RETURNING (SELECT COUNT(*) FROM dm_messages m WHERE m.thread_id=?1 AND m.id>dm_threads.read_${s} AND m.sender_id<>?2) AS n`)
-  .bind(tid,uid,t-RECENT).first<{n:number}>()
- if(!claimed?.n)return
+ const s=side(thread,uid),previous=thread[`push_${s}`]
+ const unread=await env.DB.prepare(`SELECT COUNT(*) AS n,MAX(m.id) AS last FROM dm_threads d JOIN dm_messages m ON m.thread_id=d.id
+  WHERE d.id=?1 AND d.mute_${s}=0 AND m.sender_id<>?2 AND m.id>MAX(d.read_${s},d.push_${s}) AND m.created_at>?3`)
+  .bind(tid,uid,t-RECENT).first<{n:number;last:number}>()
+ if(!unread?.n)return
  const devices=await devicesOf(env,uid,t)
- if(!devices.length)return
- await deliverAll(env,devices,{kind:'dm',tag:'jh-dm-'+tid,url:'/dm/'+tid,badge:await badgeCount(env.DB,uid,await userKinds(env.DB,uid)),
-  body:claimed.n>1?`你有 ${claimed.n} 条新私信`:'你收到一条新私信'},t)
+ const claim=await env.DB.prepare(`UPDATE dm_threads SET push_${s}=?2 WHERE id=?1 AND push_${s}=?3 AND read_${s}<?2 AND mute_${s}=0 RETURNING id`)
+  .bind(tid,unread.last,previous).first()
+ if(!claim||!devices.length)return
+ let delivered=false
+ try{
+  delivered=await deliverAll(env,devices,{kind:'dm',tag:'jh-dm-'+tid,url:'/dm/'+tid,badge:await badgeCount(env,uid,await userKinds(env.DB,uid)),
+   body:unread.n>1?`你有 ${unread.n} 条新私信`:'你收到一条新私信'},t)
+ }finally{
+  if(!delivered)await env.DB.prepare(`UPDATE dm_threads SET push_${s}=?3 WHERE id=?1 AND push_${s}=?2`).bind(tid,unread.last,previous).run()
+ }
 }
 
 // 普通群消息：对设备选了「全部」、这个群是「所有消息」、自己不在线的成员。冷却中的记下 pending_at，冷却结束后由定时任务补一条。
 async function pushOrdinary(env:Env,gid:number,mid:number,sender:number,t:number){
  const {results}=await env.DB.prepare(`${DEVICES} AND p.scope=0 AND p.user_id<>?3
-  AND EXISTS(SELECT 1 FROM chat_members cm WHERE cm.group_id=?1 AND cm.user_id=p.user_id AND cm.notify_level=0 AND cm.last_read<?4)
-  AND NOT EXISTS(SELECT 1 FROM chat_relevance r WHERE r.message_id=?4 AND r.user_id=p.user_id)
-  AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=?1 AND b.user_id=p.user_id)`).bind(gid,t,sender,mid).all<Device>()
- const due=results.filter(d=>!inUse(env,d.user_id))
- const now_=due.filter(d=>t-d.pushed_at>=GROUP_GAP),later=due.filter(d=>t-d.pushed_at<GROUP_GAP&&d.pending_at==null)
- if(later.length)await env.DB.prepare('UPDATE web_push_subscriptions SET pending_at=?2 WHERE id IN (SELECT value FROM json_each(?1)) AND pending_at IS NULL')
-  .bind(JSON.stringify(later.map(d=>d.id)),t).run()
- if(!now_.length)return
- // 先占住冷却，并发的消息不会再推一次。
- const claimed=new Set((await env.DB.prepare(`UPDATE web_push_subscriptions SET pushed_at=?2,pending_at=NULL WHERE id IN (SELECT value FROM json_each(?1)) AND pushed_at<=?3 RETURNING id`)
-  .bind(JSON.stringify(now_.map(d=>d.id)),t,t-GROUP_GAP).all<{id:string}>()).results.map(r=>r.id))
- const badges=new Map<number,number>()
- for(const uid of new Set(now_.filter(d=>claimed.has(d.id)).map(d=>d.user_id)))badges.set(uid,await badgeCount(env.DB,uid,await userKinds(env.DB,uid)))
- await Promise.all(now_.filter(d=>claimed.has(d.id)).map(d=>deliver(env,d,{kind:'group',tag:'jh-group-message',url:'/chat/'+gid,body:'群聊有新消息',badge:badges.get(d.user_id)??0},t)))
+  AND p.user_id IN (SELECT cm.user_id FROM chat_members cm JOIN chat_messages x ON x.id=?4 AND x.group_id=cm.group_id
+   WHERE cm.group_id=?1 AND ${ordinaryMessage()})`).bind(gid,t,sender,mid).all<Device>()
+ const badges=new Map<number,Promise<number>>()
+ await pool(results.filter(d=>!inUse(env,d.user_id)),4,async device=>{
+  const args=[device.id,device.user_id,device.session_id,mid,t] as const
+  const guard='id=?1 AND user_id=?2 AND session_id=?3 AND scope=0 AND enabled=1'
+  const claim=await env.DB.prepare(`UPDATE web_push_subscriptions SET pushed_at=?5,pending_at=NULL,last_message_id=?4
+   WHERE ${guard} AND pushed_at<=?6 RETURNING id`).bind(...args,t-GROUP_GAP).first()
+  if(!claim){
+   await env.DB.prepare(`UPDATE web_push_subscriptions SET pending_at=COALESCE(pending_at,?5),last_message_id=?4
+    WHERE ${guard} AND (pending_at IS NULL OR last_message_id<?4) AND (pushed_at<>?5 OR last_message_id<>?4)`).bind(...args).run()
+   return
+  }
+  if(!badges.has(device.user_id))badges.set(device.user_id,userKinds(env.DB,device.user_id).then(k=>badgeCount(env,device.user_id,k)))
+  const ok=await deliver(env,device,{kind:'group',tag:'jh-group-message',url:'/chat/'+gid,body:'群聊有新消息',badge:await badges.get(device.user_id)!},t)
+  if(!ok)await env.DB.prepare(`UPDATE web_push_subscriptions SET pending_at=?5 WHERE ${guard} AND last_message_id=?4 AND pushed_at=?5`).bind(...args).run()
+ })
 }
 
 // 发出一条群消息后调用（不等待）。
@@ -183,9 +218,9 @@ export async function pushChatMessage(env:Env,mid:number){
 }
 
 // 发出一条私信后调用（不等待）。
-export async function pushDm(env:Env,tid:number){
+export async function pushDm(env:Env,tid:number,mid:number){
  if(!pushConfigured(env))return
- const thread=await env.DB.prepare('SELECT t.id,t.user_low,t.user_high,t.last_message_id,m.sender_id AS sender FROM dm_threads t JOIN dm_messages m ON m.id=t.last_message_id WHERE t.id=?').bind(tid).first<Thread>()
+ const thread=await env.DB.prepare('SELECT t.id,t.user_low,t.user_high,t.last_message_id,m.sender_id AS sender FROM dm_threads t JOIN dm_messages m ON m.id=?2 AND m.thread_id=t.id WHERE t.id=?1').bind(tid,mid).first<Thread>()
  if(!thread?.sender)return
  const to=thread.sender===thread.user_low?thread.user_high:thread.user_low
  if(inUse(env,to))return
@@ -200,9 +235,8 @@ export async function chatPushAway(env:Env,uid:number){
   env.DB.prepare(`SELECT DISTINCT group_id FROM chat_relevance INDEXED BY idx_chat_relevance_unseen
    WHERE user_id=?1 AND seen_at IS NULL AND pushed_at IS NULL AND created_at>?2`).bind(uid,t-RECENT).all<{group_id:number}>(),
   env.DB.prepare(`SELECT id FROM dm_threads WHERE last_at>?2 AND (
-    (user_low=?1 AND mute_low=0 AND push_low<last_message_id AND read_low<last_message_id)
-    OR (user_high=?1 AND mute_high=0 AND push_high<last_message_id AND read_high<last_message_id))
-   AND (SELECT sender_id FROM dm_messages WHERE id=last_message_id)<>?1`).bind(uid,t-RECENT).all<{id:number}>(),
+    (user_low=?1 AND mute_low=0 AND last_message_id>MAX(push_low,read_low) AND EXISTS(SELECT 1 FROM dm_messages m WHERE m.thread_id=dm_threads.id AND m.id>MAX(push_low,read_low) AND m.sender_id=user_high))
+    OR (user_high=?1 AND mute_high=0 AND last_message_id>MAX(push_high,read_high) AND EXISTS(SELECT 1 FROM dm_messages m WHERE m.thread_id=dm_threads.id AND m.id>MAX(push_high,read_high) AND m.sender_id=user_low)))`).bind(uid,t-RECENT).all<{id:number}>(),
  ])
  await Promise.all([
   ...groups.results.map(g=>merged(`${uid}:g${g.group_id}`,()=>pushRelevantGroup(env,uid,g.group_id))),
@@ -215,31 +249,37 @@ export async function runWebPush(env:Env,t:number){
  if(!pushConfigured(env))return {relevant:0,dm:0,group:0}
  const db=env.DB
  // 连续失败停用的设备到点再试；再失败会重新停用。
- await db.prepare('UPDATE web_push_subscriptions SET enabled=1 WHERE enabled=0 AND next_check_at<=?').bind(t).run()
+ await db.prepare('UPDATE web_push_subscriptions SET enabled=1 WHERE enabled=0 AND failures>=3 AND next_check_at<=?').bind(t).run()
  const [relevant,threads,pending]=await Promise.all([
   db.prepare(`SELECT DISTINCT user_id,group_id FROM chat_relevance INDEXED BY idx_chat_relevance_push
    WHERE seen_at IS NULL AND pushed_at IS NULL AND created_at>?1 AND created_at<=?2 ORDER BY created_at DESC LIMIT 500`).bind(t-RECENT,t-SETTLE).all<{user_id:number;group_id:number}>(),
-  db.prepare(`SELECT t.id,t.user_low,t.user_high,t.last_message_id,m.sender_id AS sender FROM dm_threads t INDEXED BY idx_dm_threads_last_at
-   JOIN dm_messages m ON m.id=t.last_message_id
-   WHERE t.last_at>?1 AND t.last_at<=?2 AND (
-    (m.sender_id=t.user_high AND t.mute_low=0 AND t.push_low<t.last_message_id AND t.read_low<t.last_message_id)
-    OR (m.sender_id=t.user_low AND t.mute_high=0 AND t.push_high<t.last_message_id AND t.read_high<t.last_message_id)) LIMIT 200`).bind(t-RECENT,t-SETTLE).all<Thread>(),
-  db.prepare(`SELECT p.id,p.user_id,p.pending_at FROM web_push_subscriptions p INDEXED BY idx_web_push_pending
-   WHERE p.pending_at IS NOT NULL AND p.pushed_at<=? AND p.enabled=1 LIMIT 100`).bind(t-GROUP_GAP).all<{id:string;user_id:number;pending_at:number}>(),
+  db.prepare(`SELECT t.id,t.user_low AS recipient FROM dm_threads t INDEXED BY idx_dm_threads_last_at
+   WHERE t.last_at>?1 AND t.last_at<=?2 AND t.mute_low=0 AND t.last_message_id>MAX(t.read_low,t.push_low)
+    AND EXISTS(SELECT 1 FROM dm_messages m WHERE m.thread_id=t.id AND m.id>MAX(t.read_low,t.push_low) AND m.sender_id=t.user_high AND m.created_at>?1)
+   UNION ALL SELECT t.id,t.user_high FROM dm_threads t INDEXED BY idx_dm_threads_last_at
+   WHERE t.last_at>?1 AND t.last_at<=?2 AND t.mute_high=0 AND t.last_message_id>MAX(t.read_high,t.push_high)
+    AND EXISTS(SELECT 1 FROM dm_messages m WHERE m.thread_id=t.id AND m.id>MAX(t.read_high,t.push_high) AND m.sender_id=t.user_low AND m.created_at>?1)
+   LIMIT 200`).bind(t-RECENT,t-SETTLE).all<{id:number;recipient:number}>(),
+  db.prepare(`${DEVICES} AND p.pending_at IS NOT NULL AND p.scope=0 AND p.pushed_at<=?1 ORDER BY p.pending_at LIMIT 100`)
+   .bind(t-GROUP_GAP,t).all<Device>(),
  ])
  const away=(uid:number)=>!inUse(env,uid)
  // 正在使用的账号留到离开时再推（离开时由实时连接直接触发），这里跳过。
  await pool(relevant.results.filter(r=>away(r.user_id)),4,r=>merged(`${r.user_id}:g${r.group_id}`,()=>pushRelevantGroup(env,r.user_id,r.group_id)))
- await pool(threads.results.map(x=>({x,to:x.sender===x.user_low?x.user_high:x.user_low})).filter(({to})=>away(to)),4,({x,to})=>merged(`${to}:dm${x.id}`,()=>pushDmThread(env,to,x.id)))
- // 冷却结束：冷却期间来过、现在仍未读的普通群消息补一条；人在线或已经读完就不推。
+ await pool(threads.results.filter(x=>away(x.recipient)),4,x=>merged(`${x.recipient}:dm${x.id}`,()=>pushDmThread(env,x.recipient,x.id)))
+ // 重查实际排队的消息，阅读、退群、撤回、切换账号或范围后不会再发。
  await pool(pending.results,4,async p=>{
-  const group=away(p.user_id)?await db.prepare(`SELECT cm.group_id FROM chat_members cm WHERE cm.user_id=?1 AND cm.notify_level=0
-   AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=?1)
-   AND EXISTS(SELECT 1 FROM chat_messages m WHERE m.group_id=cm.group_id AND m.id>cm.last_read AND m.created_at>=?2 AND m.deleted=0 AND m.user_id<>?1 AND ${mainStreamSql('m')})
-   LIMIT 1`).bind(p.user_id,p.pending_at).first<{group_id:number}>():null
-  const device=await db.prepare(`UPDATE web_push_subscriptions SET pending_at=NULL${group?',pushed_at=?3':''} WHERE id=?1 AND pending_at=?2 RETURNING *`)
-   .bind(p.id,p.pending_at,...group?[t]:[]).first<Device>()
-  if(group&&device)await deliver(env,device,{kind:'group',tag:'jh-group-message',url:'/chat/'+group.group_id,body:'群聊有新消息',badge:await badgeCount(db,p.user_id,await userKinds(db,p.user_id))},t)
+  const group=away(p.user_id)?await db.prepare(`SELECT x.group_id FROM chat_messages x
+   JOIN chat_members cm ON cm.group_id=x.group_id AND cm.user_id=?1
+   WHERE x.id=?2 AND x.created_at>?3 AND ${ordinaryMessage()}`).bind(p.user_id,p.last_message_id,t-RECENT).first<{group_id:number}>():null
+  const device=await db.prepare(`UPDATE web_push_subscriptions SET pending_at=NULL${group?',pushed_at=?6':''}
+   WHERE id=?1 AND session_id=?2 AND user_id=?3 AND pending_at=?4 AND last_message_id=?5 AND enabled=1 AND scope=0 RETURNING *`)
+   .bind(p.id,p.session_id,p.user_id,p.pending_at,p.last_message_id,...group?[t]:[]).first<Device>()
+  if(group&&device){
+   const ok=await deliver(env,device,{kind:'group',tag:'jh-group-message',url:'/chat/'+group.group_id,body:'群聊有新消息',badge:await badgeCount(env,p.user_id,await userKinds(db,p.user_id))},t)
+   if(!ok)await db.prepare(`UPDATE web_push_subscriptions SET pending_at=?4 WHERE id=?1 AND user_id=?2 AND session_id=?3 AND last_message_id=?5 AND pushed_at=?6 AND pending_at IS NULL AND scope=0`)
+    .bind(p.id,p.user_id,p.session_id,p.pending_at,p.last_message_id,t).run()
+  }
  })
  return {relevant:relevant.results.length,dm:threads.results.length,group:pending.results.length}
 }
