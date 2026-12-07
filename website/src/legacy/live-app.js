@@ -114,7 +114,7 @@ import { MERGE_RELATION_POLICY, assetsTables } from '../services/account-merge-e
 import { completeSignup } from '../services/accounts'
 import { authConfiguration, authRateLimit, authRequestGuard, requireAuthOpen } from '../services/auth-gate'
 import { canManage, canManageAi, findSessionUser, isChatAdmin, isFancy, isOwner, needUser, ownerNames, rateOn } from '../services/auth'
-import { CHAT_HISTORY_FLOOR, assertCurrentAccess, needMember } from '../services/chat-access'
+import { CHAT_HISTORY_FLOOR, CHAT_READ_FLOOR, CHAT_READ_SINCE, assertCurrentAccess, needHistoryReader, needMember } from '../services/chat-access'
 import { chatActivationRequired } from '../services/chat-realtime-access'
 import { readChatReplyCounts } from '../services/chat-message-hydrate'
 import { readChatPacketProjections } from '../services/chat-packet-projection'
@@ -12330,7 +12330,7 @@ async function decorateMsgsRaw(c, rows, shared) {
 		refs === "[]" ? { results: [] } : c.env.DB.prepare(`SELECT x.id, x.group_id, x.user_id, x.system_kind, x.body, x.image_key, x.media, x.created_at, x.deleted, u.username, CASE WHEN x.system_kind='chat_bot' THEN COALESCE(u.nick,u.name) ELSE u.name END AS name, u.avatar, u.is_admin, u.trust_level, u.fancy, u.deco
        FROM chat_messages x LEFT JOIN users u ON u.id = x.user_id
        WHERE x.id IN (SELECT value FROM json_each(?1))
-       AND EXISTS(SELECT 1 FROM chat_members cm WHERE cm.group_id=x.group_id AND cm.user_id=?2 AND x.created_at>=cm.joined_at AND x.id>=${CHAT_HISTORY_FLOOR})
+       AND EXISTS(SELECT 1 FROM chat_members cm WHERE cm.group_id=x.group_id AND cm.user_id=?2 AND x.created_at>=${CHAT_READ_SINCE} AND x.id>=${CHAT_READ_FLOOR})
        AND EXISTS(SELECT 1 FROM chat_messages source WHERE source.id IN (SELECT value FROM json_each(?3)) AND source.reply_to=x.id AND source.group_id=x.group_id)
        ${shared ? "AND x.created_at>=?4 AND x.id>=?5" : ""}`).bind(refs, u?.id ?? 0, ids, ...shared ? [shared.joinedAt, shared.historyFloor] : []).all(),
 		shared?.decorations?.boosts ?? c.env.DB.prepare(`SELECT b.message_id, b.text, b.user_id, b.created_at, b.ai_status, b.ai_score, u.kind, u.username, u.name, u.avatar, u.deco FROM chat_boosts b LEFT JOIN users u ON u.id = b.user_id
@@ -12842,7 +12842,7 @@ app.get("/api/chat/users", async (c) => {
 	return c.json({ users: results });
 });
 app.get("/api/chat/groups/:id/messages/:mid", async (c) => {
-	const { g } = await needMember(c, groupId(c));
+	const { g } = await needHistoryReader(c, groupId(c));
 	const raw = c.req.param("mid");
 	if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) fail(400, "消息编号无效");
 	const row = await c.env.DB.prepare(`${CHAT_SELECT} WHERE x.group_id = ? AND x.id = ? AND x.created_at>=? AND x.id>=${g.history_floor}`).bind(g.id, Number(raw), g.joined_at).first();
@@ -12852,7 +12852,7 @@ app.get("/api/chat/groups/:id/messages/:mid", async (c) => {
 	return c.json({ message });
 });
 app.get("/api/chat/groups/:id/files", async (c) => {
-	const { g } = await needMember(c, groupId(c));
+	const { g } = await needHistoryReader(c, groupId(c));
 	const before = intIn(c.req.query("before"), 1, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
 	const rows = (await c.env.DB.prepare(`SELECT x.id,x.user_id,x.media,x.created_at,u.username,u.name FROM (
     SELECT id,user_id,media,created_at FROM chat_messages INDEXED BY idx_chat_files_page
@@ -12917,7 +12917,7 @@ app.get("/api/chat/groups/:id/realtime-messages", async (c) => {
 	return c.json(view);
 });
 async function chatHistory(c, gid, realtime) {
-	const { u, g } = await needMember(c, gid);
+	const { u, g } = await needHistoryReader(c, gid);
 	const MAX = Number.MAX_SAFE_INTEGER;
 	const after = intIn(c.req.query("after"), 0, MAX, 0);
 	const before = intIn(c.req.query("before"), 0, MAX, 0);
@@ -12996,7 +12996,7 @@ async function chatHistory(c, gid, realtime) {
 	};
 }
 app.get("/api/chat/groups/:id/search", async (c) => {
-	const { g } = await needMember(c, groupId(c));
+	const { g } = await needHistoryReader(c, groupId(c));
 	const q = (c.req.query("q") ?? "").trim().slice(0, 50);
 	const who = (c.req.query("user") ?? "").trim().replace(/^@/, "").slice(0, 40);
 	const before = intIn(c.req.query("before"), 0, Number.MAX_SAFE_INTEGER, 0);
@@ -13249,13 +13249,13 @@ async function sentChatMessage(c, g, id, command, dup = false) {
 		...botSpace.has(row.id) ? { bot_space: true } : {}
 	}, ...dup ? { dup: true } : {} });
 }
-async function chatMessage(c, checkCommandUser = false) {
+async function chatMessage(c, checkCommandUser = false, member = needMember) {
 	const u = needUser(c);
 	if (checkCommandUser) assertChatCommandUser(c, u.id);
 	const id = intIn(c.req.param("id"), 0, Number.MAX_SAFE_INTEGER, 0);
 	const m = await c.env.DB.prepare(`${CHAT_SELECT} WHERE x.id = ?`).bind(id).first();
 	if (!m) fail(404, "消息不存在");
-	const { g } = await needMember(c, m.group_id);
+	const { g } = await member(c, m.group_id);
 	assertChatHistory(g, m.id, m.created_at);
 	if (m.system_kind && m.system_kind !== "chat_bot" && c.req.method !== "GET" && !(c.req.method === "DELETE" && isChatAdmin(u))) fail(400, "系统提醒不能修改或回应");
 	return {
@@ -13957,7 +13957,7 @@ app.patch("/api/chat/messages/:id", async (c) => {
 	} }));
 });
 app.get("/api/chat/messages/:id/replies", async (c) => {
-	const { m, g } = await chatMessage(c);
+	const { m, g } = await chatMessage(c, false, needHistoryReader);
 	const { results } = await c.env.DB.prepare(`SELECT x.id, x.user_id, x.system_kind, x.body, x.image_key, x.media, x.created_at AS at, u.username, u.name, u.avatar FROM chat_messages x
      LEFT JOIN users u ON u.id = x.user_id
      WHERE x.reply_to = ? AND x.group_id = ? AND x.created_at>=? AND x.id>=? AND x.deleted = 0 ORDER BY x.id LIMIT 100`).bind(m.id, m.group_id, g.joined_at, g.history_floor).all();
@@ -13974,7 +13974,7 @@ app.get("/api/chat/messages/:id/replies", async (c) => {
 	})) });
 });
 app.get("/api/chat/messages/:id/reactions", async (c) => {
-	const { m } = await chatMessage(c);
+	const { m } = await chatMessage(c, false, needHistoryReader);
 	const { results } = await c.env.DB.prepare(`SELECT r.emoji, r.created_at AS at, r.user_id, u.username, u.name, u.avatar FROM chat_reactions r LEFT JOIN users u ON u.id = r.user_id
      WHERE r.message_id = ? ORDER BY r.created_at LIMIT 500`).bind(m.id).all();
 	// 匿名群由 identity-mask 中间件按 user_id + at 换成当时的身份
@@ -14044,7 +14044,7 @@ app.post("/api/chat/messages/:id/boosts", async (c) => {
 	} });
 });
 app.get("/api/chat/groups/:id/reads", async (c) => {
-	const { g } = await needMember(c, groupId(c));
+	const { g } = await needHistoryReader(c, groupId(c));
 	const ids = String(c.req.query("ids") ?? "").split(",").map((x) => intIn(x, 1, Number.MAX_SAFE_INTEGER, 0)).filter(Boolean).slice(0, 100);
 	if (!ids.length || isAnonGroup(g.id)) return c.json({ reads: {} });
 	const { results } = await c.env.DB.prepare("SELECT id, group_id, body, deleted, created_at FROM chat_messages WHERE group_id = ? AND id IN (SELECT value FROM json_each(?)) AND created_at>=? AND id>=?").bind(g.id, JSON.stringify(ids), g.joined_at, g.history_floor).all();

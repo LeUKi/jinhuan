@@ -1,4 +1,4 @@
-import { CHAT_HISTORY_FLOOR } from './chat-access'
+import { CHAT_READ_FLOOR, CHAT_READ_SINCE } from './chat-access'
 
 type ReactionRow = { message_id: number; emoji: string; n: number; who: string; actors: string }
 type BoostRow = {
@@ -30,7 +30,7 @@ export async function readChatReplyCounts(
   const { results } = await db.prepare(`SELECT parent.id,COUNT(*) AS n
     ${CHAT_REPLIES_BY_PARENT_SQL}
     CROSS JOIN chat_members cm ON cm.group_id=parent.group_id AND cm.user_id=?2
-    WHERE x.deleted=0 AND x.created_at>=cm.joined_at AND x.id>=${CHAT_HISTORY_FLOOR}
+    WHERE x.deleted=0 AND x.created_at>=${CHAT_READ_SINCE} AND x.id>=${CHAT_READ_FLOOR}
       ${shared ? 'AND x.created_at>=?3 AND x.id>=?4' : ''}
     GROUP BY parent.id`).bind(JSON.stringify(partial), uid, ...shared ? [shared.joinedAt, shared.historyFloor] : []).all<ReplyCount>()
   return [...counts, ...results]

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { Ctx } from '../types'
 import { fail } from '../lib/http'
-import { needMember } from '../services/chat-access'
+import { needHistoryReader } from '../services/chat-access'
 
 export const chatMentions = new Hono<Ctx>()
 
@@ -15,7 +15,7 @@ const LIMIT = 50
 chatMentions.get('/api/chat/groups/:id/mentions', async c => {
   const gid = Number(c.req.param('id'))
   if (!Number.isSafeInteger(gid) || gid < 1) fail(400, '群编号无效')
-  const { u, g } = await needMember(c, gid)
+  const { u, g } = await needHistoryReader(c, gid)
   const after = Number(c.req.query('after') ?? 0)
   if (!Number.isSafeInteger(after) || after < 0) fail(400, '消息编号无效')
   const from = Math.max(after + 1, Number(g.history_floor) || 0)

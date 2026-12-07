@@ -5,7 +5,7 @@ import type { Ctx, User } from '../types'
 import { sha256 } from '../lib/crypto'
 import { now } from '../lib/time'
 import { ACTIVE_SESSION_USER_SQL, findSessionUser } from './auth'
-import { CHAT_HISTORY_FLOOR } from './chat-access'
+import { CHAT_READ_FLOOR, CHAT_READ_SINCE } from './chat-access'
 import { ANON_GROUP_IDS, ANON_HISTORY_SECONDS, seesAnonGroup } from './identity-mask'
 
 export type ChatRealtimeAuth = { userId: number; sessionId: string; host: string }
@@ -55,7 +55,7 @@ export async function getChatRealtimeAccessBatch(
   const sessions = [...new Set(auths.map(auth => auth.sessionId))]
   const t = now()
   const rows = await env.DB.prepare(`SELECT s.id AS session_id,u.id,u.role,u.is_admin,u.main_activated_at,
-    cm.joined_at,cm.realtime_epoch,${CHAT_HISTORY_FLOOR} AS history_floor
+    ${CHAT_READ_SINCE} AS joined_at,cm.realtime_epoch,${CHAT_READ_FLOOR} AS history_floor
     FROM json_each(?) requested CROSS JOIN sessions s ON s.id=requested.value CROSS JOIN users u ON u.id=s.user_id
     CROSS JOIN chat_members cm ON cm.user_id=u.id AND cm.group_id=? CROSS JOIN chat_groups g ON g.id=cm.group_id
     WHERE ${ACTIVE_SESSION_USER_SQL}

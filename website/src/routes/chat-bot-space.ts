@@ -4,7 +4,7 @@ import { fail, sameOrigin } from '../lib/http'
 import { now } from '../lib/time'
 import { isChatAdmin, isOwner } from '../services/auth'
 import { isAnonGroup } from '../services/anon-identity'
-import { assertCurrentAccess, needMember } from '../services/chat-access'
+import { assertCurrentAccess, needHistoryReader, needMember } from '../services/chat-access'
 import { botSpaceSql } from '../services/chat-bot-space'
 import { finalizeChatMessageView } from '../services/identity-mask'
 import { b33Internal, CHAT_SELECT, decorateMsgs } from '../legacy/live-app.js'
@@ -32,7 +32,7 @@ async function canManage(c: C, u: User, gid: number) {
 chatBotSpace.get('/api/chat/groups/:id/bot-space', async c => {
   c.header('Cache-Control', 'private, no-store')
   const gid = groupParam(c)
-  const { u, g } = await needMember(c, gid)
+  const { u, g } = await needHistoryReader(c, gid)
   const before = cursor(c.req.query('before')), after = cursor(c.req.query('after'))
   // 候选只从机器人账号、被标记成员和侧栏消息里找，避免为了几条机器人消息扫全群历史；最终归属仍以 botSpaceSql 为准。
   const candidates = `WITH bs_users AS (

@@ -1,7 +1,7 @@
 import {Hono} from 'hono'
 import type {Ctx,C} from '../types'
 import {needUser} from '../services/auth'
-import {CHAT_HISTORY_FLOOR} from '../services/chat-access'
+import {CHAT_READ_FLOOR,CHAT_READ_SINCE} from '../services/chat-access'
 import {fail} from '../lib/http'
 import {bilibiliLinks,socialLinks,socialCaption,webPreviewLinks,type WebPreviewLink} from '../../public/social-links.js'
 import {fetchPreview} from '../services/social-preview'
@@ -56,7 +56,7 @@ async function sourceMessage(c:C){
  const u=needUser(c),id=Number(c.req.param('id')),index=Number(c.req.query('index')||0)
  if(!Number.isSafeInteger(id)||id<=0||!Number.isInteger(index)||index<0||index>1)fail(400,'预览来源无效')
  const row=await c.env.DB.prepare(`SELECT m.body FROM chat_messages m JOIN chat_members cm ON cm.group_id=m.group_id AND cm.user_id=?
-  WHERE m.id=? AND m.deleted=0 AND (m.redpack_id IS NULL) AND m.created_at>=cm.joined_at AND m.id>=${CHAT_HISTORY_FLOOR}
+  WHERE m.id=? AND m.deleted=0 AND (m.redpack_id IS NULL) AND m.created_at>=${CHAT_READ_SINCE} AND m.id>=${CHAT_READ_FLOOR}
   AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=m.group_id AND b.user_id=cm.user_id)`).bind(u.id,id).first<{body:string}>()
  if(!row)fail(404,'来源消息已不可查看')
  return {u,body:row!.body,index}

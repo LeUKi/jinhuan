@@ -10,14 +10,26 @@ import {fail} from '../lib/http'
 export const CHAT_HISTORY_FLOOR=`COALESCE((SELECT MAX(j.id) FROM chat_messages j INDEXED BY idx_chat_msg_user
  WHERE j.user_id=cm.user_id AND j.created_at=cm.joined_at AND j.group_id=cm.group_id AND j.system_kind='join'),
  (SELECT MAX(m.id)+1 FROM chat_messages m INDEXED BY idx_chat_msg_at WHERE m.created_at=cm.joined_at AND m.group_id=cm.group_id),0)`
+// 阅读授权只作用于非匿名群，并且不会改变真实入群时间或历史消息的操作权限。
+const fullHistoryRead=`cm.full_history_read=1 AND cm.group_id NOT IN (${[...ANON_GROUP_IDS].join(',')})
+ AND NOT EXISTS (SELECT 1 FROM chat_bans ban WHERE ban.group_id=cm.group_id AND ban.user_id=cm.user_id)`
+export const CHAT_READ_SINCE=`CASE WHEN ${fullHistoryRead} THEN 0 ELSE cm.joined_at END`
+export const CHAT_READ_FLOOR=`CASE WHEN ${fullHistoryRead} THEN 0 ELSE ${CHAT_HISTORY_FLOOR} END`
 export type ChatGroup={real_joined_at?:number;id:number;name:string;is_default:number;created_at:number;joined_at:number;history_floor:number;last_read:number|null;away_from:number|null}
 export type ChatHistoryBoundary=Pick<ChatGroup,'joined_at'|'history_floor'>
 export function assertChatHistory(g:ChatHistoryBoundary,id:number,createdAt:number){
  if(createdAt<g.joined_at||id<g.history_floor)fail(404,'消息不在你的可见范围内')
 }
 export async function needMember(c:C,gid:number,_legacyJoinDefault=false){
+ return memberAccess(c,gid,false)
+}
+export async function needHistoryReader(c:C,gid:number){
+ return memberAccess(c,gid,true)
+}
+async function memberAccess(c:C,gid:number,readHistory:boolean){
  const u=needUser(c)
- const g=await c.env.DB.prepare(`SELECT g.id,g.name,g.is_default,g.created_at,cm.joined_at,cm.last_read,cm.away_from,${CHAT_HISTORY_FLOOR} AS history_floor
+ const since=readHistory?CHAT_READ_SINCE:'cm.joined_at', floor=readHistory?CHAT_READ_FLOOR:CHAT_HISTORY_FLOOR
+ const g=await c.env.DB.prepare(`SELECT g.id,g.name,g.is_default,g.created_at,${since} AS joined_at,cm.last_read,cm.away_from,${floor} AS history_floor
  FROM chat_groups g LEFT JOIN chat_members cm ON cm.group_id=g.id AND cm.user_id=? WHERE g.id=?`).bind(u.id,gid).first<ChatGroup>()
  if(!g)fail(404,'群不存在')
  if(await independentGuessRequest(c,gid)){
