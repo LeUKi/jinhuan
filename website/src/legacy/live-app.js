@@ -99,6 +99,8 @@ import { allowAutumnAsset, autumnInlineRequest, autumnMediaHeaders, autumnVisibl
 import { autumnTagListSql, hasAutumnParent, settleAutumnTags, validateAutumnTags } from '../services/autumn-tags'
 import { draw } from '../routes/draw'
 import { heroes } from '../routes/heroes'
+import { heroesRoom } from '../routes/hero-room'
+import { heroStories } from '../routes/hero-stories'
 import { botCommandInsert, deliverBotEvent, pruneBotEvents, runBotDeliveries } from '../services/chat-bots'
 import { claimNative, handleNativeGameMessage, nativeLdc, settleCompensationAwards, settlePacketDraws, settlePendingEscalationAwards } from '../routes/native-ldc'
 import { novels } from '../routes/novels'
@@ -14740,6 +14742,8 @@ app.route("/", chatPolls);
 app.route("/", chatRollcalls);
 app.route("/", draw);
 app.route("/", heroes);
+app.route("/", heroesRoom);
+app.route("/", heroStories);
 app.route("/", resources);
 app.route("/", platform);
 app.route("/", aiAdmin);
