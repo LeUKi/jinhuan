@@ -7,7 +7,7 @@ export function portraitFrame(edition) {
     const link = document.createElement('link')
     link.id = 'draw-portrait-fx-styles'
     link.rel = 'stylesheet'
-    link.href = '/draw-portrait-fx.css?v=frames1'
+    link.href = '/draw-portrait-fx.css?v=rivet1'
     document.head.append(link)
   }
   const frame = document.createElement('span')
@@ -30,6 +30,7 @@ const scenes = {
   wing: ['fold', 'drizzle', 'feather', 'gust', 'mica', 'flock'],
   drops: ['footlight', 'chime', 'drop', 'curtain', 'stageglass', 'canopy'],
   'frog-tailor': ['tailor-spark', 'tailor-rain', 'tailor-stitch', 'tailor-gauge', 'tailor-seam', 'tailor-lamps'],
+  'rivet-workshop': ['bench-led', 'bench-washer', 'bench-chalk', 'bench-lamp', 'bench-focus', 'bench-shutter'],
 }
 
 export function mountPortraitFx(host, card) {
