@@ -70,15 +70,39 @@ export function portraitInteraction(card, h, onComplete) {
       else output.textContent = `当前刻度 ${slider.value}`
     })
     area.append(h('span', null,`目标刻度 ${target}`),slider)
+  } else if (p.kind === 'pulse') {
+    let lastBeat = null
+    let contact = null
+    let lastPointerUp = -Infinity
+    const beat = () => {
+      const now = performance.now()
+      if (lastBeat !== null && now-lastBeat >= 200 && now-lastBeat <= 1000) {
+        lastBeat = null
+        flash()
+      } else {
+        lastBeat = now
+        output.textContent = '第一拍'
+      }
+    }
+    const b = button(p.action_label, e => {
+      // Keyboard and assistive technologies can activate a button without a pointer.
+      if (e.detail === 0 || performance.now()-lastPointerUp > 750) beat()
+    })
+    b.addEventListener('pointerdown', e => {
+      if (e.isPrimary && e.button === 0) contact = {id:e.pointerId, x:e.clientX, y:e.clientY}
+    })
+    b.addEventListener('pointerup', e => {
+      if (!contact || contact.id !== e.pointerId) return
+      lastPointerUp = performance.now()
+      if (Math.hypot(e.clientX-contact.x, e.clientY-contact.y) <= 10) beat()
+      contact = null
+    })
+    b.addEventListener('pointercancel', e => { if (contact?.id === e.pointerId) contact = null })
+    area.append(b)
   } else {
-    let start = null, last = null
+    let start = null
     const b = button(p.action_label, () => {
       if (p.kind === 'tap') flash()
-      if (p.kind === 'pulse') {
-        const t = performance.now()
-        if (last !== null && t-last >= 200 && t-last <= 1000) { last=null; flash() }
-        else { last=t; output.textContent='第一拍' }
-      }
     })
     if (p.kind === 'hold' || p.kind === 'swipe') {
       b.addEventListener('pointerdown', e => {

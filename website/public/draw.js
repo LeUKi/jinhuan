@@ -5,8 +5,8 @@ import { drawCardForeground, getThemeBackdropUrl, getPaperGrainDataUrl } from '/
 import { createPack3D, packThumbDataUrl, renderMiniPack } from '/draw-pack3d.js?v=20261204c'
 import { createDrawFx, TIER_COLORS, DOT_COLORS } from '/draw-fx.js?v=20261204b'
 import { avatarImage } from '/avatar-view.js?v=20261204b'
-import { portraitCollection, portraitInteraction } from '/draw-portrait.js?v=portrait6'
-import { mountPortraitFx } from '/draw-portrait-fx.js?v=portrait6'
+import { portraitCollection, portraitInteraction } from '/draw-portrait.js?v=frames1'
+import { mountPortraitFx, portraitFrame } from '/draw-portrait-fx.js?v=frames1'
 
 const TIER_KEYS = ['N', 'R', 'SR', 'SSR', 'UR']
 const TIER = { N: 0, R: 1, SR: 2, SSR: 3, UR: 4 }
@@ -263,10 +263,8 @@ function buildCardView(card, statNames, h, opts = {}) {
   if (card.custom_bg) bgEl.addEventListener('error', () => { bgEl.src = fallbackBg }, { once: true })
   portrait.append(bgEl)
   if (card.portrait) {
+    cardEl.dataset.edition = card.portrait.edition
     portrait.classList.add('dr-edition-art')
-    if (!document.getElementById('draw-portrait-fx-styles')) {
-      document.head.append(h('link',{id:'draw-portrait-fx-styles',rel:'stylesheet',href:'/draw-portrait-fx.css?v=portrait6'}))
-    }
     mountPortraitFx(portrait,card)
   }
   else {
@@ -1695,6 +1693,7 @@ export async function mountDraw(main, ctx) {
                       return img
                     })(),
                     !c.portrait && (() => { const cv = h('canvas', { 'aria-hidden': 'true' }); drawCardForeground(cv, c); return cv })(),
+                    portraitFrame(c.portrait?.edition),
                     !c.portrait && (c.theme === 'jinhuan' || c.avatar) && (() => {
                       const initial = (c.name || '欢').slice(0, 1)
                       let avNode
