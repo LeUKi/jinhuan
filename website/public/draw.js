@@ -6,7 +6,7 @@ import { createPack3D, packThumbDataUrl, renderMiniPack } from '/draw-pack3d.js?
 import { createDrawFx, TIER_COLORS, DOT_COLORS } from '/draw-fx.js?v=20261204b'
 import { avatarImage } from '/avatar-view.js?v=20261204b'
 import { portraitCollection, portraitInteraction } from '/draw-portrait.js?v=frames1'
-import { mountPortraitFx, portraitFrame } from '/draw-portrait-fx.js?v=frames1'
+import { mountPortraitFx, portraitFrame } from '/draw-portrait-fx.js?v=rivet1'
 
 const TIER_KEYS = ['N', 'R', 'SR', 'SSR', 'UR']
 const TIER = { N: 0, R: 1, SR: 2, SSR: 3, UR: 4 }

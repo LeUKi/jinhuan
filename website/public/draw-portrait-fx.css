@@ -220,4 +220,38 @@
 @keyframes dp-tailor-spool {from{clip-path:inset(0 95% 0 0)}to{clip-path:inset(0)}}
 @keyframes dp-tailor-fill {from{clip-path:inset(90% 0 0)}to{clip-path:inset(0)}}
 @keyframes dp-tailor-lantern {from{opacity:.45}to{opacity:.95;filter:drop-shadow(0 2px 3px #ffd38c)}}
+/* A bench light, missing hardware and a camera timer carry the workshop story. */
+.dp-bench-led {
+  left:7%; bottom:9%; width:5px; height:5px; border-radius:50%;
+  background:#c3e9c7; box-shadow:0 0 4px #90e5b6; animation-name:dp-breathe;
+}
+.dp-bench-washer {
+  left:7%; bottom:14%; height:4.5%; aspect-ratio:1; border-radius:50%;
+  border:2px solid #c9b28c; box-shadow:inset 0 0 0 1px #4f5553,0 1px 0 #66543b;
+  animation:dp-bench-roll 2.5s ease-out 2 both;
+}
+.dp-bench-chalk {
+  left:10%; bottom:9%; width:17%; height:5%; border-top:2px dashed #ebd8b4;
+  border-right:2px dashed #ebd8b4; border-radius:0 70% 0 0; transform:rotate(-10deg);
+  animation:dp-bench-mark 2.8s steps(8,end) 2 both;
+}
+.dp-bench-lamp {
+  left:8%; top:9%; width:18%; height:13%; transform-origin:50% 0;
+  background:linear-gradient(175deg,#ffdb864a,transparent 85%);
+  clip-path:polygon(42% 0,58% 0,100% 100%,0 100%); animation-name:dp-swing;
+}
+.dp-bench-focus {
+  right:7%; top:11%; width:12%; height:5%;
+  border-top:1px solid #cbf0df; border-right:1px solid #cbf0df;
+  animation:dp-bench-focus 3.2s ease-out 2 both;
+}
+.dp-bench-shutter {
+  right:8%; bottom:9%; width:6px; height:6px; border-radius:50%;
+  background:#f0bd87; box-shadow:0 0 6px #e9c997;
+  animation:dp-bench-timer 3.6s ease-out 2 both;
+}
+@keyframes dp-bench-roll {from{opacity:0;transform:translateX(-45%) rotate(-60deg)}to{opacity:.8;transform:none}}
+@keyframes dp-bench-mark {from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes dp-bench-focus {from{opacity:.2;transform:translate(12%,-12%)}to{opacity:.8;transform:none}}
+@keyframes dp-bench-timer {0%,45%{opacity:.2}75%{opacity:.85}100%{opacity:.45}}
 @media (prefers-reduced-motion: reduce) { .dp-motif {animation:none;opacity:.24;} }
