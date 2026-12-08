@@ -96,9 +96,7 @@ import { chatBotSpace } from '../routes/chat-bot-space'
 import { chatRollcalls } from '../routes/chat-rollcalls'
 import { allowAutumnAsset, autumnInlineRequest, autumnMediaHeaders, autumnVisibleSql, hidesAutumnPost, privateAutumnResponse, seesAutumn, setPrivateAutumnResponse } from '../services/autumn-access'
 import { autumnTagListSql, hasAutumnParent, settleAutumnTags, validateAutumnTags } from '../services/autumn-tags'
-import { dou } from '../routes/dou'
 import { draw } from '../routes/draw'
-import { runDouAuto } from '../services/dou'
 import { botCommandInsert, deliverBotEvent, pruneBotEvents, runBotDeliveries } from '../services/chat-bots'
 import { claimNative, handleNativeGameMessage, nativeLdc, settleCompensationAwards, settlePacketDraws, settlePendingEscalationAwards } from '../routes/native-ldc'
 import { novels } from '../routes/novels'
@@ -9958,6 +9956,10 @@ app.use('*',async(c,next)=>{
   const p=c.req.path;if((/^\/api\/manor(?:\/|$)/.test(p)&&p!=='/api/manor/farewell')||/^\/api\/music(?:\/|$)/.test(p))return c.json({code:'module_retired',error:p.startsWith('/api/manor')?'肥鱼庄园已下线，资产正在结算为D币。':'音乐模块已下线。'},410,{'cache-control':'no-store'});
   return next();
 });
+// 旧书签与仍然打开的游戏页使用同一个下线状态。
+app.all('/dou', c => c.text('「斗」已下线。', 410));
+app.all('/dou/*', c => c.text('「斗」已下线。', 410));
+app.all('/api/dou/*', c => c.json({code:'module_retired',error:'「斗」已下线。'}, 410));
 app.route("/", gameHub);
 app.use("*", async (c, next) => {
 	c.set("user", null);
@@ -14732,7 +14734,6 @@ app.route("/", novels);
 app.route("/", autumn);
 app.route("/", chatPolls);
 app.route("/", chatRollcalls);
-app.route("/", dou);
 app.route("/", draw);
 app.route("/", resources);
 app.route("/", platform);
@@ -38866,7 +38867,6 @@ var worker_entry_default = {
 			await cleanupAccounts(env.DB, t);
 			await pruneRelevance(env.DB, t).run().catch(() => console.error("chat_relevance_cleanup_failed"));
 			await buildMemorial(env.DB, t).catch(() => console.error("autumn_memorial_failed"));
-			await runDouAuto(env.DB, t).catch(() => console.error("dou_auto_failed"));
 			for (let batch = 0; batch < 5; batch++) {
 				const result = await settleInviteRewards(env.DB, t);
 				if (result.qualified < 200 && result.rewarded < 40) break;

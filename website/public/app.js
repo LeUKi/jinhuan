@@ -2892,7 +2892,7 @@ function renderDetail(panel, meme) {
 
 function renderActions() {
   const nav = document.getElementById('actions')
-  document.querySelectorAll('[data-nav="series"], [data-nav="road"], [data-nav="bottles"], [data-nav="autumn"], [data-nav="dou"], [data-nav="draw"]').forEach((el) => { el.hidden = !S.me; el.style.display = S.me ? '' : 'none' })
+  document.querySelectorAll('[data-nav="series"], [data-nav="road"], [data-nav="bottles"], [data-nav="autumn"], [data-nav="draw"]').forEach((el) => { el.hidden = !S.me; el.style.display = S.me ? '' : 'none' })
   const mode = themeMode(), themeLabel = '主题：' + THEME_LABELS[mode] + '；点击切换'
   const themeBtn = h('button', { class: 'btn-icon theme-btn', title: themeLabel, 'aria-label': themeLabel, onclick: toggleTheme },
     icon(THEME_ICONS[mode]))
@@ -2930,7 +2930,7 @@ function mobilePages(anchor) {
   const cur = navSection(location.pathname)
   const pages = [['wall', '图廊', 'image', '/'],
     ...(S.me ? [['series', '图集', 'apps', '/series']] : []),
-    ['chat', '群聊', 'chat', '/chat'], ...(S.me ? [['road', '社区共建', 'pen', '/road']] : []), ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['bottles', '漂流瓶', 'bottle', '/bottles']] : []), ...(S.me ? [['dou', '斗', 'sparkle', '/dou']] : []), ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['draw', '抽一下', 'sparkle', '/draw']] : []), ['novels','小说','book','/novels'], ['pets','鱼鱼谷','sparkle','/pets'], ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['autumn','死如秋叶','leaf','/autumn']] : []), ['me', '我的', 'contacts', '/me']]
+    ['chat', '群聊', 'chat', '/chat'], ...(S.me ? [['road', '社区共建', 'pen', '/road']] : []), ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['bottles', '漂流瓶', 'bottle', '/bottles']] : []), ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['draw', '抽一下', 'sparkle', '/draw']] : []), ['novels','小说','book','/novels'], ['pets','鱼鱼谷','sparkle','/pets'], ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['autumn','死如秋叶','leaf','/autumn']] : []), ['me', '我的', 'contacts', '/me']]
   const nav = h('nav', { class: 'mobile-more mobile-pages', 'aria-label': '切换页面' }, pages.map(([key, label, ic, path]) =>
     h('a', { class: 'mobile-more-item' + (cur === key ? ' on' : ''), href: path, 'data-link': '',
       'aria-current': cur === key ? 'page' : null, onclick: closePop }, icon(ic), label, key === 'chat' && chatBadge())))
@@ -3205,7 +3205,7 @@ function notifSettings(list, back) {
 function navSection(p) {
   return p === '/' || p.startsWith('/t/') || p.startsWith('/u/') ? 'wall'
     : p.startsWith('/series') || p.startsWith('/s/') ? 'series'
-      : p.startsWith('/huancai') ? 'huancai' : p.startsWith('/novels') ? 'novels' : p.startsWith('/nsfw') ? 'nsfw' : p.startsWith('/chat') || p.startsWith('/dm') ? 'chat' : p.startsWith('/road') ? 'road' : p.startsWith('/bottles') ? 'bottles' : p.startsWith('/autumn') ? 'autumn' : p.startsWith('/dou') ? 'dou' : p.startsWith('/draw') ? 'draw' : p.startsWith('/farm') ? 'farm' : p.startsWith('/pets') ? 'pets' : p.startsWith('/manor') ? 'manor' : p.startsWith('/me') ? 'me' : ''
+      : p.startsWith('/huancai') ? 'huancai' : p.startsWith('/novels') ? 'novels' : p.startsWith('/nsfw') ? 'nsfw' : p.startsWith('/chat') || p.startsWith('/dm') ? 'chat' : p.startsWith('/road') ? 'road' : p.startsWith('/bottles') ? 'bottles' : p.startsWith('/autumn') ? 'autumn' : p.startsWith('/draw') ? 'draw' : p.startsWith('/farm') ? 'farm' : p.startsWith('/pets') ? 'pets' : p.startsWith('/manor') ? 'manor' : p.startsWith('/me') ? 'me' : ''
 }
 function markNav() {
   const p = location.pathname
@@ -3221,7 +3221,7 @@ function markNav() {
   if (login) login.href = loginHref()
   const title=document.getElementById('mobile-page-title')
   if(title) {
-    title.textContent=p.startsWith('/dm')?'私信':({wall:'图廊',series:'图集',chat:'群聊',road:'社区共建',bottles:'漂流瓶',autumn:'死如秋叶',dou:'斗',draw:'抽一下',farm:'农场',pets:'鱼鱼谷',manor:'肥鱼庄园',novels:'小说',huancai:'欢彩',nsfw:'RZP',me:'我的'})[cur] || '尽欢'
+    title.textContent=p.startsWith('/dm')?'私信':({wall:'图廊',series:'图集',chat:'群聊',road:'社区共建',bottles:'漂流瓶',autumn:'死如秋叶',draw:'抽一下',farm:'农场',pets:'鱼鱼谷',manor:'肥鱼庄园',novels:'小说',huancai:'欢彩',nsfw:'RZP',me:'我的'})[cur] || '尽欢'
     title.setAttribute('aria-label', '切换页面，当前' + title.textContent)
     title.append(chatBadge('chat-badge mobile-chat-badge'))
   }
@@ -14917,15 +14917,6 @@ async function renderAutumnRoute(){
     await mountAutumn(main,{user:S.me,api,h,icon,onLeave:onPageLeave,navigate,toast,richText,avatar,fmtTime,confirm:window.siteConfirm,memeImg,makeAutumnTagPicker})
   }catch(e){if(!left)main.replaceChildren(emptyState('死如秋叶暂时打不开',e.message,e.code==='autumn_members_only'?h('a',{class:'btn','data-link':'',href:'/chat'},'打开群聊'):h('button',{class:'btn',onclick:renderAutumnRoute},'重试')))}
 }
-async function renderDouRoute(){
-  if(!S.me){main.replaceChildren(emptyState('登录后才能进入「斗」','武侠自动对战，只有自己开启的人才有角色',goHomeBtn('回首页')));return}
-  let left=false;onPageLeave(()=>{left=true});main.replaceChildren(loadingBox())
-  try{
-    if(!document.getElementById('dou-styles'))document.head.append(h('link',{id:'dou-styles',rel:'stylesheet',href:'/dou.css?v=472f7fbf'}))
-    const {mountDou}=await import('/dou.js?v=472f7fbf');if(left)return
-    await mountDou(main,{user:S.me,api,h,icon,onLeave:onPageLeave,navigate,toast,avatar,confirm:window.siteConfirm})
-  }catch(e){if(!left)main.replaceChildren(emptyState('「斗」暂时打不开',e.message,h('button',{class:'btn',onclick:renderDouRoute},'重试')))}
-}
 async function renderDrawRoute(){
   if(!S.me){main.replaceChildren(emptyState('登录后才能进入「抽一下」','手撕 3D 金属箔卡包，收集名人、二次元与尽欢群像',h('a',{class:'btn btn-primary sm',href:loginHref()},'登录')));return}
   let left=false;onPageLeave(()=>{left=true});main.replaceChildren(loadingBox())
@@ -14984,7 +14975,6 @@ const ROUTES = [
   [/^\/road$/, () => renderCommunityHub()],
   [/^\/bottles(?:\/(?:new|mine|admin|b\/\d+))?$/, () => renderBottles()],
   [/^\/autumn(?:\/.*)?$/, () => renderAutumnRoute()],
-  [/^\/dou(?:\/.*)?$/, () => renderDouRoute()],
   [/^\/draw(?:\/.*)?$/, () => renderDrawRoute()],
   [/^\/farm$/, () => renderFarmRoute()],
   [/^\/dm(?:\/(?:\d+|new\/-?\d+))?$/, () => renderDmRoute()],
@@ -15091,7 +15081,6 @@ function pageTitle(path, search) {
   if (path.startsWith('/road')) return '社区共建'
   if (path.startsWith('/bottles')) return '漂流瓶'
   if (path.startsWith('/autumn')) return '死如秋叶'
-  if (path.startsWith('/dou')) return '斗'
   if (path.startsWith('/draw')) return '抽一下'
   if (path.startsWith('/farm')) return '欢欢农场'
   if (path.startsWith('/u/')) return '@' + dec(path.slice(3))
