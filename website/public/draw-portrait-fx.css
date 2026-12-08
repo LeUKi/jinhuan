@@ -1,0 +1,70 @@
+/* Local paint on top of the illustration, underneath the card's labels. */
+.dp-motion {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint;
+  border-radius: inherit;
+  opacity: .8;
+}
+.dp-motif {
+  display: block;
+  position: absolute;
+  box-sizing: border-box;
+  color: var(--dp-color, #f1ca78);
+  animation: dp-breathe 5s ease-in-out 3 alternate both;
+}
+@keyframes dp-breathe { from {opacity: .12} to {opacity: .7} }
+@keyframes dp-spread { from {opacity: 0; transform: scale(.65)} 35% {opacity: .66} to {opacity: 0; transform: scale(1.28)} }
+@keyframes dp-glide { from {transform: translate(-12%,12%);opacity: 0} 35% {opacity:.72} to {transform: translate(14%,-16%);opacity: .1} }
+@keyframes dp-turn { from {transform: rotate(-28deg);opacity:.15} to {transform: rotate(12deg);opacity:.72} }
+@keyframes dp-swing { from {transform: rotate(-5deg)} to {transform: rotate(6deg)} }
+@keyframes dp-rise { from {opacity:0;transform:translateY(8%)} 45% {opacity:.7} to {opacity:.08;transform:translateY(-20%)} }
+@keyframes dp-sweep { from {transform:translateX(-65%);opacity:0} 45% {opacity:.55} to {transform:translateX(65%);opacity:0} }
+
+/* Tide mirror: shallow water, the race pennant, reflected moon, gilt bronze. */
+.dp-ripple, .dp-tide {
+  left: 8%; bottom: 9%; width: 36%; height: 6%; border: 1px solid #b8edfb;
+  border-radius: 50%; box-shadow: 0 0 0 3px #a7e4ed28; animation-name: dp-spread;
+}
+.dp-current { left: 0; bottom: 4%; width: 68%; height: 17%; border-top: 2px solid #d4f7ff94; border-radius: 50%; animation-name: dp-glide; }
+.dp-pennant { right: 8%; top: 5%; width: 14%; height: 13%; background: linear-gradient(130deg,#ffddd2,#c7433b 43%,transparent 76%);clip-path:polygon(0 0,100% 38%,20% 51%,6% 100%);transform-origin: top left;animation-name:dp-swing; }
+.dp-moon { right: 7%; top: 13%; width: 21%; aspect-ratio: 1; border-radius: 50%; box-shadow: inset 3px 1px 2px #fff4c6; }
+.dp-prism, .dp-spectrum, .dp-mica, .dp-stageglass { inset: 0; background: linear-gradient(116deg,transparent 42%,#86e3de33 46%,#f5e3a046 49%,#bbaaf65c 51%,transparent 54%); animation: dp-sweep 7s ease-in-out 2 both; }
+.dp-crown { inset: 13% 7%; border-radius: 50%; border: 1px solid #ffebb168; box-shadow: inset 0 0 0 4px #ffdfa023,0 0 18px #ffe5a65e;animation-name:dp-spread; }
+
+/* The chart room has brass instruments and curved maritime routes. */
+.dp-compass { left: 8%; bottom: 10%; width: 12%; aspect-ratio: 1; border-radius: 50%;border: 1px solid #f1dd92;animation-name:dp-turn; }
+.dp-compass::after { content:"";position:absolute;inset:7% 39%;background:linear-gradient(#f1d798 50%,#706348 50%);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); }
+.dp-bubble,.dp-soap { width:13%;aspect-ratio:1;border-radius:50%;right:10%;bottom:15%;border:1px solid #d0f9fb99;box-shadow:inset 2px 3px 3px #fff7,0 1px #639aa1;animation-name:dp-rise; }
+.dp-route { width:70%;height:38%;left:-9%;bottom:9%;border:2px dashed #ffcf9780;border-radius:50%;clip-path:inset(0 0 50% 0);animation-name:dp-turn; }
+.dp-tide {left:47%;bottom:19%;width:45%;border-color:#c6f7df;}
+.dp-portals {inset:0;background:radial-gradient(ellipse at 84% 25%,transparent 4%,#ffb5e780 4.4%,transparent 5.2%),radial-gradient(ellipse at 74% 16%,transparent 3%,#8eedff90 3.3%,transparent 4%),radial-gradient(ellipse at 91% 14%,transparent 3%,#ffedaa90 3.3%,transparent 4%);animation-name:dp-glide;}
+.dp-pole {right:12%;top:8%;width:20%;aspect-ratio:1;background:radial-gradient(circle,#fffbd0,transparent 29%),conic-gradient(from 40deg,transparent,#fff3bd,transparent 4%,transparent 48%,#fff4bd,transparent 54%);clip-path:polygon(50% 0,55% 43%,100% 50%,57% 56%,50% 100%,44% 57%,0 50%,44% 43%);animation-name:dp-turn;}
+
+/* The radio desk builds from a pilot lamp to a sky of tuned wheat awns. */
+.dp-dial { left: 12%;bottom:15%;width:2.8%;aspect-ratio:1;border-radius:50%;background:#ffd18a;box-shadow:0 0 9px 2px #ffc97a; }
+.dp-needle {left:12%;bottom:15%;width:14%;height:1.5px;background:#ffe9a2;transform-origin:left;animation-name:dp-turn;}
+.dp-soap {right:12%;bottom:27%;width:22%;border-color:#f5b5db;box-shadow:inset 2px 3px 3px #eee8,inset -2px -2px 3px #89eac788;}
+.dp-meters {left:4%;bottom:3%;width:38%;height:10%;background:repeating-linear-gradient(90deg,transparent 0 7%,#b8ffab99 7% 11%);clip-path:polygon(0 85%,13% 57%,24% 75%,35% 28%,43% 44%,56% 8%,68% 49%,82% 28%,100% 70%,100% 100%,0 100%);animation-name:dp-rise;}
+.dp-spectrum {background:linear-gradient(104deg,transparent 34%,#79ffe82b 40%,#f5faa848 46%,#ffb9d253 50%,transparent 54%);}
+.dp-grain {right:5%;top:8%;width:15%;height:28%;border-left:2px solid #f7d67c;background:repeating-linear-gradient(140deg,transparent 0 14%,#ffe09f94 15% 18%,transparent 19% 23%);border-radius:50% 0;transform-origin:bottom;animation-name:dp-swing;}
+
+/* Letter paper and mica follow the courier's flight. */
+.dp-fold,.dp-feather,.dp-flock {width:13%;height:7%;right:12%;top:16%;background:linear-gradient(27deg,#e8e1d0 48%,#8bacc8 49% 57%,#fff7dc 58%);clip-path:polygon(0 7%,49% 54%,100% 0,68% 73%,47% 67%,20% 98%);animation-name:dp-glide;}
+.dp-drizzle {inset:10% 0 18% 60%;background:repeating-linear-gradient(108deg,transparent 0 17%,#d4e6ff60 17.4% 17.9%,transparent 18.2% 27%);animation-name:dp-rise;}
+.dp-feather {top:30%;right:29%;width:9%;height:4%;animation-delay:-2.1s;}
+.dp-gust {left:-8%;top:29%;width:63%;height:19%;border-radius:50%;border-top:2px solid #f6f0ff96;box-shadow:0 -4px #e2eeff26;animation-name:dp-glide;}
+.dp-mica {background:linear-gradient(136deg,transparent 39%,#ace5f033 45%,#e8c3ff65 49%,transparent 53%);}
+.dp-flock {right:42%;top:11%;width:18%;height:8%;animation-duration:6s;}
+
+/* Felt stagecraft, suspended glass, silver rigging, lit umbrellas. */
+.dp-footlight {left:4%;bottom:4%;height:7%;width:90%;background:radial-gradient(ellipse at 12% 85%,#fff6ab 0 1%,#f8b26066 2%,transparent 12%),radial-gradient(ellipse at 88% 85%,#fff6ab 0 1%,#f8b26066 2%,transparent 12%);}
+.dp-chime {top:0;right:17%;width:1px;height:20%;background:#e4bd6a99;transform-origin:top;animation-name:dp-swing;}
+.dp-chime::after {content:"";position:absolute;bottom:-5px;left:-4px;width:9px;height:7px;background:linear-gradient(90deg,#8d7343,#ffdf8d,#8d7343);border-radius:5px 5px 1px 1px;}
+.dp-drop {right:12%;top:18%;width:8%;aspect-ratio: .75;background:radial-gradient(ellipse at 37% 68%,#c7f9ff,#70c7dd7a 45%,transparent 71%);clip-path:polygon(50% 0,94% 59%,96% 79%,76% 98%,29% 98%,4% 80%,10% 60%);animation-name:dp-rise;}
+.dp-curtain {inset:0;background:linear-gradient(100deg,#9e2d3180,transparent 13%),linear-gradient(260deg,#aa353844,transparent 12%);}
+.dp-stageglass {background:linear-gradient(72deg,transparent 39%,#9edefa35 45%,#fcd77652 49%,#fda3be40 51%,transparent 55%);}
+.dp-canopy {top:10%;left:5%;width:90%;height:22%;border-radius:50% 50% 0 0;background:repeating-conic-gradient(from -67deg at 50% 100%,transparent 0deg 21deg,#ffeeb082 22deg 23deg,transparent 24deg 32deg);clip-path:ellipse(49% 90% at 50% 100%);animation-name:dp-spread;}
+@media (prefers-reduced-motion: reduce) { .dp-motif {animation:none;opacity:.24;} }

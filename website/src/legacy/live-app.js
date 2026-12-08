@@ -2,6 +2,7 @@
 // 起点由 scripts/consolidate/extract-legacy.mjs 从线上 b39 包提取（2026-11-23）：线上有、但没有 TS 源码的代码，按原包顺序。
 // 提取之后这里就是正式源码（已删除音乐模块等），不要再重新生成覆盖；整理时按功能拆分，见 docs/consolidation-plan.md。
 import { assertChatHistory } from '../services/chat-access'
+import { currentDrawShare, drawSharePreview } from '../../public/draw-card-embed.js'
 import { ANON_GROUP_IDS, ANON_HISTORY_SECONDS, ANON_IDLE_SECONDS, TRUSTED_GROUP_IDS, finalizeChatMessageView, identityMaskMiddleware, inTrustedGroup, isNewbie, seesAnonGroup } from '../services/identity-mask'
 import { AnonError, SEARCHABLE_SQL, SERIES, anonRoster, anonSettings, claimCharacter, drawCharacter, unlockTheme, finishMessages, isAnonGroup, insertNewMessageMentions, mentionStatements, mentionTargets, messagePeople, realIdOf, rewriteOutgoing, senderFilter, setAnonEnabled, tagMembers } from '../services/anon-identity'
 import { accountProof } from '../services/account-binding'
@@ -12256,10 +12257,12 @@ var CHAT_PACKET_SELECT = `SELECT ${CHAT_FIELDS}
   FROM chat_redpacks p CROSS JOIN chat_messages x ON x.id=p.message_id LEFT JOIN users u ON u.id=x.user_id`;
 var BOOST_MAX = 12;
 var chatPreview = (s, n = 60) => {
+	s = drawSharePreview(s) ?? s;
 	const t = s.replace(/\[quote[^\]]*\][\s\S]*?\[\/quote\]/g, " ").replace(/\s+/g, " ").trim();
 	return t.length > n ? t.slice(0, n) + "…" : t;
 };
 var chatRefText = (s, n = 600) => {
+	s = drawSharePreview(s) ?? s;
 	const t = s.replace(/\[quote[^\]]*\][\s\S]*?\[\/quote\]/g, "").replace(/\n{3,}/g, "\n\n").trim();
 	return t.length > n ? t.slice(0, n) + "…" : t;
 };
@@ -12429,7 +12432,7 @@ async function decorateMsgsRaw(c, rows, shared) {
 			deleted: !!m.deleted,
 			system_kind: m.system_kind ?? null,
 			system_ref: m.system_ref ?? null,
-			body: m.deleted ? "" : m.body,
+			body: m.deleted ? "" : currentDrawShare(m.body),
 			image: m.deleted || expired || !m.image_key ? null : `/img/${m.image_key}`,
 			width: m.width,
 			height: m.height,
@@ -13181,7 +13184,7 @@ async function createChatMessage(c, u, g, command) {
 	let botSpace = false;
 	if ((c.req.header("content-type") ?? "").includes("multipart/form-data")) {
 		const form = await c.req.formData();
-		body = String(form.get("body") ?? "");
+		body = currentDrawShare(String(form.get("body") ?? ""));
 		botSpace = form.get("bot_space") === "1";
 		replyTo = intIn(form.get("reply_to"), 0, Number.MAX_SAFE_INTEGER, 0);
 		if (rateOn(c) && rate?.last && t - rate.last < 1) fail(429, "慢一点");
@@ -13194,7 +13197,7 @@ async function createChatMessage(c, u, g, command) {
 		};
 	} else {
 		const b = await jsonBody(c);
-		body = String(b.body ?? "");
+		body = currentDrawShare(String(b.body ?? ""));
 		botSpace = b.bot_space === true;
 		replyTo = intIn(b.reply_to, 0, Number.MAX_SAFE_INTEGER, 0);
 		const m0 = Array.isArray(b.media) ? b.media[0] : void 0;
@@ -17172,7 +17175,7 @@ var chatRetentionRoutes = (() => {
       } catch {
         return { id: m.id, unavailable: true };
       }
-      return { id: m.id, body: m.body.slice(0, 500), attachments: media.map((x) => x.kind || "image") };
+      return { id: m.id, body: (drawSharePreview(m.body) ?? m.body).slice(0, 500), attachments: media.map((x) => x.kind || "image") };
     }), next: rows.results.length > 20 && last ? `${last.saved_at}:${last.id}` : null });
   });
   chatFavorites.get("/api/chat/favorites/:id/media", async (c) => {
@@ -17230,7 +17233,7 @@ var chatRetentionRoutes = (() => {
     const fresh = await source(c, u.id, id, true);
     if (fresh.body !== m.body || fresh.media !== m.media || fresh.image_key !== m.image_key) fail(409, "\u6765\u6E90\u6D88\u606F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u6536\u85CF");
     c.header("Cache-Control", "no-store");
-    return c.json({ body: m.body, media, favorite: { id, version: await version(m) } });
+    return c.json({ body: currentDrawShare(m.body), media, favorite: { id, version: await version(m) } });
   });
 
   // src/routes/chat-stickers.ts
