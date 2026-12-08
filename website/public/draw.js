@@ -5,9 +5,6 @@ import { drawCardForeground, getThemeBackdropUrl, getPaperGrainDataUrl } from '/
 import { createPack3D, packThumbDataUrl, renderMiniPack } from '/draw-pack3d.js?v=20261204c'
 import { createDrawFx, TIER_COLORS, DOT_COLORS } from '/draw-fx.js?v=20261204b'
 import { avatarImage } from '/avatar-view.js?v=20261204b'
-import { portraitCollection, portraitInteraction } from '/draw-portrait.js?v=frames1'
-import { mountPortraitFx, portraitFrame } from '/draw-portrait-fx.js?v=solar1'
-import { finishIllustration } from '/draw-art-finish.js?v=solar1'
 
 const TIER_KEYS = ['N', 'R', 'SR', 'SSR', 'UR']
 const TIER = { N: 0, R: 1, SR: 2, SSR: 3, UR: 4 }
@@ -260,20 +257,13 @@ function buildCardView(card, statNames, h, opts = {}) {
   // 立绘：主题 WebP 底图（支持玩家自定义 bg_theme / custom_bg）+ 180×90 像素主角层（尽欢群像用真实/自定义头像）
   const portrait = h('div', { class: 'dr-portrait' })
   const fallbackBg = getThemeBackdropUrl(card.bg_theme || card.theme)
-  const bgEl = h('img', { class: 'dr-art-bg', src: card.portrait?.art || card.custom_bg || fallbackBg, alt: card.portrait ? card.title : '', draggable: 'false', decoding: 'async' })
+  const bgEl = h('img', { class: 'dr-art-bg', src: card.custom_bg || fallbackBg, alt: '', draggable: 'false', decoding: 'async' })
   if (card.custom_bg) bgEl.addEventListener('error', () => { bgEl.src = fallbackBg }, { once: true })
-  portrait.append(finishIllustration(bgEl, card.portrait))
-  if (card.portrait) {
-    cardEl.dataset.edition = card.portrait.edition
-    portrait.classList.add('dr-edition-art')
-    mountPortraitFx(portrait,card)
-  }
-  else {
-    const cv = h('canvas', { class: 'dr-art-sprite', 'aria-hidden': 'true' })
-    drawCardForeground(cv, card)
-    portrait.append(cv)
-  }
-  if (!card.portrait && (card.theme === 'jinhuan' || card.avatar)) {
+  portrait.append(
+    bgEl,
+    (() => { const cv = h('canvas', { class: 'dr-art-sprite', 'aria-hidden': 'true' }); drawCardForeground(cv, card); return cv })(),
+  )
+  if (card.theme === 'jinhuan' || card.avatar) {
     const initial = (card.name || '欢').slice(0, 1)
     let avNode
     if (card.avatar) {
@@ -337,7 +327,7 @@ function buildCardView(card, statNames, h, opts = {}) {
   const content = h('div', { class: 'dr-record-content' })
   content.append(
     h('div', { class: 'dr-name-row' },
-      h('span', { class: `dr-name-grade r-${key}` }, card.portrait?.edition_name || key),
+      h('span', { class: `dr-name-grade r-${key}` }, key),
       h('h3', { class: 'dr-name', title: card.name }, card.name),
       h('span', {
         class: 'dr-card-score',
@@ -396,20 +386,6 @@ function buildCardView(card, statNames, h, opts = {}) {
 
   stage.append(stack, pool, aura, cardEl)
   wrap.append(stage)
-  if (card.portrait) {
-    const p = card.portrait
-    const interaction = portraitInteraction(card,h,() => portrait.dispatchEvent(new Event('portrait-resonate')))
-    interaction.append(h('button',{
-      type:'button',class:'dr-edition-expand',onclick:() => {
-        const plate = h('div',{class:'dr-edition-plate'},
-          finishIllustration(h('img',{src:p.art,alt:card.title,decoding:'async'}),p))
-        mountPortraitFx(plate,card)
-        openCardSheet(card.title, h('p',null,`${p.label} · ${p.edition_name}`), plate)
-      },
-    },'查看完整卡画'))
-    wrap.append(interaction)
-  }
-
   // 鼠标倾斜：--mx 驱动全息扫光（原站 tiltCard）
   let restTimer = 0
   const resetTilt = () => {
@@ -559,6 +535,13 @@ export async function inspectDrawCardDialog(cardId, { api, h, toast }) {
     )
     requestAnimationFrame(() => fitCardText(body))
   } catch (e) {
+    if (e.code === 'hero_moved' && typeof cardId === 'string' && d.open) {
+      d.close()
+      const heroPage = '/heroes/collection?card=' + encodeURIComponent(cardId)
+      if (location.pathname === '/draw') location.replace(heroPage)
+      else location.assign(heroPage)
+      return
+    }
     body.replaceChildren(h('p', null, e.message || '卡牌读取失败'))
     toast?.(e.message, 'err')
   }
@@ -754,7 +737,7 @@ export async function mountDraw(main, ctx) {
     const replayActs = ceremony
       ? h('div', { class: 'dr-card-acts dr-ref waiting' },
           h('button', { type: 'button', class: 'dr-cta', onclick: startCeremony },
-            `↻ 重播 ${card.portrait?.edition_name || card.rarity} 抽卡演出`,
+            `↻ 重播 ${card.rarity} 抽卡演出`,
             h('span', { class: 'dr-cta-arrow arrow', 'aria-hidden': 'true' }, '↻')))
       : null
 
@@ -785,7 +768,7 @@ export async function mountDraw(main, ctx) {
     if (!groups.length) { toast('你还没有加入任何群聊', 'err'); return }
     const noteIn = h('input', { class: 'dr-note-input', maxlength: 140, placeholder: '附上一句炫耀语（选填）' })
     const box = h('div', null,
-      h('p', { style: 'margin:0 0 8px;font-size:12px;color:#7a7080' }, `将「${card.portrait?.edition_name || card.rarity} · ${card.name}（${card.score} 分）」发送到群聊：`),
+      h('p', { style: 'margin:0 0 8px;font-size:12px;color:#7a7080' }, `将「${card.rarity} · ${card.name}（${card.score} 分）」发送到群聊：`),
       noteIn,
       h('div', { class: 'dr-group-list' }, ...groups.map((g) =>
         h('button', {
@@ -832,7 +815,7 @@ export async function mountDraw(main, ctx) {
       try {
         const res = await api('/draw/gift', { method: 'POST', body: { code } })
         d.close()
-        toast(res.already ? `这个码已经领过了：${res.card.portrait?.edition_name || res.card.rarity} · ${res.card.name}` : `领取成功：${res.card.portrait?.edition_name || res.card.rarity} · ${res.card.name}`, 'ok')
+        toast(res.already ? `这个码已经领过了：${res.card.rarity} · ${res.card.name}` : `领取成功：${res.card.rarity} · ${res.card.name}`, 'ok')
         openCardView(res.card, '← 返回')
       } catch (e) {
         msg.textContent = e.message || '礼物码无效'
@@ -862,7 +845,7 @@ export async function mountDraw(main, ctx) {
       h('p', null, `传说棱镜包（保底 SSR+，UR ${l.UR}%+）：达到 Lv ${lvs} 时可在「市场」免费领取！璀璨鎏金包保底 SR+（SSR ${g.SSR}%+）。`),
       h('p', null, `防重抽机制：每次抽到对应稀有度时，优先必出尚未拥有的新卡（同包多连优先不重复），直到该卡包当前稀有度的图鉴全部集齐为止。`),
       h('p', null, `全池共享 ${catalog.pity_ssr_limit} 抽小保底（当前 ${home.player.pity_ssr}/${catalog.pity_ssr_limit}）；卡包张数（如 1 / 3 / 5 / 10 张）由卡包自身属性决定。`),
-      h('p', null, '尽欢群像收录主动入池的群友和已制作专属套卡的成员。群聊匿名设置不影响抽卡。随时可以退出，退出后旧卡隐藏人物资料与异画。群像套卡有六张，抽中该人物的 UR 时，炫彩占 75%，神圣限定异画占 25%。'),
+      h('p', null, '尽欢群像包收录主动加入的群友，每位有 N、R、SR、SSR、UR 五档共创卡面。群聊匿名设置不影响抽卡。退出后已抽到的群友卡会隐藏人物资料。'),
       h('div', { style: 'margin-top:12px;padding-top:12px;border-top:1px solid #e6decb;display:flex;align-items:center;justify-content:space-between;gap:10px' },
         h('span', { style: 'font-size:12px;color:#7a7080' }, home.player.opt_out ? '你当前不在尽欢群像卡池' : '你已加入尽欢群像卡池'),
         h('button', {
@@ -952,6 +935,13 @@ export async function mountDraw(main, ctx) {
       if (res.inventory) home.inventory = res.inventory
       refillLeft = home.player.next_refill_in || 0
       marketData = null
+      if (res.duplicate_request && !res.cards.length) {
+        busy = false
+        pack3d?.reset()
+        toast('这次开包已结算，原卡可在英雄殿的收藏中查看。', 'ok')
+        render()
+        return
+      }
       batchCards = res.cards
       batchPack = pack
       batchIdx = 0
@@ -1612,7 +1602,7 @@ export async function mountDraw(main, ctx) {
       h('section', { class: 'dr-binder' }, h('p', { role: 'status' }, '正在翻开卡册…')))
     center.replaceChildren(shell)
     try {
-      const [data, portraits] = await Promise.all([api('/draw/collection'),api('/draw/portraits')])
+      const data = await api('/draw/collection')
       if (left || tab !== 'collection') return
 
       // 参考站图鉴是按“人/卡面”去重的，我们按 theme+char_key+rarity 去重，取最高分那张做代表。
@@ -1667,10 +1657,6 @@ export async function mountDraw(main, ctx) {
 
       const section = h('section', { class: 'dr-binder' },
         h('h2', null, '图鉴'),
-        portraitCollection(portraits,h,async id => {
-          try { const detail = await api('/draw/cards/'+id); if (!left && tab==='collection') openCard(detail.card) }
-          catch (e) { toast(e.message,'err') }
-        }),
         h('p', { class: 'dr-binder-count' }, `已点亮 ${data.binder.length} 种卡面 · 当前 ${list.length} 张`),
         h('div', { class: 'dr-binder-controls' },
           h('div', { class: 'dr-binder-tabs' },
@@ -1689,13 +1675,12 @@ export async function mountDraw(main, ctx) {
                   h('span', { class: 'dr-thumb' },
                     (() => {
                       const fb = getThemeBackdropUrl(c.bg_theme || c.theme)
-                      const img = h('img', { src: c.portrait?.art || c.custom_bg || fb, alt: '', draggable: 'false' })
+                      const img = h('img', { src: c.custom_bg || fb, alt: '', draggable: 'false' })
                       if (c.custom_bg) img.addEventListener('error', () => { img.src = fb }, { once: true })
-                      return finishIllustration(img, c.portrait)
+                      return img
                     })(),
-                    !c.portrait && (() => { const cv = h('canvas', { 'aria-hidden': 'true' }); drawCardForeground(cv, c); return cv })(),
-                    portraitFrame(c.portrait?.edition),
-                    !c.portrait && (c.theme === 'jinhuan' || c.avatar) && (() => {
+                    (() => { const cv = h('canvas', { 'aria-hidden': 'true' }); drawCardForeground(cv, c); return cv })(),
+                    (c.theme === 'jinhuan' || c.avatar) && (() => {
                       const initial = (c.name || '欢').slice(0, 1)
                       let avNode
                       if (c.avatar) {
@@ -1707,7 +1692,7 @@ export async function mountDraw(main, ctx) {
                     })(),
                     h('span', { class: 'dr-portrait-meta binder-portrait-meta' },
                       h('span', { class: 'dr-serial' }, `NO. ${String(c.serial || 0).padStart(9, '0')}`),
-                      h('span', { class: `card-grade r-${c.rarity}` }, c.portrait?.edition_name || (c.is_owner_card ? '固' : c.rarity)))),
+                      h('span', { class: `card-grade r-${c.rarity}` }, c.is_owner_card ? '固' : c.rarity))),
                   h('span', { class: 'dr-binder-meta' },
                     h('strong', null, c.name),
                     h('small', null, `${c.form_label || c.title} · ${c.score} 分`))),

@@ -109,7 +109,7 @@ export async function maskJsonPeople(env: Env, viewer: Viewer, data: unknown, de
 }
 
 // 新用户不能用的接口和页面
-const NEWBIE_BLOCKED_API = ['/api/road', '/api/novels', '/api/xs', '/api/dm', '/api/users/', '/api/guess', '/api/resources', '/api/huancai', '/api/music', '/api/manor', '/api/arcade', '/api/hb', '/api/bottles', '/api/autumn', '/api/draw']
+const NEWBIE_BLOCKED_API = ['/api/road', '/api/novels', '/api/xs', '/api/dm', '/api/users/', '/api/guess', '/api/resources', '/api/huancai', '/api/music', '/api/manor', '/api/arcade', '/api/hb', '/api/bottles', '/api/autumn', '/api/draw', '/api/heroes']
 const NEWBIE_BLOCKED_PAGE = /^\/(road|autumn|novels|community-updates|music|huancai|manor|arcade|bottles|draw|dm|xs|u\/)(\/|\.html|$)/
 
 type Ctx = { req: { path: string; method: string; url: string }; env: Env & Record<string, any>; get(k: 'user' | 'chatMessageViewFinalized'): any; res: Response; json(o: unknown, s?: number): Response; redirect(u: string, s?: number): Response }

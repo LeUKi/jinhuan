@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { D1Database } from '../server/d1.mjs'
-import { testPortraits } from './test-draw-portraits.mjs'
+import { testLegacyPortraitIsolation } from './test-draw-portraits.mjs'
 
 const website = fileURLToPath(new URL('../', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'draw-test-'))
@@ -287,7 +287,7 @@ try {
   assert.equal(await raceOpen({ packId: s0.pack.id, marketSlotIdx: s0.slot_idx, useFree: false, requestId: randomUUID() }), 409)
   assert.equal(balance(erin.id), b0 - s0.pack.price); ok('货架槽位：读写之间被买走后开包失败且只扣一次')
 
-  await testPortraits({api,db,d1,login,svc,viewer:dave,website,root,origin,ok})
+  await testLegacyPortraitIsolation({api,db,d1,login,svc,viewer:dave,website,root,ok})
   console.log(`抽一下：${passed.length} 项通过\n- ` + passed.join('\n- '))
 } catch (error) {
   if (logs) console.error(logs)

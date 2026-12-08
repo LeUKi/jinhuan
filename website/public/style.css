@@ -113,7 +113,7 @@ img { display: block; max-width: 100%; }
 .me-link.on { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
 
 .search {
-  flex: 1; max-width: 400px; height: 38px; margin: 0 auto;
+  flex: 1; min-width: 0; max-width: 400px; height: 38px; margin: 0 auto;
   display: flex; align-items: center; gap: 8px; padding: 0 14px;
   background: var(--surface-2); border-radius: 999px; border: 1px solid transparent;
   transition: border-color .15s, background .15s;
@@ -2068,6 +2068,12 @@ html[data-page-hidden="true"] :is(.nh-tip, .nh-arrow) { animation-play-state: pa
 }
 
 @media(min-width:641px) and (max-width:1080px){.topbar .mainnav{flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:thin}.topbar .mainnav a{flex:none;white-space:nowrap}}
+@media(min-width:1081px){
+  .topbar .me-link .lbl{max-width:7em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar .mainnav{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+  .topbar .mainnav a{flex:none;white-space:nowrap}
+  .topbar .mainnav .on::after{bottom:1px}
+}
 /* 2026-11-05 个人中心 / 管理工具：布局优化（只加样式，不改结构；颜色都用皮肤变量，换皮肤也跟着变） */
 .me-wallet{padding:16px 20px;margin-bottom:18px;border-left-width:1px;border-radius:16px}
 .me-wallet-figures>strong{font-size:clamp(22px,3.2vw,30px)}

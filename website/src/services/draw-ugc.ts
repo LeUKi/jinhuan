@@ -1165,7 +1165,7 @@ export async function verifyAndPrepareMarketSlot(
       db.prepare(
         `UPDATE draw_market_state SET bought_json=?1,updated_at=?2
          WHERE user_id=?3 AND window_start=?4
-           AND EXISTS(SELECT 1 FROM draw_cards WHERE id=?5 AND user_id=?3)`,
+           AND EXISTS(SELECT 1 FROM draw_cards WHERE id=?5 AND user_id=?3 AND char_key NOT GLOB 'portrait:*')`,
       ).bind(nextBoughtJson, t, uid, row.window_start, firstCardId),
   }
 }
@@ -1194,7 +1194,7 @@ export async function prepareLegendLevelClaim(
       db.prepare(
         `INSERT INTO draw_market_state(user_id,window_start,slots_json,bought_json,refresh_count,claimed_legend_levels,updated_at)
          SELECT ?1,0,'[]','[]',0,json_array(?2),?3
-         WHERE EXISTS(SELECT 1 FROM draw_cards WHERE id=?4 AND user_id=?1)
+         WHERE EXISTS(SELECT 1 FROM draw_cards WHERE id=?4 AND user_id=?1 AND char_key NOT GLOB 'portrait:*')
          ON CONFLICT(user_id) DO UPDATE SET
            claimed_legend_levels=(SELECT json_group_array(v) FROM (SELECT value AS v FROM json_each(draw_market_state.claimed_legend_levels) UNION SELECT ?2 ORDER BY v)),
            updated_at=excluded.updated_at`,

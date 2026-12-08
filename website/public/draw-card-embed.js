@@ -65,10 +65,10 @@ export function drawChatCard(item, h, { onInspect, loadCard } = {}) {
   if (item.live) {
     const name = h('strong',{class:'dr-chat-name'},'尽欢群像卡')
     const meta = h('div',{class:'dr-chat-meta'},'')
+    const open = onInspect ? h('button',{type:'button',class:'dr-chat-btn',onclick:()=>onInspect(item.cardId)},'查看当前卡面')
+      : h('a',{class:'dr-chat-btn',href,'data-link':''},'查看当前卡面')
     const article = h('article',{class:'dr-chat-card','data-theme':'jinhuan'},
-      name,meta,item.note && h('p',{class:'dr-chat-note'},`「${item.note}」`),
-      onInspect ? h('button',{type:'button',class:'dr-chat-btn',onclick:()=>onInspect(item.cardId)},'查看当前卡面')
-        : h('a',{class:'dr-chat-btn',href,'data-link':''},'查看当前卡面'))
+      name,meta,item.note && h('p',{class:'dr-chat-note'},`「${item.note}」`),open)
     if (loadCard) queueMicrotask(async () => {
       if (!article.isConnected) return
       try {
@@ -76,8 +76,16 @@ export function drawChatCard(item, h, { onInspect, loadCard } = {}) {
           const fetchCard = Promise.resolve().then(() => loadCard(item.cardId)).finally(() => resolving.delete(item.cardId))
           resolving.set(item.cardId,fetchCard)
         }
-        const {card} = await resolving.get(item.cardId)
-        if (!article.isConnected || card.theme !== 'jinhuan') return
+        const detail = await resolving.get(item.cardId)
+        if (!article.isConnected) return
+        if (detail.heroMoved) {
+          name.textContent = '英雄殿 · 群像卡'
+          open.textContent = '去英雄殿看卡'
+          if (!onInspect) open.href = '/heroes/collection?card=' + encodeURIComponent(item.cardId)
+          return
+        }
+        const {card} = detail
+        if (card.theme !== 'jinhuan') return
         name.textContent = card.name+' · '+card.title
         meta.textContent = (card.portrait?.edition_name || card.rarity)+' · '+card.score+' 分'
       } catch { /* 查询失败时保留可重试的详情链接。 */ }

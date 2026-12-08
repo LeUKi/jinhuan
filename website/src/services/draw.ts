@@ -1,7 +1,6 @@
-// 「抽一下」核心业务逻辑：原子开包结算、定时免费包恢复、等级与掉率、群友共创与专属六阶套卡、社区共创卡包/卡牌、图鉴、成就与全站榜单。
+// 「抽一下」核心业务逻辑：原子开包结算、定时免费包恢复、等级与掉率、群友共创、社区共创卡包/卡牌、图鉴、成就与全站榜单。
 import { ensureCoinWallet } from '../farm/coin-packets'
 import { randHex } from '../lib/crypto'
-import { EDITION_LABEL, portraitCardsFor, portraitKey, portraitSetsFor, qualifiedPortrait, rollPortraitEdition, type Edition } from './draw-portraits'
 import {
   ACHIEVEMENTS, FREE_REFILL_CAP, FREE_REFILL_SECONDS, GENERIC_TALENTS, JINHUAN_FORMS, JINHUAN_USER_EXTRAS,
   MAX_LEVEL, MILESTONES, OWNER_TALENTS, PACK_MAP, PITY_SSR_LIMIT, RARITIES, RARITY_EXP,
@@ -101,7 +100,6 @@ export interface HydratedCard {
   motif: Motif
   bg_theme?: ThemeKey
   custom_bg?: string | null
-  portrait?: { set_key: string; edition: Edition; edition_name: string; label: string; art: string; kind: string; action_label: string; action_result: string; color: string }
   palette: [string, string, string]
   serial: number
   score: number
@@ -145,28 +143,25 @@ export async function resolveDrawOwnerIds(db: D1Database, base?: string | number
   return [...set]
 }
 
-// 主动入池的外群成员、站长，以及有明确策划绑定且仍在来源群的成员。
+// 尽欢群像卡池（审查修复）：只收录主动加入（draw_opt_in）的人，默认不加入。
+// 抽卡使用独立的入池设置。退出、被对应群封禁、停用、已合并退休的账号不进池。
+// 进池的人必须是 1 群成员；站长/群主不在 1 群时也可以主动加入。
 // ?1 = 站长 id 列表 JSON
-const CURATED = `EXISTS(SELECT 1 FROM draw_portrait_sets ps WHERE ps.user_id=u.id AND ${qualifiedPortrait})`
-const CANDIDATES = '(SELECT user_id FROM draw_opt_in UNION SELECT user_id FROM draw_portrait_sets) candidate JOIN users u ON u.id=candidate.user_id'
 const POOL_WHERE = `u.kind='user' AND u.disabled=0
+  AND EXISTS(SELECT 1 FROM draw_opt_in i WHERE i.user_id=u.id)
   AND NOT EXISTS(SELECT 1 FROM draw_opt_out o WHERE o.user_id=u.id)
+  AND NOT EXISTS(SELECT 1 FROM chat_bans cb WHERE cb.group_id=${OUTER_GROUP_ID} AND cb.user_id=u.id)
   AND NOT EXISTS(SELECT 1 FROM account_retirements ar WHERE ar.source_id=u.id)
-  AND (${CURATED} OR (EXISTS(SELECT 1 FROM draw_opt_in i WHERE i.user_id=u.id)
-    AND NOT EXISTS(SELECT 1 FROM chat_bans cb WHERE cb.group_id=${OUTER_GROUP_ID} AND cb.user_id=u.id)
-    AND (EXISTS(SELECT 1 FROM chat_members cm WHERE cm.group_id=${OUTER_GROUP_ID} AND cm.user_id=u.id) OR u.id IN (SELECT value FROM json_each(?1)))))`
+  AND (EXISTS(SELECT 1 FROM chat_members cm WHERE cm.group_id=${OUTER_GROUP_ID} AND cm.user_id=u.id) OR u.id IN (SELECT value FROM json_each(?1)))`
 
 // 在写入第一张卡的同一事务中再核对，防止抽取期间退池仍扣除背包或礼物码。
-function memberGrantGate(rows: Pick<DrawCardRow,'target_user_id'|'char_key'>[], owners: number[], firstParam: number) {
-  const members = rows.filter(c => c.target_user_id).map(c =>
-    [c.target_user_id, c.char_key.startsWith('portrait:') ? c.char_key.split(':')[1] : null])
+function memberGrantGate(rows: Pick<DrawCardRow,'target_user_id'>[], owners: number[], firstParam: number) {
+  const members = [...new Set(rows.flatMap(c => c.target_user_id ? [c.target_user_id] : []))]
   if (!members.length) return {sql:'',args:[]}
   const eligible = POOL_WHERE.replace('?1', '?'+(firstParam+1))
   return {
     sql:` AND NOT EXISTS(SELECT 1 FROM json_each(?${firstParam}) g WHERE NOT EXISTS(
-      SELECT 1 FROM users u WHERE u.id=json_extract(g.value,'$[0]') AND ${eligible}
-      AND (json_extract(g.value,'$[1]') IS NULL OR EXISTS(
-        SELECT 1 FROM draw_portrait_sets ps WHERE ps.user_id=u.id AND ps.set_key=json_extract(g.value,'$[1]') AND ${qualifiedPortrait}))))`,
+      SELECT 1 FROM users u WHERE u.id=g.value AND ${eligible}))`,
     args:[JSON.stringify(members),JSON.stringify(owners)],
   }
 }
@@ -174,7 +169,7 @@ function memberGrantGate(rows: Pick<DrawCardRow,'target_user_id'|'char_key'>[], 
 export async function loadOuterGroupPool(db: D1Database, ownerIds: number[]): Promise<SiteMemberRow[]> {
   return (await db.prepare(
     `SELECT u.id,u.username,u.name,u.nick,u.avatar,u.created_at
-     FROM ${CANDIDATES}
+     FROM draw_opt_in oi JOIN users u ON u.id=oi.user_id
      WHERE ${POOL_WHERE}
      ORDER BY u.last_seen DESC, u.id ASC LIMIT 5000`,
   ).bind(JSON.stringify(ownerIds)).all<SiteMemberRow>()).results
@@ -182,7 +177,7 @@ export async function loadOuterGroupPool(db: D1Database, ownerIds: number[]): Pr
 
 export async function countOuterGroupPool(db: D1Database, ownerIds: number[]): Promise<number> {
   const row = await db.prepare(
-    `SELECT COUNT(*) AS n FROM ${CANDIDATES} WHERE ${POOL_WHERE}`,
+    `SELECT COUNT(*) AS n FROM draw_opt_in oi JOIN users u ON u.id=oi.user_id WHERE ${POOL_WHERE}`,
   ).bind(JSON.stringify(ownerIds)).first<{ n: number }>()
   return Number(row?.n ?? 0)
 }
@@ -196,10 +191,8 @@ export async function eligiblePoolIds(db: D1Database, ids: number[], ownerIds: n
   return new Set(rows.map((r) => Number(r.id)))
 }
 
-// 卡池设置：本人明确退出优先，其次检查报名或有效策划绑定。
-export const OPTED_OUT_SQL = `SELECT 1 WHERE EXISTS(SELECT 1 FROM draw_opt_out WHERE user_id=?1)
-  OR (NOT EXISTS(SELECT 1 FROM draw_opt_in WHERE user_id=?1)
-      AND NOT EXISTS(SELECT 1 FROM draw_portrait_sets ps WHERE ps.user_id=?1 AND ${qualifiedPortrait}))`
+// 「不在卡池」：没主动加入，或明确退出过。默认不加入
+export const OPTED_OUT_SQL = 'SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM draw_opt_in WHERE user_id=?1) OR EXISTS(SELECT 1 FROM draw_opt_out WHERE user_id=?1)'
 
 export async function isDrawOptedIn(db: D1Database, uid: number): Promise<boolean> {
   return !(await db.prepare(OPTED_OUT_SQL).bind(uid).first())
@@ -636,6 +629,7 @@ async function loadMemberProfilesMap(db: D1Database, userIds: number[]): Promise
 }
 
 export async function hydrateCards(db: D1Database, rows: DrawCardRow[], ownerIds: number[]): Promise<HydratedCard[]> {
+  rows = rows.filter(row => !row.char_key.startsWith('portrait:'))
   if (!rows.length) return []
   const ownerSet = new Set(ownerIds)
   const targetIds = [...new Set(rows.map((r) => r.target_user_id).filter((id): id is number => Number.isSafeInteger(id) && id !== 0))]
@@ -644,7 +638,7 @@ export async function hydrateCards(db: D1Database, rows: DrawCardRow[], ownerIds
   const memberMap = new Map<number, SiteMemberRow>()
   let profileMap = new Map<number, MemberProfile>()
 
-  const [membersRes, profiles, customCardMap, customPackVerbs, eligible, portraits] = await Promise.all([
+  const [membersRes, profiles, customCardMap, customPackVerbs, eligible] = await Promise.all([
     targetIds.length
       ? db.prepare(
           `SELECT id,username,name,nick,avatar,created_at FROM users WHERE id IN (SELECT value FROM json_each(?))`,
@@ -654,7 +648,6 @@ export async function hydrateCards(db: D1Database, rows: DrawCardRow[], ownerIds
     loadCustomCardsByIds(db, customCardIds),
     loadCustomPackVerbs(db, customPackIds),
     eligiblePoolIds(db, targetIds, ownerIds),
-    portraitCardsFor(db, rows.filter(r => r.char_key.startsWith('portrait:')).map(r => r.char_key)),
   ])
   for (const m of membersRes.results) if (eligible.has(m.id)) memberMap.set(m.id, m)
   profileMap = profiles
@@ -696,9 +689,7 @@ export async function hydrateCards(db: D1Database, rows: DrawCardRow[], ownerIds
       }
     }
 
-    const edition = portraits.get(r.char_key)
-    if (r.theme === 'jinhuan' && (!r.target_user_id || !memberMap.has(r.target_user_id) ||
-        (r.char_key.startsWith('portrait:') && (!edition || edition.user_id !== r.target_user_id)))) {
+    if (r.theme === 'jinhuan' && !(r.target_user_id && memberMap.has(r.target_user_id))) {
       // 退出卡池、退群、被封禁或停用：旧卡只留稀有度和分数，隐藏身份与专属语录。
       const formDef = JINHUAN_FORMS[r.rarity]
       return {
@@ -735,8 +726,8 @@ export async function hydrateCards(db: D1Database, rows: DrawCardRow[], ownerIds
             ? ['#233b2e', '#3a664e', '#f2cf78']
             : [...JINHUAN_USER_PALETTES[hashSeed(r.char_key) % JINHUAN_USER_PALETTES.length]] as [string, string, string]
       const quote = fcfg?.quote || prof?.quote || (extra?.quotes?.length ? extra.quotes[r.serial % extra.quotes.length] : null)
-      const customTitle = edition?.title || fcfg?.title || prof?.title || extra?.title
-      const customBlurb = edition?.story || fcfg?.blurb || formDef.blurb
+      const customTitle = fcfg?.title || prof?.title || extra?.title
+      const customBlurb = fcfg?.blurb || formDef.blurb
       return {
         id: r.id, batch_id: r.batch_id, pack_id: r.pack_id, theme: r.theme,
         theme_name: theme?.name ?? '尽欢群像',
@@ -746,11 +737,6 @@ export async function hydrateCards(db: D1Database, rows: DrawCardRow[], ownerIds
         title: customTitle || (isOwnerCard ? `站长 · ${formDef.label}` : formDef.label),
         era: `入站 ${joinedYear} · @${m?.username ?? 'jinhuan'}`,
         blurb: customBlurb,
-        ...(edition && { portrait: {
-          set_key: edition.set_key, edition: edition.edition, edition_name: EDITION_LABEL[edition.edition],
-          label: edition.label, art: edition.art, kind: edition.kind,
-          action_label: edition.action_label, action_result: edition.action_result, color: edition.color,
-        } }),
         quote,
         avatar: fcfg?.custom_avatar || m?.avatar || null,
         username: m?.username ?? null,
@@ -805,7 +791,7 @@ export async function redeemDrawGift(
 
   const claim = await db.prepare('SELECT card_id FROM draw_gift_claims WHERE user_id=? AND code=?').bind(uid, code).first<{ card_id: string }>()
   if (claim) {
-    const rows = (await db.prepare('SELECT * FROM draw_cards WHERE id=? AND user_id=?').bind(claim.card_id, uid).all<DrawCardRow>()).results
+    const rows = (await db.prepare("SELECT * FROM draw_cards WHERE id=? AND user_id=? AND char_key NOT GLOB 'portrait:*'").bind(claim.card_id, uid).all<DrawCardRow>()).results
     if (rows.length) return { card: (await hydrateCards(db, rows, ownerIds))[0], already: true, code }
     throw new DrawGameError('这个礼物码已经领取过了', 409)
   }
@@ -845,8 +831,7 @@ export async function redeemDrawGift(
     const isOwner = def.kind === 'owner' || ownerSet.has(member.id)
     rarity = def.rarity || 'SSR'
     theme = 'jinhuan'
-    const set = (await portraitSetsFor(db, [member.id])).get(member.id)
-    charKey = set ? portraitKey(set, rollPortraitEdition(rarity, secureRandFloat)) : `user:${member.id}`
+    charKey = `user:${member.id}`
     targetUserId = member.id
     formLabel = JINHUAN_FORMS[rarity].label
     stats = makeStatsForMember(member.id, rarity)
@@ -984,7 +969,7 @@ export async function openDrawPack(
   if (cost > 0 && ownerId !== p.uid) await ensureCoinWallet(db, ownerId, p.t)
 
   // 加载已拥有图鉴，用于精确计算 NEW 与双倍经验
-  const colRows = (await db.prepare('SELECT char_key,rarity,theme FROM draw_collection WHERE user_id=?').bind(p.uid).all<{ char_key: string; rarity: Rarity; theme: ThemeKey }>()).results
+  const colRows = (await db.prepare("SELECT char_key,rarity,theme FROM draw_collection WHERE user_id=? AND char_key NOT GLOB 'portrait:*'").bind(p.uid).all<{ char_key: string; rarity: Rarity; theme: ThemeKey }>()).results
   const ownedSet = new Set(colRows.map((c) => `${c.char_key}|${c.rarity}`))
   const ownedThemes = new Set<string>(colRows.map((c) => c.theme))
   const existingAch = new Set((await db.prepare('SELECT ach_id FROM draw_achievements WHERE user_id=?').bind(p.uid).all<{ ach_id: string }>()).results.map((a) => a.ach_id))
@@ -999,12 +984,11 @@ export async function openDrawPack(
 
   let siteMembers: SiteMemberRow[] = []
   let siteProfileMap = new Map<number, MemberProfile>()
-  let portraitSets = new Map<number, string>()
   if (needJinhuan) {
     siteMembers = await loadOuterGroupPool(db, resolvedOwnerIds)
     if (siteMembers.length) {
       const ids = siteMembers.map(m => m.id)
-      ;[siteProfileMap, portraitSets] = await Promise.all([loadMemberProfilesMap(db, ids), portraitSetsFor(db, ids)])
+      siteProfileMap = await loadMemberProfilesMap(db, ids)
     }
   }
 
@@ -1044,15 +1028,7 @@ export async function openDrawPack(
   // 防重抽机制：同稀有度优先必定抽出尚未拥有的新卡（多主题包会优先挑还有未拥有卡的主题）；
   // 若该稀有度已全部集齐，则优先保证同一包内不重复；仅当池子总量小于出卡张数时才兜底允许重复。
   const batchKeys = new Set<string>()
-  const memberCollectionKey = (id: number, rar: Rarity) => {
-    const set = portraitSets.get(id)
-    if (!set) return `user:${id}|${rar}`
-    const regular = portraitKey(set, rar.toLowerCase() as Edition) + '|' + rar
-    if (rar !== 'UR') return regular
-    const special = portraitKey(set, 'special') + '|UR'
-    return [regular, special].find(k => !ownedSet.has(k) && !batchKeys.has(k)) ??
-      [regular, special].find(k => !batchKeys.has(k)) ?? regular
-  }
+  const memberCollectionKey = (id: number, rar: Rarity) => `user:${id}|${rar}`
   const pickFresh = <T>(list: T[], keyOf: (item: T) => string): T => {
     const unowned = list.filter((x) => {
       const k = keyOf(x)
@@ -1162,10 +1138,8 @@ export async function openDrawPack(
       const isOwnerCard = ownerSet.has(member.id)
       if (isOwnerCard) gainedOwnerHits++
 
-      // 卡组形式与站长身份独立；专属套卡可在 UR 档中抽到神圣异画。
       formLabel = JINHUAN_FORMS[rarity].label
-      const set = portraitSets.get(member.id)
-      charKey = set ? portraitKey(set, rollPortraitEdition(rarity, randFloat)) : `user:${member.id}`
+      charKey = `user:${member.id}`
       targetUserId = member.id
       stats = makeStatsForMember(member.id, rarity, randInt)
 
@@ -1455,14 +1429,14 @@ export async function getDrawLeaderboard(db: D1Database, ownerIds: number[]) {
     db.prepare(
       `SELECT c.*,u.username AS holder_username,u.name AS holder_name,u.nick AS holder_nick,u.avatar AS holder_avatar
        FROM draw_cards c JOIN users u ON u.id=c.user_id
-       WHERE u.disabled=0 AND u.kind='user'
+       WHERE u.disabled=0 AND u.kind='user' AND c.char_key NOT GLOB 'portrait:*'
        ORDER BY c.score DESC, CASE c.rarity WHEN 'UR' THEN 4 WHEN 'SSR' THEN 3 WHEN 'SR' THEN 2 WHEN 'R' THEN 1 ELSE 0 END DESC, c.created_at ASC
        LIMIT 30`,
     ).all<DrawCardRow & { holder_username: string; holder_name: string | null; holder_nick: string | null; holder_avatar: string | null }>(),
     db.prepare(
       `SELECT col.user_id,COUNT(*) AS unique_count,SUM(col.count) AS total_cards,u.username,u.name,u.nick,u.avatar,p.level
        FROM draw_collection col JOIN users u ON u.id=col.user_id LEFT JOIN draw_players p ON p.user_id=col.user_id
-       WHERE u.disabled=0 AND u.kind='user'
+       WHERE u.disabled=0 AND u.kind='user' AND col.char_key NOT GLOB 'portrait:*'
        GROUP BY col.user_id ORDER BY unique_count DESC, total_cards DESC LIMIT 30`,
     ).all<{ user_id: number; unique_count: number; total_cards: number; username: string; name: string | null; nick: string | null; avatar: string | null; level: number | null }>(),
     db.prepare(

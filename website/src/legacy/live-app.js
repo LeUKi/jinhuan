@@ -98,6 +98,7 @@ import { chatRollcalls } from '../routes/chat-rollcalls'
 import { allowAutumnAsset, autumnInlineRequest, autumnMediaHeaders, autumnVisibleSql, hidesAutumnPost, privateAutumnResponse, seesAutumn, setPrivateAutumnResponse } from '../services/autumn-access'
 import { autumnTagListSql, hasAutumnParent, settleAutumnTags, validateAutumnTags } from '../services/autumn-tags'
 import { draw } from '../routes/draw'
+import { heroes } from '../routes/heroes'
 import { botCommandInsert, deliverBotEvent, pruneBotEvents, runBotDeliveries } from '../services/chat-bots'
 import { claimNative, handleNativeGameMessage, nativeLdc, settleCompensationAwards, settlePacketDraws, settlePendingEscalationAwards } from '../routes/native-ldc'
 import { novels } from '../routes/novels'
@@ -14738,6 +14739,7 @@ app.route("/", autumn);
 app.route("/", chatPolls);
 app.route("/", chatRollcalls);
 app.route("/", draw);
+app.route("/", heroes);
 app.route("/", resources);
 app.route("/", platform);
 app.route("/", aiAdmin);
