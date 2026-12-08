@@ -1,4 +1,154 @@
-/* The rail has an empty centre. The four engravings share one transparent 3 × 2 atlas. */
+/* The print finish follows the illustration. The frame is a separate layer. */
+.dr-art-finish {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  --ink: #ffcf78;
+  --pearl: #fff1cc;
+}
+.dr-art-finish[data-material="water"] { --ink: #66dbea; --pearl: #d1fff7; }
+.dr-art-finish[data-material="metal"] { --ink: #e9ab58; --pearl: #eaf6ff; }
+.dr-art-finish[data-material="glass"] { --ink: #a3a9fb; --pearl: #bafff8; }
+.dr-art-finish[data-material="fabric"] { --ink: #fa9fc4; --pearl: #fff0d9; }
+.dr-art-finish[data-material="paper"] { --ink: #e6bf78; --pearl: #ffffcd; }
+.dr-edition-art > .dr-art-finish, .dr-thumb > .dr-art-finish, .dr-art-light {
+  position: absolute;
+  inset: 0;
+}
+.dr-thumb .dr-art-finish > img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.dr-art-light {
+  container-type: size;
+  overflow: hidden;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.dr-art-foil {
+  position: absolute;
+  inset: 0;
+  opacity: .39;
+  background: linear-gradient(112deg, transparent 27%, var(--ink) 42%, var(--pearl) 46%, transparent 55%) 53% 0 / 270% 100%;
+  mask-image: radial-gradient(ellipse 61% 85% at 1% 83%, #0009, transparent),
+    radial-gradient(ellipse 43% 66% at 100% 20%, #000a, transparent);
+}
+.dr-art-finish:is([data-edition="ur"],[data-edition="special"]) .dr-art-foil {
+  opacity: .65;
+  background-image: linear-gradient(112deg, transparent 23%, #ad7fc8 33%, #599bd0 38%, #9ae1ce 43%, #f6cf88 48%, #eb93bd 55%, transparent 63%);
+}
+.dr-art-finish[data-edition="special"] .dr-art-foil {
+  opacity: .8;
+  background-image: linear-gradient(127deg, transparent 23%, #817bd3 33%, #69e2d3 42%, #fff0bf 48%, #cd82ae 55%, transparent 63%),
+    radial-gradient(ellipse at 12% 82%, #508a9e, transparent 46%);
+}
+.dr-art-plane {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100cqw, calc(100cqh * var(--art-ratio, .666667)));
+  aspect-ratio: var(--art-ratio, .666667);
+  transform: translate(-50%, -50%);
+}
+.dr-art-gleam {
+  position: absolute;
+  width: 14%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+}
+.dr-art-gleam::before, .dr-art-gleam::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: .62;
+}
+.dr-art-gleam::before {
+  background: radial-gradient(ellipse, var(--pearl) 0 3%, var(--ink) 9%, transparent 59%);
+}
+.dr-art-finish[data-material="water"] .dr-art-gleam::before {
+  background: radial-gradient(ellipse 49% 14%, transparent 41%, var(--pearl) 49%, var(--ink) 55%, transparent 67%);
+}
+.dr-art-finish[data-material="metal"] .dr-art-gleam::before {
+  background: radial-gradient(ellipse 40% 6% at 50% 50%, white, var(--pearl) 16%, var(--ink) 48%, transparent),
+    radial-gradient(ellipse 32% 32%, #fff4bc8c, transparent);
+  rotate: -18deg;
+}
+.dr-art-finish[data-material="glass"] .dr-art-gleam::before {
+  background: conic-gradient(from -35deg, transparent 12%, #8ad8ff88 18%, transparent 31%, transparent 51%, #ebbeffad 60%, transparent 71%),
+    radial-gradient(ellipse, white, transparent 18%);
+  mask-image: radial-gradient(ellipse, black 5%, transparent 66%);
+}
+.dr-art-finish[data-material="fabric"] .dr-art-gleam::before,
+.dr-art-finish[data-material="paper"] .dr-art-gleam::before {
+  background: repeating-linear-gradient(145deg, transparent 0 3px, var(--pearl) 4px, transparent 5px);
+  mask-image: radial-gradient(ellipse 55% 24%, black, transparent 74%);
+}
+.dr-art-gleam::after { opacity: 0; }
+.dr-art-finish:is([data-edition="ur"],[data-edition="special"]) .dr-art-gleam::after {
+  opacity: .7;
+  inset: 18%;
+  background: linear-gradient(40deg, #79c7ef 10%, var(--pearl) 43%, #fff 54%, #e4a6f0 83%);
+  clip-path: polygon(50% 6%, 54% 43%, 92% 50%, 55% 54%, 50% 92%, 45% 55%, 8% 50%, 45% 45%);
+}
+.dr-art-finish[data-edition="special"] .dr-art-gleam::after {
+  inset: 7%;
+  filter: drop-shadow(0 0 2px var(--ink));
+  clip-path: polygon(50% 0, 53% 40%, 69% 28%, 60% 45%, 100% 50%, 60% 53%, 72% 69%, 54% 59%, 50% 100%, 47% 60%, 30% 74%, 40% 54%, 0 50%, 40% 46%, 28% 29%, 46% 40%);
+}
+.dr-art-echo {
+  position: absolute;
+  inset: -22%;
+  opacity: .27;
+  background: radial-gradient(ellipse, transparent 42%, var(--pearl) 47%, #87e4e1a8 51%, transparent 56%);
+}
+.dr-art-finish[data-material="water"] .dr-art-echo { inset: 18% -45%; }
+.dr-art-finish[data-material="metal"] .dr-art-echo { inset: 3% -34%; rotate: -18deg; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.dr-edition-art,.dr-edition-plate) .dr-art-foil {
+    animation: dr-print-pass 5.4s ease-in-out 2 both;
+  }
+  :is(.dr-edition-art,.dr-edition-plate) .dr-art-gleam::before {
+    animation: dr-print-reflect 3.8s ease-in-out calc(var(--order) * 390ms) 3 both;
+  }
+  :is(.dr-edition-art,.dr-edition-plate) .dr-art-finish:is([data-edition="ur"],[data-edition="special"]) .dr-art-gleam::after {
+    animation: dr-print-glint 3.8s ease-in-out calc(var(--order) * 390ms) 3 both;
+  }
+  :is(.dr-edition-art,.dr-edition-plate) .dr-art-finish[data-edition="special"] .dr-art-gleam::before {
+    animation-name: dr-print-bloom;
+  }
+  :is(.dr-edition-art,.dr-edition-plate) .dr-art-echo {
+    animation: dr-print-echo 3.8s ease-out calc(var(--order) * 390ms) 3 both;
+  }
+}
+@keyframes dr-print-pass {
+  0% { background-position: 90% 0; }
+  74% { background-position: 12% 0; }
+  100% { background-position: 53% 0; }
+}
+@keyframes dr-print-reflect {
+  0%, 100% { opacity: .35; transform: scale(.85); }
+  47% { opacity: .95; transform: scale(1.12); }
+}
+@keyframes dr-print-glint {
+  0%, 100% { opacity: .29; transform: rotate(-12deg) scale(.67); }
+  50% { opacity: .96; transform: rotate(10deg) scale(1.05); }
+}
+@keyframes dr-print-bloom {
+  0%, 100% { opacity: .37; transform: scale(.72); }
+  40% { opacity: 1; transform: scale(1.35); }
+  69% { opacity: .66; transform: scale(.94); }
+}
+@keyframes dr-print-echo {
+  0%, 38% { opacity: 0; transform: scale(.5); }
+  56% { opacity: .64; }
+  88% { opacity: 0; transform: scale(1.4); }
+  100% { opacity: .27; transform: scale(1); }
+}
+
+/* The rail has an empty centre. The first five editions share a corner atlas. */
 .dr-edition[data-action="pulse"] button { touch-action: manipulation; }
 .dr-edition-frame {
   position: absolute;
@@ -63,7 +213,7 @@
   --keyline: #e2d3fc;
   --engraving: 100% 0%;
 }
-/* SSR: engraved brass and garnet. UR: angular dichroic crystal. Special: sunburst and carved ivory. */
+/* SSR: engraved brass and garnet. UR: angular dichroic crystal. */
 :is(.dr-edition-frame, .dr-card)[data-edition="ssr"] {
   --rail: clamp(3px, 1.7cqmin, 9px);
   --material: repeating-linear-gradient(50deg, #b98840 0 3px, #f9df8e 3px 4px, #b98b45 4px 6px, #63411d 6px 7px);
@@ -77,11 +227,11 @@
   --engraving: 50% 100%;
 }
 :is(.dr-edition-frame, .dr-card)[data-edition="special"] {
-  --rail: clamp(3.5px, 2.35cqmin, 12px);
-  --material: repeating-linear-gradient(105deg, #80521e 0 2px, #f1d797 2px 5px, #fff7d7 5px 7px, #ac803f 7px 8px);
-  --keyline: #ffe7ad;
-  --corner: min(18cqi, 25cqb, 94px);
-  --engraving: 100% 100%;
+  --rail: clamp(4px, 2.35cqmin, 13px);
+  --material: repeating-linear-gradient(122deg,transparent 0 5px,#fff4c24d 5px 6px,transparent 6px 10px),
+    linear-gradient(135deg,#322b55 0%,#b79359 9%,#fff2c8 18%,#9cbdce 25%,#455179 34%,#d1b377 44%,#fff4cf 50%,#b3e5e9 58%,#6c6993 68%,#cdae73 81%,#fff0c5 90%,#4d4266 100%);
+  --keyline: #faf0ce;
+  --corner: min(22cqi, 32cqb, 112px);
 }
 .dr-edition-frame:is([data-edition="ssr"], [data-edition="ur"], [data-edition="special"])::after {
   box-shadow: 0 0 0 1px #291f32a6;
@@ -103,11 +253,85 @@
   padding: clamp(4px, 1.25vmin, 11px);
   background: #292532;
 }
+.dr-edition-plate:has(> .dr-edition-frame[data-edition="special"]) {
+  padding: clamp(12px, 2.8vmin, 26px) clamp(6px, 1.6vmin, 14px) clamp(9px, 2.05vmin, 19px);
+  background: linear-gradient(135deg,#212038,#433b53 36%,#1a293c 75%,#30283a);
+}
+.dr-edition-frame[data-edition="special"]::after {
+  box-shadow: inset 0 0 0 1px #24253d, 0 0 0 1px #44324b, 0 0 0 3px #f4d598a6;
+}
+.dr-edition-frame[data-edition="special"] .dr-frame-corner {
+  background: url('/draw-ref/portrait-sacred-corner.webp') center / contain no-repeat;
+}
+.dr-sacred-crown, .dr-sacred-seal {
+  position: absolute;
+  left: 50%;
+  z-index: 2;
+  display: block;
+  transform: translateX(-50%);
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+.dr-sacred-crown {
+  top: 0;
+  width: min(49cqi, 63cqb, 242px);
+  aspect-ratio: 3 / 1;
+  background-image: url('/draw-ref/portrait-sacred-crown.webp'),
+    radial-gradient(ellipse 29% 37% at 50% 55%, #f0fffade, #87cee168 43%, #9d9ae332 65%, transparent);
+  filter: drop-shadow(0 1px 1px #19213d) drop-shadow(0 0 2px #c8f5ffbd);
+}
+.dr-sacred-seal {
+  bottom: 0;
+  width: min(30cqi, 43cqb, 145px);
+  aspect-ratio: 24 / 7;
+  background-image: url('/draw-ref/portrait-sacred-plinth.webp');
+  filter: drop-shadow(0 0 1px #c6f9ffb8);
+}
+.dr-sacred-left-clasp, .dr-sacred-right-clasp {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  width: clamp(5px, 2.6cqmin, 14px);
+  height: 12%;
+  transform: translateY(-50%);
+  clip-path: polygon(50% 0, 68% 28%, 100% 50%, 68% 72%, 50% 100%, 32% 72%, 0 50%, 32% 28%);
+  background: conic-gradient(from 32deg, #fff6d5, #c6b4e9, #365583, #9ce6e2, #fcf2cf, #a98551, #fff6d5);
+}
+.dr-sacred-left-clasp {left:0}
+.dr-sacred-right-clasp {right:0}
+.dr-thumb .dr-sacred-crown {width:46cqi}
+.dr-thumb .dr-sacred-seal {width:24cqi}
+.dr-sacred-glint {
+  position: absolute;
+  inset: 0;
+  padding: var(--rail);
+  border-radius: inherit;
+  opacity: 0;
+  mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000);
+  mask-composite: exclude;
+  background: linear-gradient(115deg, transparent 35%, #d3f8ff80 44%, #fff6d5ef 49%, #ead1fd80 54%, transparent 64%) -110% 0 / 260% 100%;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .dr-edition-plate > .dr-edition-frame:is([data-edition="ur"], [data-edition="special"])::before {
+  .dr-edition-plate > .dr-edition-frame[data-edition="ur"]::before {
     background-size: 180% 100%;
     animation: dr-frame-reflect 4s ease-in-out 2 alternate;
   }
+  :is(.dr-edition-art,.dr-edition-plate) > .dr-edition-frame .dr-sacred-glint {
+    animation:dr-sacred-edge-light 3.2s ease-in-out 2;
+  }
+  :is(.dr-edition-art,.dr-edition-plate) > .dr-edition-frame .dr-sacred-crown {
+    animation:dr-sacred-coronation 1.4s cubic-bezier(.18,.7,.25,1);
+  }
+}
+@keyframes dr-sacred-coronation {
+  from {transform:translate(-50%,-17%) scale(.93);opacity:.4}
+  to {transform:translate(-50%,0) scale(1);opacity:1}
+}
+@keyframes dr-sacred-edge-light {
+  0% {opacity:0;background-position:105% 0}
+  22%,70% {opacity:.9}
+  100% {opacity:0;background-position:-75% 0}
 }
 @keyframes dr-frame-reflect {
   from { background-position: 0% 50%; }
