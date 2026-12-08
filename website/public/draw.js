@@ -1,10 +1,12 @@
 // 「抽一下」前端主模块：照 100bcards.com 的最终版「白桌面 + 印刷卡纸」重做卡面、卡包与分级演出。
 // 结构/动效移植点：卡牌 cqi 排版与 reveal-0..4、SSR 星光、UR 虹彩/全息膜、卡堆与左右滑动、WebGL 卡包撕口。
-import { serializeDrawCard } from '/draw-card-embed.js?v=20261204b'
+import { serializeDrawCard } from '/draw-card-embed.js?v=portrait6'
 import { drawCardForeground, getThemeBackdropUrl, getPaperGrainDataUrl } from '/draw-art.js?v=20261204c'
 import { createPack3D, packThumbDataUrl, renderMiniPack } from '/draw-pack3d.js?v=20261204c'
 import { createDrawFx, TIER_COLORS, DOT_COLORS } from '/draw-fx.js?v=20261204b'
 import { avatarImage } from '/avatar-view.js?v=20261204b'
+import { portraitCollection, portraitInteraction } from '/draw-portrait.js?v=portrait6'
+import { mountPortraitFx } from '/draw-portrait-fx.js?v=portrait6'
 
 const TIER_KEYS = ['N', 'R', 'SR', 'SSR', 'UR']
 const TIER = { N: 0, R: 1, SR: 2, SSR: 3, UR: 4 }
@@ -257,13 +259,22 @@ function buildCardView(card, statNames, h, opts = {}) {
   // 立绘：主题 WebP 底图（支持玩家自定义 bg_theme / custom_bg）+ 180×90 像素主角层（尽欢群像用真实/自定义头像）
   const portrait = h('div', { class: 'dr-portrait' })
   const fallbackBg = getThemeBackdropUrl(card.bg_theme || card.theme)
-  const bgEl = h('img', { class: 'dr-art-bg', src: card.custom_bg || fallbackBg, alt: '', draggable: 'false', decoding: 'async' })
+  const bgEl = h('img', { class: 'dr-art-bg', src: card.portrait?.art || card.custom_bg || fallbackBg, alt: card.portrait ? card.title : '', draggable: 'false', decoding: 'async' })
   if (card.custom_bg) bgEl.addEventListener('error', () => { bgEl.src = fallbackBg }, { once: true })
-  portrait.append(
-    bgEl,
-    (() => { const cv = h('canvas', { class: 'dr-art-sprite', 'aria-hidden': 'true' }); drawCardForeground(cv, card); return cv })(),
-  )
-  if (card.theme === 'jinhuan' || card.avatar) {
+  portrait.append(bgEl)
+  if (card.portrait) {
+    portrait.classList.add('dr-edition-art')
+    if (!document.getElementById('draw-portrait-fx-styles')) {
+      document.head.append(h('link',{id:'draw-portrait-fx-styles',rel:'stylesheet',href:'/draw-portrait-fx.css?v=portrait6'}))
+    }
+    mountPortraitFx(portrait,card)
+  }
+  else {
+    const cv = h('canvas', { class: 'dr-art-sprite', 'aria-hidden': 'true' })
+    drawCardForeground(cv, card)
+    portrait.append(cv)
+  }
+  if (!card.portrait && (card.theme === 'jinhuan' || card.avatar)) {
     const initial = (card.name || '欢').slice(0, 1)
     let avNode
     if (card.avatar) {
@@ -327,7 +338,7 @@ function buildCardView(card, statNames, h, opts = {}) {
   const content = h('div', { class: 'dr-record-content' })
   content.append(
     h('div', { class: 'dr-name-row' },
-      h('span', { class: `dr-name-grade r-${key}` }, key),
+      h('span', { class: `dr-name-grade r-${key}` }, card.portrait?.edition_name || key),
       h('h3', { class: 'dr-name', title: card.name }, card.name),
       h('span', {
         class: 'dr-card-score',
@@ -386,6 +397,19 @@ function buildCardView(card, statNames, h, opts = {}) {
 
   stage.append(stack, pool, aura, cardEl)
   wrap.append(stage)
+  if (card.portrait) {
+    const p = card.portrait
+    const interaction = portraitInteraction(card,h,() => portrait.dispatchEvent(new Event('portrait-resonate')))
+    interaction.append(h('button',{
+      type:'button',class:'dr-edition-expand',onclick:() => {
+        const plate = h('div',{class:'dr-edition-plate'},
+          h('img',{src:p.art,alt:card.title,decoding:'async'}))
+        mountPortraitFx(plate,card)
+        openCardSheet(card.title, h('p',null,`${p.label} · ${p.edition_name}`), plate)
+      },
+    },'查看完整卡画'))
+    wrap.append(interaction)
+  }
 
   // 鼠标倾斜：--mx 驱动全息扫光（原站 tiltCard）
   let restTimer = 0
@@ -511,7 +535,7 @@ function urMotes() {
 
 export async function inspectDrawCardDialog(cardId, { api, h, toast }) {
   if (!document.getElementById('draw-styles')) {
-    document.head.append(h('link', { id: 'draw-styles', rel: 'stylesheet', href: '/draw.css?v=20261204g' }))
+    document.head.append(h('link', { id: 'draw-styles', rel: 'stylesheet', href: '/draw.css?v=portrait6' }))
   }
   if (!document.getElementById('draw-ref-styles')) {
     document.head.append(h('link', { id: 'draw-ref-styles', rel: 'stylesheet', href: '/draw-ref.css?v=20261203f' }))
@@ -731,7 +755,7 @@ export async function mountDraw(main, ctx) {
     const replayActs = ceremony
       ? h('div', { class: 'dr-card-acts dr-ref waiting' },
           h('button', { type: 'button', class: 'dr-cta', onclick: startCeremony },
-            `↻ 重播 ${card.rarity} 抽卡演出`,
+            `↻ 重播 ${card.portrait?.edition_name || card.rarity} 抽卡演出`,
             h('span', { class: 'dr-cta-arrow arrow', 'aria-hidden': 'true' }, '↻')))
       : null
 
@@ -762,7 +786,7 @@ export async function mountDraw(main, ctx) {
     if (!groups.length) { toast('你还没有加入任何群聊', 'err'); return }
     const noteIn = h('input', { class: 'dr-note-input', maxlength: 140, placeholder: '附上一句炫耀语（选填）' })
     const box = h('div', null,
-      h('p', { style: 'margin:0 0 8px;font-size:12px;color:#7a7080' }, `将「${card.rarity} · ${card.name}（${card.score} 分）」发送到群聊：`),
+      h('p', { style: 'margin:0 0 8px;font-size:12px;color:#7a7080' }, `将「${card.portrait?.edition_name || card.rarity} · ${card.name}（${card.score} 分）」发送到群聊：`),
       noteIn,
       h('div', { class: 'dr-group-list' }, ...groups.map((g) =>
         h('button', {
@@ -809,7 +833,7 @@ export async function mountDraw(main, ctx) {
       try {
         const res = await api('/draw/gift', { method: 'POST', body: { code } })
         d.close()
-        toast(res.already ? `这个码已经领过了：${res.card.rarity} · ${res.card.name}` : `领取成功：${res.card.rarity} · ${res.card.name}`, 'ok')
+        toast(res.already ? `这个码已经领过了：${res.card.portrait?.edition_name || res.card.rarity} · ${res.card.name}` : `领取成功：${res.card.portrait?.edition_name || res.card.rarity} · ${res.card.name}`, 'ok')
         openCardView(res.card, '← 返回')
       } catch (e) {
         msg.textContent = e.message || '礼物码无效'
@@ -834,14 +858,14 @@ export async function mountDraw(main, ctx) {
     const lvs = (catalog.legend_claim_levels || [5, 10, 15, 20]).join(' / ')
     openModal('概率、市场与卡包共创规则', h('div', { style: 'font-size:13px;line-height:1.75' },
       h('p', { style: 'margin-top:0' }, `当前 ${home.player.level} 级基础掉率：N ${r.N}% · R ${r.R}% · SR ${r.SR}% · SSR ${r.SSR}% · UR ${r.UR}%（升级永久提升高稀有度掉率）。`),
-      h('p', null, `全明星基础包（定时免费领 / 200 D币直购）：大混池收录官方全主题、外群实名群友以及所有社区共创卡牌！每 ${Math.round(catalog.refill_seconds / 60)} 分钟自动恢复 1 包（上限 ${catalog.free_cap} 包）。`),
+      h('p', null, `全明星基础包（定时免费领 / 200 D币直购）：大混池收录官方全主题、外群入池群友以及所有社区共创卡牌！每 ${Math.round(catalog.refill_seconds / 60)} 分钟自动恢复 1 包（上限 ${catalog.free_cap} 包）。`),
       h('p', null, `随机 6 包集市：每 ${mMin} 分钟自动轮换 6 款预制与社区共创卡包，每槽位每轮限购 1 次；也可花 ${mCost} D币立即换新货架。`),
       h('p', null, `传说棱镜包（保底 SSR+，UR ${l.UR}%+）：达到 Lv ${lvs} 时可在「市场」免费领取！璀璨鎏金包保底 SR+（SSR ${g.SSR}%+）。`),
       h('p', null, `防重抽机制：每次抽到对应稀有度时，优先必出尚未拥有的新卡（同包多连优先不重复），直到该卡包当前稀有度的图鉴全部集齐为止。`),
       h('p', null, `全池共享 ${catalog.pity_ssr_limit} 抽小保底（当前 ${home.player.pity_ssr}/${catalog.pity_ssr_limit}）；卡包张数（如 1 / 3 / 5 / 10 张）由卡包自身属性决定。`),
-      h('p', null, `尽欢群像与卡包工坊：只收录主动加入卡池、且没有在 1 群开匿名的群友，默认不加入；随时可以退出，退出后已抽出的旧卡也会隐藏你的名字和头像。前往「创意工坊」可配置自己的 N~UR 卡面、新建/复制二创卡包。`),
+      h('p', null, '尽欢群像收录主动入池的群友和已制作专属套卡的成员。群聊匿名设置不影响抽卡。随时可以退出，退出后旧卡隐藏人物资料与异画。群像套卡有六张，抽中该人物的 UR 时，炫彩占 75%，神圣限定异画占 25%。'),
       h('div', { style: 'margin-top:12px;padding-top:12px;border-top:1px solid #e6decb;display:flex;align-items:center;justify-content:space-between;gap:10px' },
-        h('span', { style: 'font-size:12px;color:#7a7080' }, home.player.opt_out ? '你当前不在尽欢群像卡池（默认不加入）' : '你已加入尽欢群像卡池'),
+        h('span', { style: 'font-size:12px;color:#7a7080' }, home.player.opt_out ? '你当前不在尽欢群像卡池' : '你已加入尽欢群像卡池'),
         h('button', {
           type: 'button', class: 'dr-sub-btn', style: 'box-shadow:inset 0 0 0 1px #d9cdb6;padding:6px 12px',
           onclick: async () => {
@@ -1445,7 +1469,7 @@ export async function mountDraw(main, ctx) {
           h('div', { class: 'dr-mkt-hero-top' },
             h('strong', null, basicP.name),
             h('span', { class: 'dr-mkt-chip is-mix' }, '大混池 · 社区共创全收录')),
-          h('p', { class: 'dr-mkt-hero-desc' }, '官方全主题 + 外群实名群友 + 全站所有社区投稿卡牌均可抽出！'),
+          h('p', { class: 'dr-mkt-hero-desc' }, '官方全主题 + 外群入池群友 + 全站所有社区投稿卡牌均可抽出！'),
           h('div', { class: 'dr-mkt-hero-meta' },
             h('span', null, `背包已有 ×${basicOwned}`),
             h('span', null, freeCnt >= home.player.free_cap ? '定时免费包已满' : `下次免费 +1：${fmtCountdown(refillLeft)}`)),
@@ -1589,7 +1613,7 @@ export async function mountDraw(main, ctx) {
       h('section', { class: 'dr-binder' }, h('p', { role: 'status' }, '正在翻开卡册…')))
     center.replaceChildren(shell)
     try {
-      const data = await api('/draw/collection')
+      const [data, portraits] = await Promise.all([api('/draw/collection'),api('/draw/portraits')])
       if (left || tab !== 'collection') return
 
       // 参考站图鉴是按“人/卡面”去重的，我们按 theme+char_key+rarity 去重，取最高分那张做代表。
@@ -1644,6 +1668,10 @@ export async function mountDraw(main, ctx) {
 
       const section = h('section', { class: 'dr-binder' },
         h('h2', null, '图鉴'),
+        portraitCollection(portraits,h,async id => {
+          try { const detail = await api('/draw/cards/'+id); if (!left && tab==='collection') openCard(detail.card) }
+          catch (e) { toast(e.message,'err') }
+        }),
         h('p', { class: 'dr-binder-count' }, `已点亮 ${data.binder.length} 种卡面 · 当前 ${list.length} 张`),
         h('div', { class: 'dr-binder-controls' },
           h('div', { class: 'dr-binder-tabs' },
@@ -1662,12 +1690,12 @@ export async function mountDraw(main, ctx) {
                   h('span', { class: 'dr-thumb' },
                     (() => {
                       const fb = getThemeBackdropUrl(c.bg_theme || c.theme)
-                      const img = h('img', { src: c.custom_bg || fb, alt: '', draggable: 'false' })
+                      const img = h('img', { src: c.portrait?.art || c.custom_bg || fb, alt: '', draggable: 'false' })
                       if (c.custom_bg) img.addEventListener('error', () => { img.src = fb }, { once: true })
                       return img
                     })(),
-                    (() => { const cv = h('canvas', { 'aria-hidden': 'true' }); drawCardForeground(cv, c); return cv })(),
-                    (c.theme === 'jinhuan' || c.avatar) && (() => {
+                    !c.portrait && (() => { const cv = h('canvas', { 'aria-hidden': 'true' }); drawCardForeground(cv, c); return cv })(),
+                    !c.portrait && (c.theme === 'jinhuan' || c.avatar) && (() => {
                       const initial = (c.name || '欢').slice(0, 1)
                       let avNode
                       if (c.avatar) {
@@ -1679,7 +1707,7 @@ export async function mountDraw(main, ctx) {
                     })(),
                     h('span', { class: 'dr-portrait-meta binder-portrait-meta' },
                       h('span', { class: 'dr-serial' }, `NO. ${String(c.serial || 0).padStart(9, '0')}`),
-                      h('span', { class: `card-grade r-${c.rarity}` }, c.is_owner_card ? '固' : c.rarity))),
+                      h('span', { class: `card-grade r-${c.rarity}` }, c.portrait?.edition_name || (c.is_owner_card ? '固' : c.rarity)))),
                   h('span', { class: 'dr-binder-meta' },
                     h('strong', null, c.name),
                     h('small', null, `${c.form_label || c.title} · ${c.score} 分`))),
@@ -1964,10 +1992,10 @@ export async function mountDraw(main, ctx) {
           ? avatarImage(h, data.me.avatar, data.me.name, 46, 'dr-mine-av')
           : h('span', { class: 'dr-mine-av-ph' }, (data.me.name || '欢').slice(0, 1))
         const poolStatus = data.me.opt_out
-          ? '未加入尽欢群像卡池（默认不加入，加入后其他人才能抽到你）'
+          ? '目前不参与尽欢群像抽取'
           : data.me.in_outer_pool
             ? (data.me.is_owner ? '站长 / 群主 · 已在群像卡池中' : '已在群像卡池中')
-            : '已选择加入，但暂未进池（需在 1 群且没有开匿名）'
+            : '已选择加入，但暂未进池（需保有对应群成员资格且账号可用）'
 
         const optBtn = h('button', {
           type: 'button',
@@ -2625,7 +2653,7 @@ export async function mountDraw(main, ctx) {
           const poolChecks = h('div', { class: 'dr-ws-checks' },
             h('label', { class: 'dr-ws-chk' },
               h('input', { type: 'checkbox', checked: draft.include_jinhuan, onchange: (e) => { draft.include_jinhuan = e.currentTarget.checked } }),
-              h('span', null, '包含外群实名群友池')),
+              h('span', null, '包含外群入池群友池')),
             ...staticThemeOpts.map((th) => h('label', { class: 'dr-ws-chk' },
               h('input', {
                 type: 'checkbox', checked: draft.base_themes.includes(th.key),
@@ -3435,9 +3463,9 @@ export async function mountDraw(main, ctx) {
       } else if (mineTab === 'submit') {
         const searchIn = h('input', {
           class: 'dr-mine-input', value: mineQuery,
-          placeholder: '搜索外群实名群友昵称或用户名（匿名群友不会出现）…',
+          placeholder: '搜索已入池群友的昵称或用户名…',
         })
-        const listBox = h('div', { class: 'dr-mine-members' }, h('span', { class: 'dr-mine-hint' }, '正在读取外群实名群友…'))
+        const listBox = h('div', { class: 'dr-mine-members' }, h('span', { class: 'dr-mine-hint' }, '正在读取外群入池群友…'))
         const formBox = h('div', { class: 'dr-mine-subform' })
 
         const renderSubForm = () => {
@@ -3563,7 +3591,7 @@ export async function mountDraw(main, ctx) {
             if (left || tab !== 'mine' || mineTab !== 'submit') return
             const list = res.members || []
             if (!list.length) {
-              listBox.replaceChildren(h('span', { class: 'dr-mine-hint' }, '没有搜到匹配的外群实名群友'))
+              listBox.replaceChildren(h('span', { class: 'dr-mine-hint' }, '没有搜到匹配的外群入池群友'))
               return
             }
             listBox.replaceChildren(...list.map((m) =>

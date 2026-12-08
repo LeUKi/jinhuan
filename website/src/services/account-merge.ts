@@ -51,7 +51,7 @@ export async function completeAccountMerge(db:D1Database,input:MergeInput){
  for(const table of ['coin52_ledger','farm_migrations','coin52_wallets','farm_saves'])
   add(`DELETE FROM ${table} WHERE user_id=? AND ${gate}`,[b])
  // 抽卡的「清除」关联：卡池开关、卡面配置、集市货架随源账号删除；别人抽到的源账号卡改为隐藏卡面；投稿两头都删
- for(const table of ['draw_opt_out','draw_opt_in','draw_member_profiles','draw_market_state'])
+ for(const table of ['draw_opt_out','draw_opt_in','draw_member_profiles','draw_market_state','draw_portrait_sets'])
   add(`DELETE FROM ${table} WHERE user_id=? AND ${gate}`,[b])
  add(`DELETE FROM draw_member_submissions WHERE (author_user_id=? OR target_user_id=?) AND ${gate}`,[b,b])
  add(`UPDATE draw_cards SET target_user_id=NULL WHERE target_user_id=? AND ${gate}`,[b])

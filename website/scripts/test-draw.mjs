@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { D1Database } from '../server/d1.mjs'
+import { testPortraits } from './test-draw-portraits.mjs'
 
 const website = fileURLToPath(new URL('../', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'draw-test-'))
@@ -97,8 +98,10 @@ try {
 
   for (const u of [alice, bob]) await api('/draw/opt-out', 200, { user: u, method: 'PUT', body: { on: false } })
   const pool = (await api('/draw/pool-members?q=draw', 200, { user: dave })).members.map(m => m.username)
-  assert.deepEqual(pool, ['draw-alice'], '只有主动加入且没开匿名的人；站长没加入也不进池'); ok('卡池：主动加入 + 排除匿名（含站长）')
-  assert.equal((await api('/draw/my-profile', 200, { user: bob })).me.in_outer_pool, false); ok('匿名群友看到自己未进池')
+  assert.deepEqual(pool.sort(), ['draw-alice','draw-bob']); ok('主动报名的群友均进池，未报名的站长和群友不进池')
+  assert.equal((await api('/draw/my-profile', 200, { user: bob })).me.in_outer_pool, true)
+  await api('/draw/opt-out', 200, { user: bob, method: 'PUT', body: { on: true } })
+  db.prepare('INSERT INTO anon_members(group_id,user_id,anon,changed_at) VALUES(1,?,1,unixepoch())').run(alice.id)
 
   // ---------- 隐私：旧卡随本人状态隐藏 ----------
   const gift = await api('/draw/gift', 200, { user: dave, method: 'POST', body: { code: 'HUANHUAN' } })
@@ -111,9 +114,13 @@ try {
   assert.ok(!JSON.stringify(c).includes('draw-alice')); ok('退出后旧卡隐藏名字/头像/用户名/天赋')
   await api('/draw/opt-out', 200, { user: alice, method: 'PUT', body: { on: false } })
   assert.equal((await seen()).target_user_id, alice.id)
-  db.prepare('INSERT INTO anon_members(group_id,user_id,anon,changed_at) VALUES(1,?,1,unixepoch())').run(alice.id)
-  assert.equal((await seen()).name, '尽欢群友'); ok('1 群开匿名后旧卡同样隐藏')
+  const visible = await seen()
   db.prepare('UPDATE anon_members SET anon=0 WHERE user_id=?').run(alice.id)
+  assert.deepEqual(await seen(), visible)
+  db.prepare('UPDATE anon_members SET anon=1 WHERE user_id=?').run(alice.id)
+  assert.deepEqual(await seen(), visible)
+  assert.equal((await api('/draw/cards/' + cardId, 200, { user: erin })).card.target_user_id, alice.id)
+  ok('匿名时可获卡，切换匿名不改变旧卡、头像、天赋或晒卡详情')
 
   const other = await api('/draw/cards/' + cardId, 200, { user: erin })
   assert.equal(other.holder, null); assert.equal(other.card.batch_id, '')
@@ -134,7 +141,7 @@ try {
   assert.equal((await call('/draw/my-profile', { user: dave, method: 'PUT', body: { target_user_id: alice.id, forms: {} } })).status, 403); ok('不能改别人的卡面')
 
   assert.equal((await call('/draw/submissions', { user: dave, method: 'POST', body: { target_user_id: carol.id, kind: 'quote', content: '写没加入的人' } })).status, 404)
-  assert.equal((await call('/draw/submissions', { user: dave, method: 'POST', body: { target_user_id: bob.id, kind: 'quote', content: '写匿名的人' } })).status, 404); ok('不能给未加入 / 匿名的人投稿')
+  assert.equal((await call('/draw/submissions', { user: dave, method: 'POST', body: { target_user_id: bob.id, kind: 'quote', content: '已明确退出的人' } })).status, 404); ok('不能给未加入或明确退出的人投稿')
   const sub = (await api('/draw/submissions', 200, { user: dave, method: 'POST', body: { target_user_id: alice.id, kind: 'title', content: '早睡冠军'.repeat(10) } })).submission
   assert.equal(sub.content.length, 18); ok('投稿长度截断')
   assert.equal((await call(`/draw/submissions/${sub.id}/review`, { user: owner, method: 'POST', body: { action: 'approve' } })).status, 403); ok('站长不能替本人采纳')
@@ -280,6 +287,7 @@ try {
   assert.equal(await raceOpen({ packId: s0.pack.id, marketSlotIdx: s0.slot_idx, useFree: false, requestId: randomUUID() }), 409)
   assert.equal(balance(erin.id), b0 - s0.pack.price); ok('货架槽位：读写之间被买走后开包失败且只扣一次')
 
+  await testPortraits({api,db,d1,login,svc,viewer:dave,website,root,origin,ok})
   console.log(`抽一下：${passed.length} 项通过\n- ` + passed.join('\n- '))
 } catch (error) {
   if (logs) console.error(logs)

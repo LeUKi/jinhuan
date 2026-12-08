@@ -77,7 +77,7 @@ export interface ThemeDef {
 }
 
 export const THEMES: readonly ThemeDef[] = [
-  { key: 'jinhuan', name: '尽欢群像', short: '尽欢', tagline: '外群实名群友全员集结，每人拥有 N~UR 五档共创形态', color: '#1b6d55', accent: '#e2b150', bg: ['#0e2b24', '#1d5342'], actionVerb: '草饲' },
+  { key: 'jinhuan', name: '尽欢群像', short: '尽欢', tagline: '群友共创卡面与专属六阶套卡，一起收进图鉴', color: '#1b6d55', accent: '#e2b150', bg: ['#0e2b24', '#1d5342'], actionVerb: '草饲' },
   { key: 'china', name: '华夏群星', short: '华夏', tagline: '上下五千年风流人物，文韬武略一包打尽', color: '#9c2d2d', accent: '#e5b961', bg: ['#2b1012', '#611d20'] },
   { key: 'world', name: '世界先贤', short: '先贤', tagline: '科学、艺术与帝国的星辰人物志', color: '#2b5078', accent: '#d9b56e', bg: ['#101f33', '#234266'] },
   { key: 'tech', name: '硅谷与代码', short: '极客', tagline: '图灵机到人工智能的传奇缔造者', color: '#146b7d', accent: '#5be6d0', bg: ['#091e26', '#144452'] },
@@ -154,7 +154,7 @@ export const PACKS: readonly PackDef[] = [
   },
   {
     id: 'theme-jinhuan', name: '尽欢群像包', badge: '站内专属 · 草饲',
-    desc: '只出尽欢外群实名群友！含站长在内全员均享 N~UR 五档共创形态。',
+    desc: '抽取尽欢群像。专属套卡含普通、稀有、史诗、传说、炫彩和神圣六张独立卡面。',
     price: 400, count: 1, theme: 'jinhuan', tier: 'theme', ratePreset: 'normal',
     colors: ['#164d3d', '#0b261f', '#ebd07e'], actionVerb: '草饲',
   },

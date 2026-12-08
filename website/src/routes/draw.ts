@@ -4,6 +4,7 @@ import type { Ctx } from '../types'
 import { needUser } from '../services/auth'
 import { boundedJson, fail, sameOrigin } from '../lib/http'
 import { now } from '../lib/time'
+import { portraitArt, portraitBook, portraitCardsFor, SPECIAL_UR_RATE } from '../services/draw-portraits'
 import { ensureCoinWallet } from '../farm/coin-packets'
 import {
   ACHIEVEMENTS, FREE_REFILL_CAP, FREE_REFILL_SECONDS, JINHUAN_FORMS, LEGEND_CLAIM_LEVELS,
@@ -13,7 +14,7 @@ import {
 } from '../services/draw-data'
 import {
   DrawGameError, OPTED_OUT_SQL, STATIC_TOTAL_BY_THEME, claimDrawMilestone, computeFreeRefill, countOuterGroupPool,
-  countPendingSubmissions, createDrawSubmission, ensureDrawPlayer, formatPlayerView, getDrawLeaderboard,
+  countPendingSubmissions, createDrawSubmission, eligiblePoolIds, ensureDrawPlayer, formatPlayerView, getDrawLeaderboard,
   getMyDrawProfile, hydrateCards, openDrawPack, redeemDrawGift, resolveDrawOwnerIds, reviewDrawSubmission,
   saveDrawMemberProfile, searchOuterPoolMembers, withdrawDrawSubmission, type DrawCardRow,
 } from '../services/draw'
@@ -133,6 +134,15 @@ draw.post('/api/draw/claim-milestone', async (c) => {
 })
 
 // 个人图鉴 + 卡牌列表
+draw.get('/api/draw/portraits', async c =>
+  c.json({cards:await portraitBook(c.env.DB, needUser(c).id), special_ur_rate:SPECIAL_UR_RATE}))
+
+draw.get('/api/draw/portraits/:set/:edition/art', async c => {
+  const bytes = await portraitArt(c.env.DB, c.req.param('set'), c.req.param('edition'))
+  if (!bytes) return fail(404, '卡图不存在')
+  return new Response(new Uint8Array(bytes), {headers:{'content-type':'image/webp','cache-control':'private, no-store'}})
+})
+
 draw.get('/api/draw/collection', async (c) => {
   const u = needUser(c), db = c.env.DB, ownerIds = await resolveDrawOwnerIds(db, c.env.ADMIN_USER_IDS)
   const theme = c.req.query('theme') || ''
@@ -146,13 +156,24 @@ draw.get('/api/draw/collection', async (c) => {
 
   const [cardsRaw, colRows] = await Promise.all([
     db.prepare(`SELECT * FROM draw_cards WHERE ${where.join(' AND ')} ORDER BY favorite DESC, score DESC, created_at DESC LIMIT 200`).bind(...args).all<DrawCardRow>(),
-    db.prepare('SELECT theme,char_key,rarity,count,best_score,best_card_id,first_at,last_at FROM draw_collection WHERE user_id=? ORDER BY last_at DESC').bind(u.id).all<{
+    db.prepare(`SELECT dc.theme,dc.char_key,dc.rarity,dc.count,dc.best_score,dc.best_card_id,dc.first_at,dc.last_at,c.target_user_id
+      FROM draw_collection dc LEFT JOIN draw_cards c ON c.id=dc.best_card_id WHERE dc.user_id=? ORDER BY dc.last_at DESC`).bind(u.id).all<{
+      target_user_id: number | null;
       theme: string; char_key: string; rarity: string; count: number; best_score: number; best_card_id: string; first_at: number; last_at: number
     }>(),
   ])
+  const memberIds = colRows.results.flatMap(c => c.theme==='jinhuan' && c.target_user_id ? [c.target_user_id] : [])
+  const [eligible, visiblePortraits] = await Promise.all([
+    eligiblePoolIds(db, memberIds, ownerIds),
+    portraitCardsFor(db, colRows.results.filter(c => c.char_key.startsWith('portrait:')).map(c => c.char_key)),
+  ])
   return c.json({
     cards: await hydrateCards(db, cardsRaw.results, ownerIds),
-    binder: colRows.results,
+    binder: colRows.results.map(({target_user_id,...c}) => {
+      const hidden = c.theme === 'jinhuan' && (!target_user_id || !eligible.has(target_user_id)
+        || (c.char_key.startsWith('portrait:') && visiblePortraits.get(c.char_key)?.user_id !== target_user_id))
+      return hidden ? {...c, char_key:'user:hidden'} : c
+    }),
   })
 })
 
@@ -216,7 +237,7 @@ draw.put('/api/draw/opt-out', async (c) => {
   sameOrigin(c)
   const u = needUser(c), b = await boundedJson(c, 128)
   if (typeof b.on !== 'boolean') fail(400, '参数无效')
-  // 审查修复：群像卡池改为本人主动加入（draw_opt_in），默认不加入；on=true 表示退出
+  // 明确退出优先于报名和策划名单，重新加入时清除退出标记。
   const db = c.env.DB, t = now()
   if (b.on) {
     await db.batch([
@@ -261,7 +282,7 @@ draw.put('/api/draw/my-profile', async (c) => {
   }
 })
 
-// 搜索外群（group_id=1）非匿名在池群友（供「给群友投稿」选择目标）
+// 搜索外群（group_id=1）已入池群友（供「给群友投稿」选择目标）
 draw.get('/api/draw/pool-members', async (c) => {
   const u = needUser(c), q = c.req.query('q') || ''
   const ownerIds = await resolveDrawOwnerIds(c.env.DB, c.env.ADMIN_USER_IDS)
@@ -269,7 +290,7 @@ draw.get('/api/draw/pool-members', async (c) => {
   return c.json({ members })
 })
 
-// 给外群实名群友投稿梗/语录/称号（对方确认后生效）
+// 给外群入池群友投稿梗/语录/称号（对方确认后生效）
 draw.post('/api/draw/submissions', async (c) => {
   sameOrigin(c)
   const u = needUser(c), b = await boundedJson(c, 1024)
