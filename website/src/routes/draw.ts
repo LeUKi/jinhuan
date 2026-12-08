@@ -4,7 +4,7 @@ import type { Ctx } from '../types'
 import { needUser } from '../services/auth'
 import { boundedJson, fail, sameOrigin } from '../lib/http'
 import { now } from '../lib/time'
-import { portraitArt, portraitBook, portraitCardsFor, SPECIAL_UR_RATE } from '../services/draw-portraits'
+import { heroCardVisible } from '../services/heroes'
 import { ensureCoinWallet } from '../farm/coin-packets'
 import {
   ACHIEVEMENTS, FREE_REFILL_CAP, FREE_REFILL_SECONDS, JINHUAN_FORMS, LEGEND_CLAIM_LEVELS,
@@ -76,9 +76,9 @@ draw.get('/api/draw/home', async (c) => {
   const [wallet, opt, recentRaw, achs, colSummary, memberCount, pendingSubCount, inventory] = await Promise.all([
     db.prepare('SELECT balance FROM coin52_wallets WHERE user_id=?').bind(u.id).first<{ balance: number }>(),
     db.prepare(OPTED_OUT_SQL).bind(u.id).first(),
-    db.prepare('SELECT * FROM draw_cards WHERE user_id=? ORDER BY created_at DESC, batch_idx DESC LIMIT 12').bind(u.id).all<DrawCardRow>(),
+    db.prepare("SELECT * FROM draw_cards WHERE user_id=? AND char_key NOT GLOB 'portrait:*' ORDER BY created_at DESC, batch_idx DESC LIMIT 12").bind(u.id).all<DrawCardRow>(),
     db.prepare('SELECT ach_id,got_at FROM draw_achievements WHERE user_id=? ORDER BY got_at DESC').bind(u.id).all<{ ach_id: string; got_at: number }>(),
-    db.prepare('SELECT theme,COUNT(*) AS unique_count,SUM(count) AS total_count FROM draw_collection WHERE user_id=? GROUP BY theme').bind(u.id).all<{ theme: string; unique_count: number; total_count: number }>(),
+    db.prepare("SELECT theme,COUNT(*) AS unique_count,SUM(count) AS total_count FROM draw_collection WHERE user_id=? AND char_key NOT GLOB 'portrait:*' GROUP BY theme").bind(u.id).all<{ theme: string; unique_count: number; total_count: number }>(),
     countOuterGroupPool(db, ownerIds),
     countPendingSubmissions(db, u.id),
     getPackInventory(db, u.id),
@@ -134,21 +134,12 @@ draw.post('/api/draw/claim-milestone', async (c) => {
 })
 
 // 个人图鉴 + 卡牌列表
-draw.get('/api/draw/portraits', async c =>
-  c.json({cards:await portraitBook(c.env.DB, needUser(c).id), special_ur_rate:SPECIAL_UR_RATE}))
-
-draw.get('/api/draw/portraits/:set/:edition/art', async c => {
-  const bytes = await portraitArt(c.env.DB, c.req.param('set'), c.req.param('edition'))
-  if (!bytes) return fail(404, '卡图不存在')
-  return new Response(new Uint8Array(bytes), {headers:{'content-type':'image/webp','cache-control':'private, no-store'}})
-})
-
 draw.get('/api/draw/collection', async (c) => {
   const u = needUser(c), db = c.env.DB, ownerIds = await resolveDrawOwnerIds(db, c.env.ADMIN_USER_IDS)
   const theme = c.req.query('theme') || ''
   const rarity = c.req.query('rarity') || ''
   const fav = c.req.query('fav') === '1'
-  const where = ['user_id=?1']
+  const where = ['user_id=?1', "char_key NOT GLOB 'portrait:*'"]
   const args: unknown[] = [u.id]
   if (theme) { args.push(theme); where.push(`theme=?${args.length}`) }
   if (rarity) { args.push(rarity); where.push(`rarity=?${args.length}`) }
@@ -157,21 +148,17 @@ draw.get('/api/draw/collection', async (c) => {
   const [cardsRaw, colRows] = await Promise.all([
     db.prepare(`SELECT * FROM draw_cards WHERE ${where.join(' AND ')} ORDER BY favorite DESC, score DESC, created_at DESC LIMIT 200`).bind(...args).all<DrawCardRow>(),
     db.prepare(`SELECT dc.theme,dc.char_key,dc.rarity,dc.count,dc.best_score,dc.best_card_id,dc.first_at,dc.last_at,c.target_user_id
-      FROM draw_collection dc LEFT JOIN draw_cards c ON c.id=dc.best_card_id WHERE dc.user_id=? ORDER BY dc.last_at DESC`).bind(u.id).all<{
+      FROM draw_collection dc LEFT JOIN draw_cards c ON c.id=dc.best_card_id WHERE dc.user_id=? AND dc.char_key NOT GLOB 'portrait:*' ORDER BY dc.last_at DESC`).bind(u.id).all<{
       target_user_id: number | null;
       theme: string; char_key: string; rarity: string; count: number; best_score: number; best_card_id: string; first_at: number; last_at: number
     }>(),
   ])
   const memberIds = colRows.results.flatMap(c => c.theme==='jinhuan' && c.target_user_id ? [c.target_user_id] : [])
-  const [eligible, visiblePortraits] = await Promise.all([
-    eligiblePoolIds(db, memberIds, ownerIds),
-    portraitCardsFor(db, colRows.results.filter(c => c.char_key.startsWith('portrait:')).map(c => c.char_key)),
-  ])
+  const eligible = await eligiblePoolIds(db, memberIds, ownerIds)
   return c.json({
     cards: await hydrateCards(db, cardsRaw.results, ownerIds),
     binder: colRows.results.map(({target_user_id,...c}) => {
-      const hidden = c.theme === 'jinhuan' && (!target_user_id || !eligible.has(target_user_id)
-        || (c.char_key.startsWith('portrait:') && visiblePortraits.get(c.char_key)?.user_id !== target_user_id))
+      const hidden = c.char_key.startsWith('user:') && (!target_user_id || !eligible.has(target_user_id))
       return hidden ? {...c, char_key:'user:hidden'} : c
     }),
   })
@@ -198,7 +185,7 @@ draw.put('/api/draw/cards/:id/favorite', async (c) => {
   const u = needUser(c), id = c.req.param('id') || '', b = await boundedJson(c, 128)
   if (!/^[a-f0-9]{16}$/.test(id)) fail(400, '卡牌编号无效')
   const on = b.on === true ? 1 : 0
-  const r = await c.env.DB.prepare('UPDATE draw_cards SET favorite=? WHERE id=? AND user_id=?').bind(on, id, u.id).run()
+  const r = await c.env.DB.prepare("UPDATE draw_cards SET favorite=? WHERE id=? AND user_id=? AND char_key NOT GLOB 'portrait:*'").bind(on, id, u.id).run()
   if (!r.meta.changes) fail(404, '卡牌不存在')
   return c.json({ favorite: !!on })
 })
@@ -213,6 +200,10 @@ draw.get('/api/draw/cards/:id', async (c) => {
      FROM draw_cards c JOIN users u ON u.id=c.user_id WHERE c.id=?`,
   ).bind(id).first<DrawCardRow & { holder_username: string; holder_name: string | null; holder_nick: string | null; holder_avatar: string | null }>()
   if (!row) return fail(404, '卡牌不存在')
+  if (row.char_key.startsWith('portrait:')) {
+    if (await heroCardVisible(c.env.DB, id)) return fail(404, '这张卡已移入英雄殿', 'hero_moved')
+    return fail(404, '卡牌不存在')
+  }
   const [card] = await hydrateCards(c.env.DB, [row], ownerIds)
   // 审查修复：卡牌编号会随「晒卡」发进群聊（包括 1 群）。原版任何人拿编号就能查到持有者真名和头像，
   // 匿名状态下晒卡等于自曝身份。现在只有持有者本人能看到持有者信息。
@@ -237,7 +228,7 @@ draw.put('/api/draw/opt-out', async (c) => {
   sameOrigin(c)
   const u = needUser(c), b = await boundedJson(c, 128)
   if (typeof b.on !== 'boolean') fail(400, '参数无效')
-  // 明确退出优先于报名和策划名单，重新加入时清除退出标记。
+  // 退出优先于报名，重新加入时清除退出标记。
   const db = c.env.DB, t = now()
   if (b.on) {
     await db.batch([

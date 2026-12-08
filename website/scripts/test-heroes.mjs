@@ -1,0 +1,191 @@
+// Run after npm run build:server. All member identities and card instances below are local fixtures.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createHash,randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath,pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import { D1Database } from '../server/d1.mjs'
+
+const site=fileURLToPath(new URL('../',import.meta.url)), root=mkdtempSync(join(tmpdir(),'heroes-test-'))
+mkdirSync(join(root,'data/db'),{recursive:true})
+const dbPath=join(root,'data/db/meme-hall.sqlite'), db=new DatabaseSync(dbPath)
+const migration=file=>readFileSync(join(site,'migrations',file),'utf8')
+const upgrade=migration('0252_heroes.sql'), editions=['n','r','sr','ssr','ur','special']
+const rates={n:50,r:27,sr:14,ssr:6,ur:2.25,special:0.75}
+const image=readFileSync(join(site,'public/draw-bg/game.webp'))
+const owner=77001,other=77002,newbie=77003,subject=77004,second=77005
+const oldId='abcde00000000001',normalId='abcde00000000002',otherOld='abcde00000000003'
+const tokens=new Map()
+let child,d1,origin,logs=''
+function seedUser(id) {
+  const sid=randomUUID()
+  tokens.set(id,'sid='+sid)
+  db.prepare('INSERT INTO users(id,username,nick,created_at,updated_at) VALUES(?,?,?,unixepoch()-?,unixepoch())')
+    .run(id,'fixture-'+id,'昵称'+id,id===newbie?0:40*86400)
+  db.prepare('INSERT INTO sessions(id,user_id,expires_at,seen_at) VALUES(?,?,unixepoch()+300,unixepoch())')
+    .run(createHash('sha256').update(sid).digest('hex'),id)
+}
+function seedSet(key,uid) {
+  db.prepare('INSERT INTO chat_members(group_id,user_id,joined_at) VALUES(8,?,unixepoch())').run(uid)
+  db.prepare('INSERT INTO draw_portrait_sets VALUES(?,?,8,?)').run(key,uid,'故事'+key)
+  for (const e of editions) {
+    db.prepare("INSERT INTO draw_portrait_cards VALUES(?,?,?,?,?,'tap','点亮','灯亮','#228855')")
+      .run(key,e,'标题'+e,'故事'+e,'fixture-'+key+'-'+e)
+    db.prepare('INSERT INTO draw_portrait_art VALUES(?,?,?)').run(key,e,image)
+  }
+}
+function seedOld(id,uid,key,score,favorite) {
+  db.prepare(`INSERT INTO draw_cards(id,user_id,batch_id,pack_id,theme,char_key,target_user_id,rarity,
+    serial,score,stats,talents,favorite,created_at) VALUES(?,?,'old-batch','old-pack','jinhuan',?,?,'UR',31,?,'[60]','[]',?,1234)`)
+    .run(id,uid,key,subject,score,favorite)
+}
+function oldSnapshot() {
+  const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND (name GLOB 'draw_*' OR name GLOB 'coin52_*') ORDER BY name").all()
+  const hash=createHash('sha256')
+  for (const {name} of tables) {
+    hash.update(name)
+    // The unmodified art is checked separately through the real HTTP response.
+    if (name!=='draw_portrait_art') hash.update(JSON.stringify(db.prepare('SELECT * FROM '+name).all()))
+  }
+  return hash.digest('hex')
+}
+async function api(path,uid,expected,{method='GET',body,from=origin}={}) {
+  const headers={origin:from}
+  if (uid) headers.cookie=tokens.get(uid)
+  if (body) headers['content-type']='application/json'
+  const res=await fetch(origin+'/api/heroes/'+path,{headers,method,body:body && JSON.stringify(body)})
+  assert.equal(res.status,expected,method+' '+path+' returned '+res.status)
+  if (res.headers.get('content-type')==='image/webp') {
+    assert.match(res.headers.get('cache-control'),/no-store/)
+    return Buffer.from(await res.arrayBuffer())
+  }
+  return res.json()
+}
+const summon=(uid,request_id,set_key,expected=200)=>api('draw',uid,expected,{method:'POST',body:{request_id,set_key}})
+
+try {
+  db.exec(readFileSync(join(site,'schema.sql'),'utf8'))
+  for(const file of readdirSync(join(site,'migrations')).filter(f=>(f>='0180' && f<'0190') || (f>='0222' && f<'0252')).sort()) db.exec(migration(file))
+  for(const id of [owner,other,newbie,subject,second]) seedUser(id)
+  db.exec("INSERT OR IGNORE INTO chat_groups(id,name,created_at) VALUES(8,'测试群',unixepoch())")
+  seedSet('river',subject); seedSet('stone',second)
+  seedOld(oldId,owner,'portrait:river:special',98,1)
+  seedOld(normalId,owner,'user:'+subject,37,0)
+  seedOld(otherOld,other,'portrait:river:ur',97,0)
+  for (const [uid,id,score] of [[owner,oldId,98],[other,otherOld,97]]) {
+    db.prepare('INSERT INTO draw_players(user_id,free_refill_at,best_card_id,best_score,total_draws,created_at,updated_at) VALUES(?,0,?,?,13,0,0)').run(uid,id,score)
+  }
+  db.exec(upgrade)
+  db.exec(upgrade)
+  assert.deepEqual(db.prepare('SELECT id,user_id,subject_id,edition,favorite,created_at FROM heroes_cards ORDER BY id').all().map(Object.values),
+    [[oldId,owner,subject,'special',1,1234],[otherOld,other,subject,'ur',0,1234]])
+  assert.deepEqual(db.prepare('SELECT best_card_id,best_score,total_draws FROM draw_players ORDER BY user_id').all().map(Object.values),[[normalId,37,13],[null,0,13]])
+  assert.deepEqual(Object.values(db.prepare('SELECT serial,score,stats,batch_id FROM draw_cards WHERE id=?').get(oldId)),[31,98,'[60]','old-batch'])
+  const unchanged=oldSnapshot()
+  const listener=createServer().listen(0,'127.0.0.1')
+  await once(listener,'listening')
+  const port=listener.address().port
+  await new Promise(resolve=>listener.close(resolve))
+  origin='http://127.0.0.1:'+port
+  writeFileSync(join(root,'fixture.env'),'RATE_LIMIT=off\nMAIN_ACTIVATION=off\n')
+  child=spawn(process.execPath,['server/main.mjs'],{cwd:site,stdio:['ignore','pipe','pipe'],env:{...process.env,
+    PORT:String(port),HOST:'127.0.0.1',MEME_ROOT:root,ENV_FILE:join(root,'fixture.env'),CLIENT_DIR:join(site,'public'),DISABLE_CRON:'1'}})
+  for(const stream of [child.stdout,child.stderr]) stream.on('data',part=>{logs=(logs+part).slice(-4000)})
+  let ready=false,waitingFor=''
+  for(let i=0;i<150 && child.exitCode===null;i++) {
+    if(await fetch(origin+'/api/me').then(r=>{waitingFor=String(r.status);return r.status<500}).catch(err=>{waitingFor=err.cause?.code || err.message;return false})){ready=true;break}
+    await delay(60)
+  }
+  assert.ok(ready,'local site failed to start: '+waitingFor)
+  for(const path of ['home','catalog','collection','cards/'+oldId,'cards/'+oldId+'/art']) {
+    await api(path,null,401); await api(path,newbie,403)
+  }
+  const home=await api('home',owner,200)
+  assert.deepEqual(home,{owned_count:1,favorite_count:1,set_count:2,edition_count:12,rates})
+  const catalog=(await api('catalog',owner,200)).sets
+  assert.deepEqual(catalog[0].editions.map(e=>e.edition),editions)
+  assert.equal(catalog[0].editions.at(-1).best_card_id,oldId)
+  assert.ok(catalog.flatMap(s=>s.editions).every(slot=>!('art' in slot)&&!('story' in slot)))
+  const shared=(await api('cards/'+oldId,other,200)).card
+  assert.deepEqual([shared.mine,shared.favorite,shared.set_key,shared.edition,shared.name],[false,false,'river','special','昵称'+subject])
+  assert.ok(!Object.hasOwn(shared,'user_id') && !Object.hasOwn(shared,'subject_id'))
+  assert.deepEqual(await api('cards/'+oldId+'/art',other,200),image)
+  await api('cards/'+oldId+'/favorite',other,404,{method:'PUT',body:{on:false}})
+  await api('cards/'+oldId+'/favorite',owner,200,{method:'PUT',body:{on:false}})
+  assert.equal((await api('collection?favorite=1',owner,200)).total,0)
+  await api('cards/'+oldId+'/favorite',owner,200,{method:'PUT',body:{on:true}})
+  const filtered=await api('collection?set_key=river&edition=special&favorite=1&limit=1',owner,200)
+  assert.equal(filtered.total,1);assert.equal(filtered.cards[0].id,oldId)
+  assert.equal((await api('collection?set_key=stone&edition=special&favorite=1',owner,200)).total,0)
+  await api('collection?limit=0',owner,400)
+  await api('draw',owner,403,{method:'POST',from:'https://wrong.invalid',body:{request_id:randomUUID()}})
+  await summon(owner,'bad','stone',400)
+  await summon(owner,randomUUID(),'not-published',409)
+  const key=randomUUID()
+  const concurrent=await Promise.all(Array.from({length:16},()=>summon(owner,key,'stone')))
+  assert.ok(concurrent.every(r=>r.card.id===concurrent[0].card.id && r.card.set_key==='stone'))
+  assert.equal(concurrent.filter(r=>!r.replayed).length,1)
+  assert.equal((await summon(owner,key,'stone')).replayed,true)
+  await summon(owner,key,'river',409)
+  assert.notEqual((await summon(other,key,'stone')).card.id,concurrent[0].card.id)
+  const results=await Promise.all(Array.from({length:8},()=>summon(owner,randomUUID())))
+  assert.equal(new Set(results.map(r=>r.card.id)).size,8)
+  assert.equal((await api('collection?limit=2&offset=2',owner,200)).cards.length,2)
+  assert.equal((await api('collection',owner,200)).total,10)
+
+  // 在同一服务代码中固定随机输入，验证六个概率边界与全殿优先补图鉴。
+  const serviceFile=join(root,'heroes.mjs')
+  await build({entryPoints:[join(site,'src/services/heroes.ts')],outfile:serviceFile,platform:'node',format:'esm',bundle:true})
+  const svc=await import(pathToFileURL(serviceFile).href)
+  assert.deepEqual([0,.499999,.5,.769999,.77,.909999,.91,.969999,.97,.992499,.9925,.999999].map(r=>svc.heroEdition(()=>r)),
+    ['n','n','r','r','sr','sr','ssr','ssr','ur','ur','special','special'])
+  d1=new D1Database(dbPath)
+  const reserve=await svc.drawHero(d1,second,randomUUID(),12345,'stone',()=>0)
+  const missing=await svc.drawHero(d1,second,randomUUID(),12345,null,()=>0)
+  assert.deepEqual([reserve.card.set_key,missing.card.set_key],['stone','river'])
+  assert.ok(['river','stone'].includes((await svc.drawHero(d1,second,randomUUID(),12345,null,()=>0)).card.set_key))
+  assert.equal(oldSnapshot(),unchanged,'hero traffic changed previous game data')
+
+  async function hidden() {
+    await api('cards/'+oldId,owner,404); await api('cards/'+oldId+'/art',other,404)
+    await api('cards/'+oldId+'/favorite',owner,404,{method:'PUT',body:{on:false}})
+    assert.ok((await api('collection',owner,200)).cards.every(c=>c.set_key!=='river'))
+    assert.ok((await api('catalog',owner,200)).sets.every(s=>s.set_key!=='river'))
+    await summon(owner,randomUUID(),'river',409)
+  }
+  for (const [hide,restore] of [
+    ['INSERT INTO draw_opt_out VALUES(?,0)','DELETE FROM draw_opt_out WHERE user_id=?'],
+    ['INSERT INTO chat_bans(group_id,user_id,created_at) VALUES(8,?,0)','DELETE FROM chat_bans WHERE group_id=8 AND user_id=?'],
+    ['DELETE FROM chat_members WHERE group_id=8 AND user_id=?','INSERT INTO chat_members(group_id,user_id,joined_at) VALUES(8,?,0)'],
+    ['UPDATE users SET disabled=1 WHERE id=?','UPDATE users SET disabled=0 WHERE id=?'],
+  ]) {
+    db.prepare(hide).run(subject)
+    await hidden()
+    db.prepare(restore).run(subject)
+    assert.equal((await api('cards/'+oldId,owner,200)).card.favorite,true)
+  }
+  db.prepare("UPDATE draw_portrait_sets SET user_id=? WHERE set_key='river'").run(newbie)
+  db.prepare('INSERT INTO chat_members(group_id,user_id,joined_at) VALUES(8,?,0)').run(newbie)
+  await api('cards/'+oldId,owner,404)
+  db.prepare("UPDATE draw_portrait_sets SET user_id=? WHERE set_key='river'").run(subject)
+  db.prepare('UPDATE users SET disabled=2 WHERE id=?').run(subject)
+  db.prepare('INSERT INTO account_retirements VALUES(?,?,unixepoch())').run(subject,second)
+  await hidden()
+  db.prepare('DELETE FROM sessions WHERE user_id=?').run(owner)
+  await api('home',owner,401)
+  console.log('Passed: idempotent migration, archived card metadata, old best card, session and newbie gates, six rate boundaries, catalog, shared and private artwork, favorites, pagination, targeted and discovery summons, 16 concurrent retries, independent concurrent writes, old game immutability, five withdrawal paths, identity rebound, logout.')
+} catch(e) {
+  if(logs) console.error(logs)
+  throw e
+} finally {
+  if(child && child.exitCode===null && !child.signalCode){const stopped=once(child,'exit');child.kill();await stopped}
+  d1?.close();db.close()
+  rmSync(root,{recursive:true,force:true})
+}

@@ -49,7 +49,7 @@ window.sitePrompt = (text, value) => ask(text, 'prompt', value)
 window.siteAlert = (text) => { void ask(text, 'alert') }
 })();
 import {parseNovelExcerpt,novelExcerptCard} from '/novel-excerpt.js?v=472f7fbf'
-import {parseDrawCard,drawChatCard,drawSharePreview} from '/draw-card-embed.js?v=portrait6'
+import {parseDrawCard,drawChatCard,drawSharePreview} from '/draw-card-embed.js?v=hall1'
 import {shiguangNameplate,shiguangSticker,animateShiguangMessage} from '/shiguang-host.js?v=472f7fbf'
 import {createSkinStatusAlerts} from '/skin-status-alerts.js?v=472f7fbf'
 import {communityClass,communityName,communityEntries,loadCommunitySkins,observeCommunitySkinDocument} from '/community-skins.js?v=20261126'
@@ -2930,7 +2930,9 @@ function mobilePages(anchor) {
   const cur = navSection(location.pathname)
   const pages = [['wall', '图廊', 'image', '/'],
     ...(S.me ? [['series', '图集', 'apps', '/series']] : []),
-    ['chat', '群聊', 'chat', '/chat'], ...(S.me ? [['road', '社区共建', 'pen', '/road']] : []), ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['bottles', '漂流瓶', 'bottle', '/bottles']] : []), ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['draw', '抽一下', 'sparkle', '/draw']] : []), ['novels','小说','book','/novels'], ['pets','鱼鱼谷','sparkle','/pets'], ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['autumn','死如秋叶','leaf','/autumn']] : []), ['me', '我的', 'contacts', '/me']]
+    ['chat', '群聊', 'chat', '/chat'], ...(S.me ? [['road', '社区共建', 'pen', '/road']] : []), ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['bottles', '漂流瓶', 'bottle', '/bottles']] : []), ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['draw', '抽一下', 'sparkle', '/draw']] : []),
+    ['heroes', '英雄殿', 'sparkle', '/heroes'],
+    ['novels','小说','book','/novels'], ['pets','鱼鱼谷','sparkle','/pets'], ...(S.me && !document.documentElement.hasAttribute('data-newbie') ? [['autumn','死如秋叶','leaf','/autumn']] : []), ['me', '我的', 'contacts', '/me']]
   const nav = h('nav', { class: 'mobile-more mobile-pages', 'aria-label': '切换页面' }, pages.map(([key, label, ic, path]) =>
     h('a', { class: 'mobile-more-item' + (cur === key ? ' on' : ''), href: path, 'data-link': '',
       'aria-current': cur === key ? 'page' : null, onclick: closePop }, icon(ic), label, key === 'chat' && chatBadge())))
@@ -3203,6 +3205,7 @@ function notifSettings(list, back) {
 }
 
 function navSection(p) {
+  if (p === '/heroes' || p.startsWith('/heroes/')) return 'heroes'
   return p === '/' || p.startsWith('/t/') || p.startsWith('/u/') ? 'wall'
     : p.startsWith('/series') || p.startsWith('/s/') ? 'series'
       : p.startsWith('/huancai') ? 'huancai' : p.startsWith('/novels') ? 'novels' : p.startsWith('/nsfw') ? 'nsfw' : p.startsWith('/chat') || p.startsWith('/dm') ? 'chat' : p.startsWith('/road') ? 'road' : p.startsWith('/bottles') ? 'bottles' : p.startsWith('/autumn') ? 'autumn' : p.startsWith('/draw') ? 'draw' : p.startsWith('/farm') ? 'farm' : p.startsWith('/pets') ? 'pets' : p.startsWith('/manor') ? 'manor' : p.startsWith('/me') ? 'me' : ''
@@ -3221,7 +3224,7 @@ function markNav() {
   if (login) login.href = loginHref()
   const title=document.getElementById('mobile-page-title')
   if(title) {
-    title.textContent=p.startsWith('/dm')?'私信':({wall:'图廊',series:'图集',chat:'群聊',road:'社区共建',bottles:'漂流瓶',autumn:'死如秋叶',draw:'抽一下',farm:'农场',pets:'鱼鱼谷',manor:'肥鱼庄园',novels:'小说',huancai:'欢彩',nsfw:'RZP',me:'我的'})[cur] || '尽欢'
+    title.textContent=p.startsWith('/dm')?'私信':({wall:'图廊',series:'图集',chat:'群聊',road:'社区共建',bottles:'漂流瓶',autumn:'死如秋叶',draw:'抽一下',heroes:'英雄殿',farm:'农场',pets:'鱼鱼谷',manor:'肥鱼庄园',novels:'小说',huancai:'欢彩',nsfw:'RZP',me:'我的'})[cur] || '尽欢'
     title.setAttribute('aria-label', '切换页面，当前' + title.textContent)
     title.append(chatBadge('chat-badge mobile-chat-badge'))
   }
@@ -11716,6 +11719,29 @@ function rankDigest(body){
   return h('div',{class:'cm-rank-digest',role:'note'},h('strong',null,lines[0]),h('p',{class:'cm-digest-caption'},'各榜前三 · 水群统计至次日 04:00'),list(sections.日榜),
     ...['总榜','称号'].filter(k=>sections[k].length).map(k=>h('details',null,h('summary',null,k==='总榜'?'查看总榜前三':'查看称号与升级'),list(sections[k]))))
 }
+async function resolveSharedDrawCard(id) {
+  try {
+    return await api('/draw/cards/' + id)
+  } catch (error) {
+    if (error.code === 'hero_moved') return {heroMoved: true}
+    throw error
+  }
+}
+
+async function openSharedDrawCard(id, live) {
+  try {
+    const detail = live ? await resolveSharedDrawCard(id) : id
+    if (detail?.heroMoved) {
+      navigate('/heroes/collection?card=' + encodeURIComponent(id))
+      return
+    }
+    const {inspectDrawCardDialog} = await import('/draw.js?v=hall1')
+    await inspectDrawCardDialog(detail, {api, h, toast})
+  } catch (error) {
+    toast(error.message, 'err')
+  }
+}
+
 function chatMsg(m, { cont, pane, pending } = {}) {
   const who = m.user.name || m.user.username
   if(['chat_poll','chat_rollcall'].includes(m.system_kind)) {
@@ -11782,7 +11808,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
       h('span', { class: 'cm-redpack-foot' }, m.redpack.game==='free_guess'?'打开红包参与':m.redpack.snapshot?.claimed ? '已领取' : ({exhausted:'被抢光啦',expired:'已过期',cancelled:'已取消',registered:'等待开奖',drawing:'正在开奖',not_won:'未中奖',payment_pending:'等待发放',simulation:'模拟奖励',draft:'尚未开放',unconfirmed:'结果待核对'})[m.redpack.snapshot?.state] || (m.redpack.draw?.kind==='lottery'?'参与 / 查看抽奖':m.redpack.provider && m.redpack.provider!=='native' || m.redpack.solved ? '查看红包' : '戳我拆开'), h('span', null, (m.redpack.provider==='coin52'||m.redpack.payment_provider==='coin52')?dcoinIcon(h):m.redpack.game==='free_guess'?'猜词游戏':m.redpack.game==='ldc'||m.redpack.provider && m.redpack.provider!=='native'?'LDC 红包':m.redpack.ldc_count!=null?`${m.redpack.ldc_count} 份奖励 · ${m.redpack.opened} 人拆封`:`${m.redpack.opened} 人拆过`))))
     const displayBody=excerpt||drawCard||m.redpack||!previews ? m.body : socialMessageText(m.body||'')
     if(excerpt)body.push(h('div',{class:'cm-text cm-novel-outer'},novelExcerptCard(excerpt,h),edited))
-    if(drawCard)body.push(h('div',{class:'cm-text cm-draw-outer'},drawChatCard(drawCard,h,{loadCard:id=>api('/draw/cards/'+id),onInspect:async(cardId)=>{try{const {inspectDrawCardDialog}=await import('/draw.js?v=solar1');inspectDrawCardDialog(cardId,{api,h,toast})}catch(e){toast(e.message,'err')}}}),edited))
+    if(drawCard)body.push(h('div',{class:'cm-text cm-draw-outer'},drawChatCard(drawCard,h,{loadCard:resolveSharedDrawCard,onInspect:id=>openSharedDrawCard(id,drawCard.live)}),edited))
     if (botMessage && m.body) {
       const choose = m.system_ref?.startsWith('persona-menu:') && pane?.send &&
         (m.reply_to?.me ?? m.reply_to?.username === S.me?.username)
@@ -14917,6 +14943,30 @@ async function renderAutumnRoute(){
     await mountAutumn(main,{user:S.me,api,h,icon,onLeave:onPageLeave,navigate,toast,richText,avatar,fmtTime,confirm:window.siteConfirm,memeImg,makeAutumnTagPicker})
   }catch(e){if(!left)main.replaceChildren(emptyState('死如秋叶暂时打不开',e.message,e.code==='autumn_members_only'?h('a',{class:'btn','data-link':'',href:'/chat'},'打开群聊'):h('button',{class:'btn',onclick:renderAutumnRoute},'重试')))}
 }
+async function renderHeroesRoute() {
+  if (!S.me) {
+    main.replaceChildren(emptyState('登录英雄殿', '登录后可以召唤英雄、查看收藏和六阶图鉴。',
+      h('a', {class:'btn btn-primary sm', href:loginHref()}, '登录')))
+    return
+  }
+  if (S.me.newbie) {
+    main.replaceChildren(emptyState('英雄殿', '你的账号注册满 30 天后开放。', goHomeBtn('回首页')))
+    return
+  }
+  let left = false
+  onPageLeave(() => { left = true })
+  main.replaceChildren(loadingBox())
+  try {
+    if (!document.getElementById('heroes-styles')) {
+      document.head.append(h('link', {id:'heroes-styles', rel:'stylesheet', href:'/heroes.css?v=hall1'}))
+    }
+    const {mountHeroes} = await import('/heroes.js?v=hall1')
+    if (!left) await mountHeroes(main, {user:S.me, api, h, toast, navigate, onLeave:onPageLeave})
+  } catch (error) {
+    if (!left) main.replaceChildren(emptyState('英雄殿暂时打不开', error.message,
+      h('button', {class:'btn', onclick:renderHeroesRoute}, '重试')))
+  }
+}
 async function renderDrawRoute(){
   if(!S.me){main.replaceChildren(emptyState('登录后才能进入「抽一下」','手撕 3D 金属箔卡包，收集名人、二次元与尽欢群像',h('a',{class:'btn btn-primary sm',href:loginHref()},'登录')));return}
   let left=false;onPageLeave(()=>{left=true});main.replaceChildren(loadingBox())
@@ -14924,7 +14974,7 @@ async function renderDrawRoute(){
     if(!document.getElementById('draw-styles'))document.head.append(h('link',{id:'draw-styles',rel:'stylesheet',href:'/draw.css?v=portrait6'}))
     if(!document.getElementById('draw-ref-styles'))document.head.append(h('link',{id:'draw-ref-styles',rel:'stylesheet',href:'/draw-ref.css?v=20261203f'}))
     if(!document.getElementById('draw-ref-bridge'))document.head.append(h('link',{id:'draw-ref-bridge',rel:'stylesheet',href:'/draw-ref-bridge.css?v=20261207a'}))
-    const {mountDraw}=await import('/draw.js?v=solar1');if(left)return
+    const {mountDraw}=await import('/draw.js?v=hall1');if(left)return
     await mountDraw(main,{user:S.me,api,h,icon,onLeave:onPageLeave,navigate,toast,avatar,confirm:window.siteConfirm})
   }catch(e){if(!left)main.replaceChildren(emptyState('「抽一下」暂时打不开',e.message,h('button',{class:'btn',onclick:renderDrawRoute},'重试')))}
 }
@@ -14976,6 +15026,7 @@ const ROUTES = [
   [/^\/bottles(?:\/(?:new|mine|admin|b\/\d+))?$/, () => renderBottles()],
   [/^\/autumn(?:\/.*)?$/, () => renderAutumnRoute()],
   [/^\/draw(?:\/.*)?$/, () => renderDrawRoute()],
+  [/^\/heroes(?:\/(?:collection|catalog))?\/?$/, () => renderHeroesRoute()],
   [/^\/farm$/, () => renderFarmRoute()],
   [/^\/dm(?:\/(?:\d+|new\/-?\d+))?$/, () => renderDmRoute()],
   [/^\/chat(?:\/(\d+))?$/, (m) => renderChat(Number(m[1]) || 0)],
@@ -14998,12 +15049,14 @@ function route() {
   if(/^\/(?:slime|arcade(?:\/(?:mole|rift))?)$/.test(location.pathname)){location.replace(location.pathname);return}
   document.dispatchEvent(new Event('bubbleeffectreset'))
   dockSync()
-  if (((location.pathname.startsWith('/dm') && S.skin !== 'feishu') || (location.pathname==='/farm'||location.pathname==='/huancai'||location.pathname.startsWith('/bottles'))) && S.skin) {
+  const standardPage = location.pathname==='/farm' || location.pathname==='/huancai'
+    || location.pathname.startsWith('/bottles') || navSection(location.pathname)==='heroes'
+  if (((location.pathname.startsWith('/dm') && S.skin !== 'feishu') || standardPage) && S.skin) {
     sessionStorage.setItem('dmReturnSkin',S.skin)
     setSkin('')
     return
   }
-  if (!location.pathname.startsWith('/dm') && location.pathname!=='/farm' && location.pathname!=='/huancai' && !location.pathname.startsWith('/bottles') && !S.skin) {
+  if (!location.pathname.startsWith('/dm') && !standardPage && !S.skin) {
     const previousSkin=sessionStorage.getItem('dmReturnSkin')
     if (previousSkin) { sessionStorage.removeItem('dmReturnSkin'); setSkin(previousSkin); return }
   }
@@ -15082,6 +15135,7 @@ function pageTitle(path, search) {
   if (path.startsWith('/bottles')) return '漂流瓶'
   if (path.startsWith('/autumn')) return '死如秋叶'
   if (path.startsWith('/draw')) return '抽一下'
+  if (path === '/heroes' || path.startsWith('/heroes/')) return '英雄殿'
   if (path.startsWith('/farm')) return '欢欢农场'
   if (path.startsWith('/u/')) return '@' + dec(path.slice(3))
   if (path.startsWith('/t/')) return '#' + dec(path.slice(3))
