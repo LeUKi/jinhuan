@@ -87,14 +87,14 @@
   box-shadow: 0 0 0 1px #291f32a6;
 }
 /* Match the surrounding card stock to its edition, including both forms stored as UR. */
-.dr-card[data-edition] .dr-card-inner {
+.dr-card.rarity-frame[data-edition] .dr-card-inner {
   background: var(--material, var(--slab));
 }
 .dr-card[data-edition="special"] :is(.dr-foil-skin, .dr-ur-motes),
 .dr-card[data-edition="special"] .dr-card-inner::after {
   display: none;
 }
-.dr-card[data-edition="special"] .dr-record {
+.dr-card.r-UR[data-edition="special"] .dr-record {
   background: var(--paper-tex, none), linear-gradient(140deg, #fffbeb, #ecdebd);
 }
 /* The full plate reserves space outside the illustration for the mount. */
