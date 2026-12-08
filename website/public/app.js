@@ -2963,6 +2963,7 @@ function mobileMore(anchor) {
 // 互动提醒：别人对我发的图点喜欢 / 表情 / 回应 / 评论；一分钟拉一次未读数，打开面板即标已读
 const NOTIF = { unread: 0, items: null, at: 0, tab: 'all' }
 const skinStatusAlerts=createSkinStatusAlerts()
+const skinReadBody = ids => ({ item: { kind: 'skin_alert', ids } })
 let notifSequence = 0, notifWrites = 0, notifReload = false
 const NOTIF_VERB = { packet:'红包提醒', like: '喜欢了', emoji: '回应了表情', reply: '回应了', comment: '评论了', creply: '回复了你在这帖的评论', post: '发了新帖',
   mention: '在评论里 @ 了你', chat_at: '在群聊里 @ 了你', chat_reply: '在群聊里回复了你', post_at: '在帖子里 @ 了你', join_req: '申请加入群聊', bottle_like: '喜欢了', bottle_reply: '回信了', bottle_re: '回复了你的回信', anon_seized: '侵占了你的 1 群匿名角色', badge: '你获得了徽章', featured: '把你的帖子加为精华' }
@@ -2995,8 +2996,10 @@ async function loadNotifs() {
   const sequence = ++notifSequence, uid = S.me.id
   NOTIF.at = Date.now()
   try {
-    const [d,skinAlerts,refundItems] = await Promise.all([api('/notifs?system=1'),S.me?.owner&&notifOn('release')?skinStatusAlerts.list():Promise.resolve([]),Date.now()<1793808000000?import('/pet-refund.js?v=472f7fbf').then((m)=>m.refundNotifs()).catch(()=>[]):Promise.resolve([])])
+    const [d,issues,refundItems] = await Promise.all([api('/notifs?system=1'),S.me?.owner&&notifOn('release')?skinStatusAlerts.list():Promise.resolve([]),Date.now()<1793808000000?import('/pet-refund.js?v=472f7fbf').then((m)=>m.refundNotifs()).catch(()=>[]):Promise.resolve([])])
     if (sequence !== notifSequence || S.me?.id !== uid) return
+    const skinAlerts = d.skin_alert_reads && S.me.owner && notifOn('release') ? skinStatusAlerts.withReads(issues, d,
+      ids => api('/notifs/read', { method: 'POST', body: skinReadBody(ids) })) : []
     Object.assign(NOTIF, { unread: d.unread+skinAlerts.filter(x=>x.unread).length+refundItems.filter(x=>x.unread).length, items: [...d.items,...skinAlerts,...refundItems].sort((a,b)=>Number(b.unread)-Number(a.unread)||b.at-a.at).slice(0,60) })
     syncNotifBadge()
     if (POP?.key === 'notif') NOTIF.draw?.()
@@ -3014,10 +3017,9 @@ async function persistNotifRead(body) {
 function readNotif(n) {
   if (!n.unread) return
   n.unread = false
-  if(n.kind==='skin_alert')skinStatusAlerts.mark(n)
   NOTIF.unread = Math.max(0, NOTIF.unread - 1)
   syncNotifBadge()
-  if(n.kind==='skin_alert'){++notifSequence;return}
+  if(n.kind==='skin_alert')return persistNotifRead(skinReadBody([n.meme_id]))
   return persistNotifRead({ item: { kind: n.kind, meme_id: n.meme_id, user_id: n.user_id, at: n.at, gid: n.gid } })
 }
 // 群里真正看到的 @ / 回复提醒：本地直接标已读、刷角标；服务端由 /seen 记下，铃铛按它过滤
@@ -3130,7 +3132,7 @@ async function notifPanel(anchor) {
   const list = h('div', { class: 'notif-list' }, h('p', { class: 'muted notif-empty' }, '加载中…'))
   const allRead = h('button', { class: 'btn-text sm', type: 'button', hidden: true, onclick: () => {
     NOTIF.unread = 0
-    NOTIF.items?.forEach((n) => { if(n.kind==='skin_alert')skinStatusAlerts.mark(n);n.unread = false })
+    NOTIF.items?.forEach((n) => { n.unread = false })
     syncNotifBadge()
     draw()
     persistNotifRead()

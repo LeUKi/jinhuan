@@ -11945,9 +11945,13 @@ async function notifsList(c, u) {
        ORDER BY n.unread DESC, n.at DESC`).bind(u.id, since, read, seesAnonGroup(c.env,u) ? 0 : now() - ANON_HISTORY_SECONDS).all();
 	const unread = list.results[0]?.total_unread || 0;
 	const alerts = isOwner(c, u) ? await aiAlerts(db, u.id, since, read, now()) : [];
+	const skinReads = prefs.release && isOwner(c, u)
+		? (await db.prepare("SELECT meme_id FROM notif_reads WHERE user_id=? AND kind='skin_alert'").bind(u.id).all()).results.map(row => row.meme_id)
+		: null;
 	return c.json({
 		unread: unread + alerts.filter((n) => n.unread).length,
 		read_at: read,
+		...(skinReads && { skin_alert_reads: skinReads }),
 		prefs,
 		items: [...list.results.filter((r) => r.displayable).map(({ displayable, total_unread, thumb_url, image_url, image_key, ...r }) => ({
 			...r,
@@ -11970,6 +11974,13 @@ app.post("/api/notifs/read", async (c) => {
 	const db = c.env.DB;
 	if (item) {
 		const kind = String(item.kind ?? "");
+		if (kind === "skin_alert") {
+			if (!isOwner(c,u)) fail(403,"只有站长能查看装扮投稿告警");
+			if (!Array.isArray(item.ids) || !item.ids.length || item.ids.length > 100 || !item.ids.every(id => Number.isSafeInteger(id) && id > 0)) fail(400,"告警编号无效");
+			// 以本仓库的 Issue 编号为稳定键。全部已读清除此记录后，创建时间由账号的 notif_read 游标覆盖。
+			await db.prepare("INSERT OR IGNORE INTO notif_reads(user_id,kind,meme_id,actor_id,at) SELECT ?, 'skin_alert', value, 0, 0 FROM json_each(?)").bind(u.id, JSON.stringify(item.ids)).run();
+			return c.json({ ok: true });
+		}
 		if (kind === "ai_alert") {
 			if (!isOwner(c, u)) fail(403, "只有站长能查看 AI 提醒");
 			const t = now();
