@@ -14,11 +14,19 @@ if (!args.manifest || !args.assets || !args.db) {
 const editions = ['n','r','sr','ssr','ur','special']
 const kinds = ['tap','trace','hold','swipe','align','pulse']
 const migration = '0251_draw_portraits.sql'
+const finishMigration = '0256_hero_card_finish.sql'
+const materials = new Set(['light','water','metal','glass','fabric','paper'])
+function validPoint(point) {
+  if (!Array.isArray(point) || point.length !== 4) return false
+  const [material,x,y,width] = point
+  return materials.has(material) && [x,y,width].every(Number.isFinite) &&
+    x >= 0 && x <= 100 && y >= 0 && y <= 100 && width > 0 && width <= 20
+}
 const required = (s,max) => typeof s === 'string' && s.trim() === s && s.length>0 && s.length<=max
 const manifest = JSON.parse(readFileSync(args.manifest,'utf8').replace(/^\uFEFF/,''))
 if (manifest.version !== 1 || !Array.isArray(manifest.sets) || !manifest.sets.length) throw Error('Invalid portrait manifest')
 const ids = new Set(), keys = new Set(), artHashes = new Set()
-let bytes = 0
+let bytes = 0, hasFinish = false
 for (const set of manifest.sets) {
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(set.key) || !Number.isSafeInteger(set.user_id) || !set.user_id ||
       ![1,8].includes(set.group_id) || !required(set.label,100) || !Array.isArray(set.cards) || set.cards.length !== 6 ||
@@ -32,6 +40,13 @@ for (const set of manifest.sets) {
         !required(c.interaction.label,100) || !required(c.interaction.result,500) || !/^#[0-9a-f]{6}$/i.test(c.interaction.color))
       throw Error('Invalid card: '+loc)
     seen.add(c.edition); titles.add(c.title)
+    if (c.finish != null) {
+      const {motif,points} = c.finish
+      if (!(motif === null || motif === 'rivercraft') || !Array.isArray(points) || points.length > 4 ||
+          (['n','r','sr'].includes(c.edition) && points.length !== 0) || !points.every(validPoint))
+        throw Error('Invalid surface finish: '+loc)
+      hasFinish = true
+    }
     const data = readFileSync(resolve(args.assets,'.'+c.art))
     if (data.length<24 || data.toString('ascii',0,4)!=='RIFF' || data.toString('ascii',8,12)!=='WEBP' ||
         data.readUInt32LE(4)+8!==data.length) throw Error('Invalid WebP: '+loc)
@@ -55,9 +70,12 @@ if (!statSync(args.db).isFile()) throw Error('Expected existing SQLite database'
 const db = new DatabaseSync(args.db)
 try {
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; BEGIN IMMEDIATE')
-  if (args['apply-migration'] && !db.prepare('SELECT 1 FROM d1_migrations WHERE name=?').get(migration)) {
-    db.exec(readFileSync(new URL('../migrations/'+migration,import.meta.url),'utf8'))
-    db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(migration)
+  if (args['apply-migration']) {
+    for (const file of hasFinish ? [migration,finishMigration] : [migration]) {
+      if (db.prepare('SELECT 1 FROM d1_migrations WHERE name=?').get(file)) continue
+      db.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'))
+      db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(file)
+    }
   }
   const setRow = db.prepare('SELECT set_key,user_id FROM draw_portrait_sets WHERE user_id=? OR set_key=?')
   const setSave = db.prepare(`INSERT INTO draw_portrait_sets(set_key,user_id,group_id,label) VALUES(?,?,?,?)
@@ -70,6 +88,10 @@ try {
       (excluded.title,excluded.story,excluded.art,excluded.kind,excluded.action_label,excluded.action_result,excluded.color)`)
   const artSave = db.prepare(`INSERT INTO draw_portrait_art(set_key,edition,webp) VALUES(?,?,?)
     ON CONFLICT(set_key,edition) DO UPDATE SET webp=excluded.webp WHERE webp<>excluded.webp`)
+  // Older manifests omit this field, and work on an original 0251-only database.
+  const finishSave = hasFinish && db.prepare(`INSERT INTO hero_card_finish(set_key,edition,motif,points) VALUES(?,?,?,?)
+    ON CONFLICT(set_key,edition) DO UPDATE SET motif=excluded.motif,points=excluded.points
+    WHERE (motif,points) IS NOT (excluded.motif,excluded.points)`)
   let changed = 0
   for (const s of manifest.sets) {
     if (setRow.all(s.user_id,s.key).some(old=>old.user_id!==s.user_id || old.set_key!==s.key)) throw Error('Conflicting existing binding: '+s.key)
@@ -78,6 +100,7 @@ try {
       const a = c.interaction
       changed += Number(cardSave.run(s.key,c.edition,c.title,c.story,c.art,a.kind,a.label,a.result,a.color).changes)
       changed += Number(artSave.run(s.key,c.edition,c.bytes).changes)
+      if (c.finish != null) changed += Number(finishSave.run(s.key,c.edition,c.finish.motif,JSON.stringify(c.finish.points)).changes)
     }
   }
   db.exec(args['dry-run']?'ROLLBACK':'COMMIT')

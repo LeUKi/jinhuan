@@ -3,12 +3,16 @@ const editions = ['n', 'r', 'sr', 'ssr', 'ur', 'special']
 // Only the edition determines the frame. New portrait series can use it without an animation preset.
 export function portraitFrame(edition) {
   if (!editions.includes(edition)) return null
-  if (!document.getElementById('draw-portrait-fx-styles')) {
-    const link = document.createElement('link')
+  const styleUrl = '/draw-portrait-fx.css?v=surfaces1'
+  let link = document.getElementById('draw-portrait-fx-styles')
+  if (!link) {
+    link = document.createElement('link')
     link.id = 'draw-portrait-fx-styles'
     link.rel = 'stylesheet'
-    link.href = '/draw-portrait-fx.css?v=solar1'
+    link.href = styleUrl
     document.head.append(link)
+  } else if (link.getAttribute('href') !== styleUrl) {
+    link.href = styleUrl
   }
   const frame = document.createElement('span')
   frame.className = 'dr-edition-frame'
@@ -38,6 +42,9 @@ const scenes = {
   drops: ['footlight', 'chime', 'drop', 'curtain', 'stageglass', 'canopy'],
   'frog-tailor': ['tailor-spark', 'tailor-rain', 'tailor-stitch', 'tailor-gauge', 'tailor-seam', 'tailor-lamps'],
   'rivet-workshop': ['bench-led', 'bench-washer', 'bench-chalk', 'bench-lamp', 'bench-focus', 'bench-shutter'],
+}
+const finishes = {
+  rivercraft: ['river-seed','river-wake','river-planks','river-glass','river-prism','river-lantern'],
 }
 
 export function mountPortraitFx(host, card) {
@@ -70,7 +77,7 @@ export function mountPortraitFx(host, card) {
     })
   }
   const tier = editions.indexOf(portrait.edition)
-  const scene = scenes[portrait.set_key]
+  const scene = finishes[portrait.finish?.motif] ?? scenes[portrait.set_key]
   if (!Array.isArray(scene)) return
 
   const surface = document.createElement('div')
