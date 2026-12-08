@@ -1,5 +1,5 @@
-import {finishIllustration} from '/draw-art-finish.js?v=solar1'
-import {mountPortraitFx, portraitFrame} from '/draw-portrait-fx.js?v=solar1'
+import {finishIllustration} from '/draw-art-finish.js?v=surfaces1'
+import {mountPortraitFx, portraitFrame} from '/draw-portrait-fx.js?v=surfaces1'
 import {portraitInteraction} from '/draw-portrait.js?v=portrait6'
 
 const TIERS = [['n','普通'],['r','稀有'],['sr','史诗'],['ssr','传说'],['ur','炫彩'],['special','神圣']]
@@ -17,7 +17,8 @@ function art(h, card, thumb=false) {
   const p = {...card.portrait, set_key:card.set_key, edition:card.edition, color:card.interaction.color}
   const image = h('img',{src:card.art, alt:card.title, loading:thumb?'lazy':'eager', decoding:'async', draggable:'false'})
   const illustration=h('div',{class:'hh-illustration'},finishIllustration(image,p))
-  const plate = h('div',{class:'hh-plate '+(thumb?'hh-mini':'dr-edition-art'), 'data-edition':card.edition},illustration)
+  const plate = h('div',{class:'hh-plate '+(thumb?'hh-mini':'dr-edition-art'), 'data-edition':card.edition,
+    'data-motif':p.finish?.motif??null},illustration)
   if (thumb) plate.append(portraitFrame(card.edition))
   else mountPortraitFx(plate,{portrait:p})
   return plate

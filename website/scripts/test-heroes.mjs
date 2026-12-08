@@ -89,6 +89,8 @@ try {
   const oldHolders=db.prepare('SELECT * FROM heroes_cards ORDER BY id').all()
   const oldWallets=db.prepare('SELECT * FROM coin52_wallets ORDER BY user_id').all()
   for(const f of readdirSync(join(site,'migrations')).filter(f=>f>='0253').sort()) db.exec(migration(f))
+  const finish={motif:'rivercraft',points:[['glass',35.5,48,6],['water',27,52,10]]}
+  db.prepare("INSERT INTO hero_card_finish VALUES('river','special',?,?)").run(finish.motif,JSON.stringify(finish.points))
   db.exec(migration('0253_heroes_economy.sql'))
   assert.deepEqual(db.prepare('SELECT * FROM heroes_cards ORDER BY id').all(),oldHolders)
   assert.deepEqual(db.prepare('SELECT * FROM coin52_wallets ORDER BY user_id').all(),oldWallets)
@@ -131,6 +133,7 @@ try {
   assert.equal(catalog[0].editions.at(-1).best_card_id,oldId)
   assert.ok(catalog.flatMap(s=>s.editions).every(slot=>!('art' in slot)&&!('story' in slot)))
   const shared=(await api('cards/'+oldId,other,200)).card
+  assert.deepEqual(shared.portrait.finish,finish)
   assert.deepEqual([shared.mine,shared.favorite,shared.set_key,shared.edition,shared.name],[false,false,'river','special','昵称'+subject])
   assert.ok(!Object.hasOwn(shared,'user_id') && !Object.hasOwn(shared,'subject_id'))
   assert.deepEqual(await api('cards/'+oldId+'/art',other,200),image)
@@ -140,6 +143,7 @@ try {
   await api('cards/'+oldId+'/favorite',owner,200,{method:'PUT',body:{on:true}})
   const filtered=await api('collection?set_key=river&edition=special&favorite=1&limit=1',owner,200)
   assert.equal(filtered.total,1);assert.equal(filtered.cards[0].id,oldId)
+  assert.deepEqual(filtered.cards[0].portrait.finish,finish)
   assert.equal((await api('collection?set_key=stone&edition=special&favorite=1',owner,200)).total,0)
   await api('collection?limit=0',owner,400)
   await api('draw',owner,403,{method:'POST',from:'https://wrong.invalid',body:{request_id:randomUUID()}})

@@ -27,16 +27,30 @@ const instances = `${content} JOIN heroes_cards h ON h.set_key=pc.set_key
   AND h.edition=pc.edition AND h.subject_id=ps.user_id AND ${unspent}`
 const displayName = "COALESCE(NULLIF(u.nick,''),NULLIF(u.name,''),u.username)"
 const cardFields = `h.id,h.user_id,h.favorite,h.created_at,pc.set_key,pc.edition,pc.title,pc.story,
-  pc.kind,pc.action_label,pc.action_result,pc.color,ps.label,${displayName} AS name`
+  pc.kind,pc.action_label,pc.action_result,pc.color,ps.label,${displayName} AS name,
+  finish.motif,finish.points`
+const decoratedInstances = `${instances}
+  LEFT JOIN hero_card_finish finish ON finish.set_key=pc.set_key AND finish.edition=pc.edition`
+const finishMaterials = ['light','water','metal','glass','fabric','paper']
 type Row = {
   id:string; user_id:number; favorite:number; created_at:number; set_key:string; edition:Edition
   title:string; story:string; kind:string; action_label:string; action_result:string; color:string; label:string; name:string
+  motif:string|null; points:string|null
+}
+function cardFinish(row: Row) {
+  if (row.points === null) return undefined
+  const points = (JSON.parse(row.points) as unknown[]).filter(point =>
+    Array.isArray(point) && point.length === 4 && finishMaterials.includes(point[0]) &&
+    point.slice(1).every(v => typeof v === 'number' && v >= 0 && v <= 100) &&
+    point[3] > 0 && point[3] <= 20)
+  return {motif:row.motif,points}
 }
 function cardView(row: Row, uid: number) {
   const mine = row.user_id === uid
   const art = '/api/heroes/cards/' + row.id + '/art'
   const interaction = {kind:row.kind, label:row.action_label, result:row.action_result, color:row.color}
-  const portrait = {set_key:row.set_key, edition:row.edition, edition_name:EDITION_LABEL[row.edition], title:row.title, art, interaction}
+  const portrait = {set_key:row.set_key, edition:row.edition, edition_name:EDITION_LABEL[row.edition], title:row.title, art, interaction,
+    finish:cardFinish(row)}
   return {id:row.id, name:row.name, label:row.label, ...portrait, story:row.story, mine,
     favorite:mine && Boolean(row.favorite), created_at:row.created_at,
     rarity:row.edition === 'special' ? 'UR' : row.edition.toUpperCase(), portrait}
@@ -47,7 +61,7 @@ export async function heroCardVisible(db: D1Database, id: string): Promise<boole
 }
 
 export async function heroCard(db: D1Database, uid: number, id: string) {
-  const row = await db.prepare(`SELECT ${cardFields} FROM ${instances} WHERE h.id=? AND ${visiblePortrait}`).bind(id).first<Row>()
+  const row = await db.prepare(`SELECT ${cardFields} FROM ${decoratedInstances} WHERE h.id=? AND ${visiblePortrait}`).bind(id).first<Row>()
   return row ? cardView(row,uid) : null
 }
 
@@ -75,7 +89,7 @@ export async function heroCollection(db: D1Database, uid: number, favorites: boo
   if (favorites) clauses.push('h.favorite=1')
   if (set) { clauses.push('h.set_key=?'); bindings.push(set) }
   if (edition) { clauses.push('h.edition=?'); bindings.push(edition) }
-  const filter = `FROM ${instances} WHERE ${clauses.join(' AND ')}`
+  const filter = `FROM ${decoratedInstances} WHERE ${clauses.join(' AND ')}`
   const [counts, page] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS total ${filter}`).bind(...bindings),
     db.prepare(`SELECT ${cardFields} ${filter} ORDER BY h.created_at DESC,h.id DESC LIMIT ? OFFSET ?`).bind(...bindings,limit,offset),
@@ -137,7 +151,7 @@ async function receipt(db:D1Database,uid:number,requestId:string):Promise<Receip
 }
 async function presentReceipt(db:D1Database,uid:number,row:Receipt,fingerprint:string,replayed:boolean) {
   if(row.fingerprint!==fingerprint) return fail(409,'这个请求编号已用于其他操作','hero_request_conflict')
-  const found=await db.prepare(`SELECT ${cardFields},ids.key AS slot FROM ${instances} JOIN json_each(?) ids ON ids.value=h.id
+  const found=await db.prepare(`SELECT ${cardFields},ids.key AS slot FROM ${decoratedInstances} JOIN json_each(?) ids ON ids.value=h.id
     WHERE h.user_id=? AND ${visiblePortrait} ORDER BY ids.key`).bind(row.result_ids,uid).all<Row & {slot:number}>()
   const meta=JSON.parse(row.draw_meta) as DrawMeta[]
   const cards=found.results.map(r=>({...cardView(r,uid),...(meta[r.slot]??{pity_floor:null,pity_upgraded:false})}))
@@ -220,7 +234,7 @@ function remainingCopy(excluded:string) {
     AND NOT EXISTS(SELECT 1 FROM heroes_spent_cards used WHERE used.card_id=keep.id))`
 }
 export async function heroMaterials(db:D1Database,uid:number,edition:string|null,offset:number,limit:number) {
-  const where=`FROM ${instances} WHERE h.user_id=?1 AND (?2 IS NULL OR h.edition=?2) AND ${visiblePortrait}
+  const where=`FROM ${decoratedInstances} WHERE h.user_id=?1 AND (?2 IS NULL OR h.edition=?2) AND ${visiblePortrait}
     AND ${removable} AND ${remainingCopy('keep.id<>h.id')}`
   const [counts,rows]=await db.batch([
     db.prepare(`SELECT COUNT(*) AS total ${where}`).bind(uid,edition),

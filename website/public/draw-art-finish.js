@@ -46,7 +46,8 @@ export function finishIllustration(image, portrait) {
   finish.className = 'dr-art-finish'
   finish.dataset.edition = portrait.edition
   const treatment = treatments[portrait.set_key]?.[portrait.edition]
-  const [material, ...points] = treatment || ['light']
+  const [material, ...legacyPoints] = treatment || ['light']
+  const points = portrait.finish?.points ?? legacyPoints.map(point=>[material,...point])
   finish.dataset.material = material
   const light = document.createElement('span')
   light.className = 'dr-art-light'
@@ -57,9 +58,10 @@ export function finishIllustration(image, portrait) {
 
   const plane = document.createElement('span')
   plane.className = 'dr-art-plane'
-  points.forEach(([x, y, size], order) => {
+  points.forEach(([surface,x,y,size], order) => {
     const gleam = document.createElement('i')
     gleam.className = 'dr-art-gleam'
+    gleam.dataset.material = surface
     gleam.style.left = x + '%'
     gleam.style.top = y + '%'
     if (size) gleam.style.width = size + '%'

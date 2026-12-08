@@ -7,11 +7,11 @@
   --ink: #ffcf78;
   --pearl: #fff1cc;
 }
-.dr-art-finish[data-material="water"] { --ink: #66dbea; --pearl: #d1fff7; }
-.dr-art-finish[data-material="metal"] { --ink: #e9ab58; --pearl: #eaf6ff; }
-.dr-art-finish[data-material="glass"] { --ink: #a3a9fb; --pearl: #bafff8; }
-.dr-art-finish[data-material="fabric"] { --ink: #fa9fc4; --pearl: #fff0d9; }
-.dr-art-finish[data-material="paper"] { --ink: #e6bf78; --pearl: #ffffcd; }
+:is(.dr-art-finish,.dr-art-gleam)[data-material="water"] { --ink: #66dbea; --pearl: #d1fff7; }
+:is(.dr-art-finish,.dr-art-gleam)[data-material="metal"] { --ink: #e9ab58; --pearl: #eaf6ff; }
+:is(.dr-art-finish,.dr-art-gleam)[data-material="glass"] { --ink: #a3a9fb; --pearl: #bafff8; }
+:is(.dr-art-finish,.dr-art-gleam)[data-material="fabric"] { --ink: #fa9fc4; --pearl: #fff0d9; }
+:is(.dr-art-finish,.dr-art-gleam)[data-material="paper"] { --ink: #e6bf78; --pearl: #ffffcd; }
 .dr-edition-art > .dr-art-finish, .dr-thumb > .dr-art-finish, .dr-art-light {
   position: absolute;
   inset: 0;
@@ -68,21 +68,24 @@
 .dr-art-gleam::before {
   background: radial-gradient(ellipse, var(--pearl) 0 3%, var(--ink) 9%, transparent 59%);
 }
-.dr-art-finish[data-material="water"] .dr-art-gleam::before {
+.dr-art-gleam[data-material="water"]::before,
+.dr-art-finish[data-material="water"] .dr-art-gleam:not([data-material])::before {
   background: radial-gradient(ellipse 49% 14%, transparent 41%, var(--pearl) 49%, var(--ink) 55%, transparent 67%);
 }
-.dr-art-finish[data-material="metal"] .dr-art-gleam::before {
+.dr-art-gleam[data-material="metal"]::before,
+.dr-art-finish[data-material="metal"] .dr-art-gleam:not([data-material])::before {
   background: radial-gradient(ellipse 40% 6% at 50% 50%, white, var(--pearl) 16%, var(--ink) 48%, transparent),
     radial-gradient(ellipse 32% 32%, #fff4bc8c, transparent);
   rotate: -18deg;
 }
-.dr-art-finish[data-material="glass"] .dr-art-gleam::before {
+.dr-art-gleam[data-material="glass"]::before,
+.dr-art-finish[data-material="glass"] .dr-art-gleam:not([data-material])::before {
   background: conic-gradient(from -35deg, transparent 12%, #8ad8ff88 18%, transparent 31%, transparent 51%, #ebbeffad 60%, transparent 71%),
     radial-gradient(ellipse, white, transparent 18%);
   mask-image: radial-gradient(ellipse, black 5%, transparent 66%);
 }
-.dr-art-finish[data-material="fabric"] .dr-art-gleam::before,
-.dr-art-finish[data-material="paper"] .dr-art-gleam::before {
+.dr-art-gleam:is([data-material="fabric"],[data-material="paper"])::before,
+.dr-art-finish:is([data-material="fabric"],[data-material="paper"]) .dr-art-gleam:not([data-material])::before {
   background: repeating-linear-gradient(145deg, transparent 0 3px, var(--pearl) 4px, transparent 5px);
   mask-image: radial-gradient(ellipse 55% 24%, black, transparent 74%);
 }
@@ -104,8 +107,10 @@
   opacity: .27;
   background: radial-gradient(ellipse, transparent 42%, var(--pearl) 47%, #87e4e1a8 51%, transparent 56%);
 }
-.dr-art-finish[data-material="water"] .dr-art-echo { inset: 18% -45%; }
-.dr-art-finish[data-material="metal"] .dr-art-echo { inset: 3% -34%; rotate: -18deg; }
+.dr-art-gleam[data-material="water"] .dr-art-echo,
+.dr-art-finish[data-material="water"] .dr-art-gleam:not([data-material]) .dr-art-echo { inset: 18% -45%; }
+.dr-art-gleam[data-material="metal"] .dr-art-echo,
+.dr-art-finish[data-material="metal"] .dr-art-gleam:not([data-material]) .dr-art-echo { inset: 3% -34%; rotate: -18deg; }
 @media (prefers-reduced-motion: no-preference) {
   :is(.dr-edition-art,.dr-edition-plate) .dr-art-foil {
     animation: dr-print-pass 5.4s ease-in-out 2 both;
@@ -478,4 +483,32 @@
 @keyframes dp-bench-mark {from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @keyframes dp-bench-focus {from{opacity:.2;transform:translate(12%,-12%)}to{opacity:.8;transform:none}}
 @keyframes dp-bench-timer {0%,45%{opacity:.2}75%{opacity:.85}100%{opacity:.45}}
+
+/* River craft: successive details sit in the margins so hands and faces stay clear. */
+.dp-river-seed {
+  left: 5%; bottom: 6%; width: 1.8%; aspect-ratio: .58; border-radius: 60% 40% 58% 42%;
+  background: #ffb581; box-shadow: 0 0 9px #ffc281; animation-name: dp-rise;
+}
+.dp-river-wake {
+  left: 5%; bottom: 4%; width: 32%; height: 5%; border-bottom: 2px solid #a7e6e9;
+  border-radius: 50%; animation-name: dp-spread;
+}
+.dp-river-planks {
+  right: 5%; bottom: 8%; width: 19%; height: 3%; border-bottom: 2px dashed #f6dca9;
+  transform: rotate(-13deg); animation-name: dp-bench-mark;
+}
+.dp-river-glass {
+  top: 6%; right: 6%; width: 7%; aspect-ratio: 1; border-radius: 35% 65%;
+  background: radial-gradient(ellipse, #fff7d3bb, #ffc48838 40%, transparent 65%); animation-name: dp-turn;
+}
+.dp-river-prism {
+  left: 2%; top: 14%; width: 8%; height: 35%; border-radius: 50%;
+  background: linear-gradient(#f0909a55, #f7dc9077, #bce8b588, #a4caff44);
+  filter: blur(2px); animation-name: dp-rise;
+}
+.dp-river-lantern {
+  right: 5%; top: 3%; width: 15%; aspect-ratio: 1;
+  background: radial-gradient(ellipse, #fffbd4cf, #ffac4350 38%, transparent 68%);
+  animation: dp-bench-timer 3.6s ease-out 2 both;
+}
 @media (prefers-reduced-motion: reduce) { .dp-motif {animation:none;opacity:.24;} }
