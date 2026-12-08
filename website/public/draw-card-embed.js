@@ -39,6 +39,19 @@ export function serializeDrawCard(card, note = '') {
   return out
 }
 
+// 只投影旧群像分享，不改历史消息；引用和收藏转发也只带当前可查看的卡号。
+export function currentDrawShare(body) {
+  if (!body?.startsWith('[draw-card:v1:')) return body
+  const item = parseDrawCard(body)
+  return item?.live ? serializeDrawCard({theme:'jinhuan',id:item.cardId},item.note) : body
+}
+
+export function drawSharePreview(body) {
+  if (!body?.startsWith('[draw-card:')) return null
+  const item = parseDrawCard(body)
+  return item?.live ? '[尽欢群像卡]'+(item.note?' '+item.note:'') : null
+}
+
 const resolving = new Map()
 export function drawChatCard(item, h, { onInspect, loadCard } = {}) {
   if (!document.getElementById('draw-styles')) {

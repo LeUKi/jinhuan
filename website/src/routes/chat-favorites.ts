@@ -8,6 +8,7 @@ import {sha256} from '../lib/crypto'
 import {sharedPacket} from '../redpacket'
 import type {Media} from '../services/content-media'
 import {storeUpload,uploadNonce} from '../services/upload-operations'
+import {currentDrawShare,drawSharePreview} from '../../public/draw-card-embed.js'
 
 type Source={id:number;body:string;media:string|null;image_key:string|null;width:number|null;height:number|null;created_at:number}
 const access=`m.deleted=0 AND m.redpack_id IS NULL AND m.system_kind IS NULL
@@ -35,7 +36,7 @@ export async function favoriteSendGuard(c:C,uid:number,raw:unknown,body:string){
  const data=raw as {id?:unknown;version?:unknown},id=Number(data?.id)
  if(!data||!Number.isSafeInteger(id)||id<1||typeof data.version!=='string')fail(400,'收藏发送标识无效')
  const m=await source(c,uid,id,true)
- if(data.version!==await version(m)||body!==m.body)fail(409,'来源消息已变化，请重新打开收藏')
+ if(data.version!==await version(m)||body!==currentDrawShare(m.body))fail(409,'来源消息已变化，请重新打开收藏')
  return c.env.DB.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM chat_messages m WHERE m.id=?2 AND ${access}
  AND m.body=?3 AND m.media IS ?4 AND m.image_key IS ?5
  AND EXISTS(SELECT 1 FROM chat_message_favorites f WHERE f.user_id=?1 AND f.message_id=m.id))
@@ -54,7 +55,7 @@ chatFavorites.get('/api/chat/favorites',async c=>{
  return c.json({items:page.map(m=>{
   if(!m.available||sharedPacket(m.body))return {id:m.id,unavailable:true}
   let media:Media[];try{media=mediaOf(m)}catch{return {id:m.id,unavailable:true}}
-  return {id:m.id,body:m.body.slice(0,500),attachments:media.map(x=>x.kind||'image')}
+  return {id:m.id,body:(drawSharePreview(m.body) ?? m.body).slice(0,500),attachments:media.map(x=>x.kind||'image')}
  }),next:rows.results.length>20&&last?`${last.created_at}:${last.id}`:null})
 })
 // 仅按需返回当前用户仍有权查看的收藏附件，避免列表一次加载大量图片和动图。
@@ -103,5 +104,5 @@ chatFavorites.post('/api/chat/favorites/:id/prepare',async c=>{
  const fresh=await source(c,u.id,id,true)
  if(fresh.body!==m.body||fresh.media!==m.media||fresh.image_key!==m.image_key)fail(409,'来源消息已变化，请重新打开收藏')
  c.header('Cache-Control','no-store')
- return c.json({body:m.body,media,favorite:{id,version:await version(m)}})
+ return c.json({body:currentDrawShare(m.body),media,favorite:{id,version:await version(m)}})
 })

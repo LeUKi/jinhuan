@@ -49,7 +49,7 @@ window.sitePrompt = (text, value) => ask(text, 'prompt', value)
 window.siteAlert = (text) => { void ask(text, 'alert') }
 })();
 import {parseNovelExcerpt,novelExcerptCard} from '/novel-excerpt.js?v=472f7fbf'
-import {parseDrawCard,drawChatCard} from '/draw-card-embed.js?v=portrait6'
+import {parseDrawCard,drawChatCard,drawSharePreview} from '/draw-card-embed.js?v=portrait6'
 import {shiguangNameplate,shiguangSticker,animateShiguangMessage} from '/shiguang-host.js?v=472f7fbf'
 import {createSkinStatusAlerts} from '/skin-status-alerts.js?v=472f7fbf'
 import {communityClass,communityName,communityEntries,loadCommunitySkins,observeCommunitySkinDocument} from '/community-skins.js?v=20261126'
@@ -7016,7 +7016,7 @@ function convTime(ts) {
   if (d >= t0 - 6 * 86400000) return '周' + WEEK[d.getDay()]
   return `${d.getMonth() + 1}月${d.getDate()}日`
 }
-const previewText = (s = '') => s.replace(STICKER_RE, '[表情]').replace(/\s+/g, ' ').trim()
+const previewText = (s = '') => (drawSharePreview(s) ?? s).replace(STICKER_RE, '[表情]').replace(/\s+/g, ' ').trim()
 
 function imRoute() {
   S.viewer?.close()

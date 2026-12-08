@@ -202,7 +202,7 @@ export const OPTED_OUT_SQL = `SELECT 1 WHERE EXISTS(SELECT 1 FROM draw_opt_out W
       AND NOT EXISTS(SELECT 1 FROM draw_portrait_sets ps WHERE ps.user_id=?1 AND ${qualifiedPortrait}))`
 
 export async function isDrawOptedIn(db: D1Database, uid: number): Promise<boolean> {
-  return !!(await db.prepare('SELECT 1 FROM draw_opt_in WHERE user_id=?').bind(uid).first())
+  return !(await db.prepare(OPTED_OUT_SQL).bind(uid).first())
 }
 
 function secureRandInt(max: number): number {
