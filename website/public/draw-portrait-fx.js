@@ -7,7 +7,7 @@ export function portraitFrame(edition) {
     const link = document.createElement('link')
     link.id = 'draw-portrait-fx-styles'
     link.rel = 'stylesheet'
-    link.href = '/draw-portrait-fx.css?v=rivet1'
+    link.href = '/draw-portrait-fx.css?v=solar1'
     document.head.append(link)
   }
   const frame = document.createElement('span')
@@ -18,6 +18,13 @@ export function portraitFrame(edition) {
     const engraving = document.createElement('i')
     engraving.className = 'dr-frame-corner corner-' + corner
     frame.append(engraving)
+  }
+  if (edition === 'special') {
+    for (const ornament of ['crown', 'seal', 'left-clasp', 'right-clasp', 'glint']) {
+      const layer = document.createElement('span')
+      layer.className = 'dr-sacred-' + ornament
+      frame.append(layer)
+    }
   }
   return frame
 }
@@ -39,6 +46,29 @@ export function mountPortraitFx(host, card) {
   const frame = portraitFrame(portrait.edition)
   if (!frame) return
   host.append(frame)
+  const artLight = host.querySelector('.dr-art-light')
+  if (artLight) {
+    host.addEventListener('portrait-resonate', () => {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      for (const light of artLight.getAnimations({subtree: true})) {
+        light.currentTime = 0
+        light.play()
+      }
+    })
+  }
+  const crown = frame.querySelector('.dr-sacred-crown')
+  if (crown) {
+    let highlight
+    host.addEventListener('portrait-resonate', () => {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      highlight?.cancel()
+      highlight = crown.animate?.([
+        { filter:'brightness(1)' },
+        { filter:'brightness(1.28) drop-shadow(0 0 3px #a9eaff)', offset:.42 },
+        { filter:'brightness(1)' },
+      ], {duration:900, easing:'ease-out'})
+    })
+  }
   const tier = editions.indexOf(portrait.edition)
   const scene = scenes[portrait.set_key]
   if (!Array.isArray(scene)) return

@@ -6,7 +6,8 @@ import { createPack3D, packThumbDataUrl, renderMiniPack } from '/draw-pack3d.js?
 import { createDrawFx, TIER_COLORS, DOT_COLORS } from '/draw-fx.js?v=20261204b'
 import { avatarImage } from '/avatar-view.js?v=20261204b'
 import { portraitCollection, portraitInteraction } from '/draw-portrait.js?v=frames1'
-import { mountPortraitFx, portraitFrame } from '/draw-portrait-fx.js?v=rivet1'
+import { mountPortraitFx, portraitFrame } from '/draw-portrait-fx.js?v=solar1'
+import { finishIllustration } from '/draw-art-finish.js?v=solar1'
 
 const TIER_KEYS = ['N', 'R', 'SR', 'SSR', 'UR']
 const TIER = { N: 0, R: 1, SR: 2, SSR: 3, UR: 4 }
@@ -261,7 +262,7 @@ function buildCardView(card, statNames, h, opts = {}) {
   const fallbackBg = getThemeBackdropUrl(card.bg_theme || card.theme)
   const bgEl = h('img', { class: 'dr-art-bg', src: card.portrait?.art || card.custom_bg || fallbackBg, alt: card.portrait ? card.title : '', draggable: 'false', decoding: 'async' })
   if (card.custom_bg) bgEl.addEventListener('error', () => { bgEl.src = fallbackBg }, { once: true })
-  portrait.append(bgEl)
+  portrait.append(finishIllustration(bgEl, card.portrait))
   if (card.portrait) {
     cardEl.dataset.edition = card.portrait.edition
     portrait.classList.add('dr-edition-art')
@@ -401,7 +402,7 @@ function buildCardView(card, statNames, h, opts = {}) {
     interaction.append(h('button',{
       type:'button',class:'dr-edition-expand',onclick:() => {
         const plate = h('div',{class:'dr-edition-plate'},
-          h('img',{src:p.art,alt:card.title,decoding:'async'}))
+          finishIllustration(h('img',{src:p.art,alt:card.title,decoding:'async'}),p))
         mountPortraitFx(plate,card)
         openCardSheet(card.title, h('p',null,`${p.label} · ${p.edition_name}`), plate)
       },
@@ -1690,7 +1691,7 @@ export async function mountDraw(main, ctx) {
                       const fb = getThemeBackdropUrl(c.bg_theme || c.theme)
                       const img = h('img', { src: c.portrait?.art || c.custom_bg || fb, alt: '', draggable: 'false' })
                       if (c.custom_bg) img.addEventListener('error', () => { img.src = fb }, { once: true })
-                      return img
+                      return finishIllustration(img, c.portrait)
                     })(),
                     !c.portrait && (() => { const cv = h('canvas', { 'aria-hidden': 'true' }); drawCardForeground(cv, c); return cv })(),
                     portraitFrame(c.portrait?.edition),
