@@ -14945,7 +14945,7 @@ async function renderAutumnRoute(){
 }
 async function renderHeroesRoute() {
   if (!S.me) {
-    main.replaceChildren(emptyState('登录英雄殿', '登录后可以召唤英雄、查看收藏和六阶图鉴。',
+    main.replaceChildren(emptyState('登录英雄殿', '登录后回到你的小屋，布置家具、召唤英雄、将藏画装进画框。',
       h('a', {class:'btn btn-primary sm', href:loginHref()}, '登录')))
     return
   }
@@ -14958,9 +14958,9 @@ async function renderHeroesRoute() {
   main.replaceChildren(loadingBox())
   try {
     if (!document.getElementById('heroes-styles')) {
-      document.head.append(h('link', {id:'heroes-styles', rel:'stylesheet', href:'/heroes.css?v=hall1'}))
+      document.head.append(h('link', {id:'heroes-styles', rel:'stylesheet', href:'/heroes.css?v=cottage1'}))
     }
-    const {mountHeroes} = await import('/heroes.js?v=hall1')
+    const {mountHeroes} = await import('/heroes.js?v=cottage1')
     if (!left) await mountHeroes(main, {user:S.me, api, h, toast, navigate, onLeave:onPageLeave})
   } catch (error) {
     if (!left) main.replaceChildren(emptyState('英雄殿暂时打不开', error.message,
@@ -15026,7 +15026,7 @@ const ROUTES = [
   [/^\/bottles(?:\/(?:new|mine|admin|b\/\d+))?$/, () => renderBottles()],
   [/^\/autumn(?:\/.*)?$/, () => renderAutumnRoute()],
   [/^\/draw(?:\/.*)?$/, () => renderDrawRoute()],
-  [/^\/heroes(?:\/(?:collection|catalog))?\/?$/, () => renderHeroesRoute()],
+  [/^\/heroes(?:\/(?:summon|collection|catalog|stories))?\/?$/, () => renderHeroesRoute()],
   [/^\/farm$/, () => renderFarmRoute()],
   [/^\/dm(?:\/(?:\d+|new\/-?\d+))?$/, () => renderDmRoute()],
   [/^\/chat(?:\/(\d+))?$/, (m) => renderChat(Number(m[1]) || 0)],

@@ -12,13 +12,14 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath,pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { D1Database } from '../server/d1.mjs'
+import { testHeroEconomy } from './test-heroes-economy.mjs'
 
 const site=fileURLToPath(new URL('../',import.meta.url)), root=mkdtempSync(join(tmpdir(),'heroes-test-'))
 mkdirSync(join(root,'data/db'),{recursive:true})
 const dbPath=join(root,'data/db/meme-hall.sqlite'), db=new DatabaseSync(dbPath)
 const migration=file=>readFileSync(join(site,'migrations',file),'utf8')
 const upgrade=migration('0252_heroes.sql'), editions=['n','r','sr','ssr','ur','special']
-const rates={n:50,r:27,sr:14,ssr:6,ur:2.25,special:0.75}
+const rates={n:43,r:28,sr:16,ssr:8,ur:4,special:1}
 const image=readFileSync(join(site,'public/draw-bg/game.webp'))
 const owner=77001,other=77002,newbie=77003,subject=77004,second=77005
 const oldId='abcde00000000001',normalId='abcde00000000002',otherOld='abcde00000000003'
@@ -47,7 +48,7 @@ function seedOld(id,uid,key,score,favorite) {
     .run(id,uid,key,subject,score,favorite)
 }
 function oldSnapshot() {
-  const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND (name GLOB 'draw_*' OR name GLOB 'coin52_*') ORDER BY name").all()
+  const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'draw_*' ORDER BY name").all()
   const hash=createHash('sha256')
   for (const {name} of tables) {
     hash.update(name)
@@ -68,7 +69,7 @@ async function api(path,uid,expected,{method='GET',body,from=origin}={}) {
   }
   return res.json()
 }
-const summon=(uid,request_id,set_key,expected=200)=>api('draw',uid,expected,{method:'POST',body:{request_id,set_key}})
+const summon=(uid,request_id,set_key,expected=200)=>api('draw',uid,expected,{method:'POST',body:{request_id,set_key,count:1,confirmed_cost:2}})
 
 try {
   db.exec(readFileSync(join(site,'schema.sql'),'utf8'))
@@ -84,6 +85,15 @@ try {
   }
   db.exec(upgrade)
   db.exec(upgrade)
+  for(const uid of [owner,other,second]) db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,500,0)').run(uid)
+  const oldHolders=db.prepare('SELECT * FROM heroes_cards ORDER BY id').all()
+  const oldWallets=db.prepare('SELECT * FROM coin52_wallets ORDER BY user_id').all()
+  for(const f of readdirSync(join(site,'migrations')).filter(f=>f>='0253').sort()) db.exec(migration(f))
+  db.exec(migration('0253_heroes_economy.sql'))
+  assert.deepEqual(db.prepare('SELECT * FROM heroes_cards ORDER BY id').all(),oldHolders)
+  assert.deepEqual(db.prepare('SELECT * FROM coin52_wallets ORDER BY user_id').all(),oldWallets)
+  assert.equal(db.prepare('SELECT count(*) n FROM heroes_actions').get().n,0)
+  assert.equal(db.prepare('SELECT count(*) n FROM heroes_pity').get().n,0)
   assert.deepEqual(db.prepare('SELECT id,user_id,subject_id,edition,favorite,created_at FROM heroes_cards ORDER BY id').all().map(Object.values),
     [[oldId,owner,subject,'special',1,1234],[otherOld,other,subject,'ur',0,1234]])
   assert.deepEqual(db.prepare('SELECT best_card_id,best_score,total_draws FROM draw_players ORDER BY user_id').all().map(Object.values),[[normalId,37,13],[null,0,13]])
@@ -104,11 +114,18 @@ try {
     await delay(60)
   }
   assert.ok(ready,'local site failed to start: '+waitingFor)
-  for(const path of ['home','catalog','collection','cards/'+oldId,'cards/'+oldId+'/art']) {
+  for(const path of ['home','catalog','collection','stories','cards/'+oldId,'cards/'+oldId+'/art']) {
     await api(path,null,401); await api(path,newbie,403)
   }
   const home=await api('home',owner,200)
-  assert.deepEqual(home,{owned_count:1,favorite_count:1,set_count:2,edition_count:12,rates})
+  db.exec("INSERT INTO hero_story_cycles VALUES('fixture','Test crossover','Opening','tide',1)")
+  db.prepare("INSERT INTO hero_story_cast VALUES('fixture','river',?),('fixture','stone',?)").run(subject,second)
+  db.exec("INSERT INTO hero_story_scenes VALUES('fixture',1,'Station','Signal','First view','Other view','Second view')")
+  const [cycle]=(await api('stories',owner,200)).cycles
+  assert.deepEqual(cycle.cast,['river','stone'])
+  assert.equal(cycle.scenes[0].counterpoint,'Second view')
+  assert.deepEqual(home,{owned_count:1,favorite_count:1,set_count:2,edition_count:12,rates,
+    economy:{unit_cost:2,balance:500,total_draws:0,pity:{sr:0,ur:0,special:0},thresholds:{sr:10,ur:20,special:50}}})
   const catalog=(await api('catalog',owner,200)).sets
   assert.deepEqual(catalog[0].editions.map(e=>e.edition),editions)
   assert.equal(catalog[0].editions.at(-1).best_card_id,oldId)
@@ -144,16 +161,18 @@ try {
   const serviceFile=join(root,'heroes.mjs')
   await build({entryPoints:[join(site,'src/services/heroes.ts')],outfile:serviceFile,platform:'node',format:'esm',bundle:true})
   const svc=await import(pathToFileURL(serviceFile).href)
-  assert.deepEqual([0,.499999,.5,.769999,.77,.909999,.91,.969999,.97,.992499,.9925,.999999].map(r=>svc.heroEdition(()=>r)),
+  assert.deepEqual([0,.429999,.43,.709999,.71,.869999,.87,.949999,.95,.989999,.99,.999999].map(r=>svc.heroEdition(()=>r)),
     ['n','n','r','r','sr','sr','ssr','ssr','ur','ur','special','special'])
   d1=new D1Database(dbPath)
-  const reserve=await svc.drawHero(d1,second,randomUUID(),12345,'stone',()=>0)
-  const missing=await svc.drawHero(d1,second,randomUUID(),12345,null,()=>0)
+  const reserve=await svc.drawHero(d1,second,randomUUID(),12345,'stone',1,2,()=>0)
+  const missing=await svc.drawHero(d1,second,randomUUID(),12345,null,1,2,()=>0)
   assert.deepEqual([reserve.card.set_key,missing.card.set_key],['stone','river'])
-  assert.ok(['river','stone'].includes((await svc.drawHero(d1,second,randomUUID(),12345,null,()=>0)).card.set_key))
+  assert.ok(['river','stone'].includes((await svc.drawHero(d1,second,randomUUID(),12345,null,1,2,()=>0)).card.set_key))
   assert.equal(oldSnapshot(),unchanged,'hero traffic changed previous game data')
+  await testHeroEconomy({db,d1,api,svc,owner,other,subject,second,seedUser})
 
   async function hidden() {
+    assert.deepEqual((await api('stories',other,200)).cycles,[])
     await api('cards/'+oldId,owner,404); await api('cards/'+oldId+'/art',other,404)
     await api('cards/'+oldId+'/favorite',owner,404,{method:'PUT',body:{on:false}})
     assert.ok((await api('collection',owner,200)).cards.every(c=>c.set_key!=='river'))
@@ -172,6 +191,7 @@ try {
     assert.equal((await api('cards/'+oldId,owner,200)).card.favorite,true)
   }
   db.prepare("UPDATE draw_portrait_sets SET user_id=? WHERE set_key='river'").run(newbie)
+  assert.deepEqual((await api('stories',owner,200)).cycles,[])
   db.prepare('INSERT INTO chat_members(group_id,user_id,joined_at) VALUES(8,?,0)').run(newbie)
   await api('cards/'+oldId,owner,404)
   db.prepare("UPDATE draw_portrait_sets SET user_id=? WHERE set_key='river'").run(subject)

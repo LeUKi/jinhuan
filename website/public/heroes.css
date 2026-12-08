@@ -7,6 +7,8 @@
 .hh-brand h1{font-size:clamp(24px,3vw,32px)}
 .hh-brand-glyph{width:33px;height:33px;display:grid;place-items:center;border:1px solid #8e7655;border-radius:50%;font:31px/1 Georgia,serif;color:var(--hh-gold);transform:rotate(-12deg)}
 .hh-header nav{display:flex;align-self:stretch;gap:clamp(12px,2.5vw,33px)}
+.hh-header nav{flex-wrap:wrap}
+.hh-header nav a{white-space:nowrap}
 .hh-header a{display:flex;align-items:center;position:relative;color:#c5ccd6;font-size:14px;font-weight:600;text-decoration:none;min-height:44px}
 .hh-header a[aria-current]{color:var(--hh-gold)}
 .hh-header a[aria-current]::after{content:"";position:absolute;bottom:-1px;left:12%;right:12%;height:3px;background:#ddc08a}
@@ -58,6 +60,20 @@
 .hh-note{line-height:1.6;margin:8px 0}
 .hh-note[role=alert]{color:#f2baa4}
 .hh-section-title{margin:0 0 19px}
+.hh-section-row,.hh-story-tools{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.hh-section-row{margin-bottom:14px}.hh-section-row .hh-section-title{margin:0}
+.hh-story-tools{flex-shrink:0}.hh-story-tools .hh-secondary{font-size:12px;min-height:36px;padding-inline:9px}
+.hh-story header>div:first-child,.hh-card-caption,.hh-chapter-list button,.hh-slot,.hh-field,.hh :is(.hh-summon-copy,.hh-home),.hh-dialog .hh-reader-copy{min-width:0}
+.hh .hh-story :is(.hh-overline,h3),.hh-dialog .hh-chapter-list strong,.hh .hh-slot strong,.hh .hh-card-caption>span:first-child,.hh .hh-summon-copy .hh-overline,.hh .hh-intro,.hh .hh-caption strong,.hh-dialog .hh-caption strong{min-width:0;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.hh .hh-caption strong,.hh-dialog .hh-caption strong{flex:1;display:block}
+.hh .hh-caption .hh-tier,.hh-dialog .hh-caption .hh-tier{flex-shrink:0}
+.hh-story :is(.hh-overline,h3),.hh .hh-slot strong{width:100%}
+.hh-names{width:min(420px,94vw);padding:0 16px 14px}
+.hh-names h2,.hh-names p,.hh-names li span,.hh-dialog .hh-full-name{overflow-wrap:anywhere}
+.hh-names h2,.hh-names p{margin:4px 0 10px}.hh-names ol{padding-left:21px;margin:5px 0}.hh-names li{margin:9px 0}.hh-names li .hh-tier{margin-right:10px;font-size:12px}
+.hh-dialog .hh-full-name{color:#e7d5ac;margin:9px 0;font-size:13px}
+.hh-dialog .hh-story-reference{color:#e9cca1;display:inline-block;padding:7px 0;text-decoration:underline;font-size:13px}
+@media(max-width:600px){.hh .hh-header nav{justify-content:space-between;gap:3px}.hh .hh-header nav a{padding:0 1px}.hh-story-tools{gap:5px;flex-direction:column;align-items:flex-end}.hh-story-tools .hh-secondary{min-height:31px}}
 .hh-section-title h2{font-size:clamp(26px,3vw,38px)}
 .hh-section-title p{margin:7px 0 0}
 .hh-filters{display:flex;align-items:end;flex-wrap:wrap;gap:12px 17px;padding:14px 16px;border:1px solid #3e4a5a;background:#152235;border-radius:7px}
