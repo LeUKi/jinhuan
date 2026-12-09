@@ -39,3 +39,4 @@
 .chat-body:has(.abyss-apply){overflow:auto}
 .abyss-apply :focus-visible,.abyss-share :focus-visible,.abyss-activity :focus-visible,.abyss-card:focus-visible{outline:2px solid #d06e51;outline-offset:3px}
 @media (max-width:420px){.abyss-apply-banner{min-height:116px}}
+@media (max-width:360px){.chat-head:has(.chat-abyss-invite) :is(.chat-inline-online,.chat-dm-shortcut){display:none}}

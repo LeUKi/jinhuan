@@ -13255,7 +13255,7 @@ function chatHead(g, { back, pane } = {}) {
     pane && h('button', { class: 'btn-icon ghost', title: '搜索聊天记录', 'aria-label': '搜索聊天记录', onclick: () => pane.search() }, icon('search')),
     h('a', { class: 'btn-icon ghost chat-dm-shortcut', href: '/dm', 'data-link': true, title: '私信', 'aria-label': '私信', 'data-conversation-kind':'dm' }, icon('chat'),dmBadge()),
     pane && !g.abyss && h('button', { class: 'btn-icon ghost', title: '弹出小窗', 'aria-label': '弹出小窗', onclick: () => chatPopout(g) }, icon('popout')),
-    g.abyss && h('button',{class:'btn-icon ghost',type:'button',title:'邀请进入地狱修罗','aria-label':'邀请进入地狱修罗',onclick:()=>{
+    g.abyss && h('button',{class:'btn-icon ghost chat-abyss-invite',type:'button',title:'邀请进入地狱修罗','aria-label':'邀请进入地狱修罗',onclick:()=>{
       const panel=abyssModal('邀请进入地狱修罗','abyss-share-modal')
       abyssShareDialog(panel,{h,api,groups:CHAT.groups,gid:g.id,toast,close:()=>closeModal()})
     }},icon('link')),
