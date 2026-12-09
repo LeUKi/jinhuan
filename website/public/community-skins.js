@@ -192,7 +192,7 @@ export function observeCommunitySkinDocument(doc) {
 export function loadCommunitySkins(force = false) {
   if (!force && Date.now() - loadedAt < 60000) return Promise.resolve(entries)
   if (loading) return loading
-  loading = fetch(origin + '/api/community-skins', { credentials: 'omit', cache: force ? 'reload' : 'default', signal: AbortSignal.timeout(7000) }).then(r => {
+  loading = fetch(origin + '/api/community-skins', { credentials: origin ? 'include' : 'same-origin', cache: force ? 'reload' : 'default', signal: AbortSignal.timeout(7000) }).then(r => {
     if (!r.ok) throw Error('社区装扮暂时不可用')
     return r.json()
   }).then(data => {

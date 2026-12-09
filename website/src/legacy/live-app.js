@@ -104,6 +104,7 @@ import { heroes } from '../routes/heroes'
 import { heroesRoom } from '../routes/hero-room'
 import { heroStories } from '../routes/hero-stories'
 import { botCommandInsert, deliverBotEvent, pruneBotEvents, runBotDeliveries } from '../services/chat-bots'
+import { isChatBotProtocol } from '../services/chat-bot-protocol'
 import { claimNative, handleNativeGameMessage, nativeLdc, settleCompensationAwards, settlePacketDraws, settlePendingEscalationAwards } from '../routes/native-ldc'
 import { novels } from '../routes/novels'
 import { OAUTH_CORS_PATHS, oauth } from '../routes/oauth'
@@ -484,8 +485,7 @@ var farewellRelease = (() => {
       return;
     }
     if (path === "/api/me") return c.json({ user: null, main_activation_required: true });
-    if ((c.req.method === "POST" && /^\/api\/chat-bots\/[a-f0-9-]{36}\/(messages|uploads)$/.test(path)) ||
-        (c.req.method === "GET" && /^\/api\/chat-bots\/[a-f0-9-]{36}\/(status|gallery\/(days|memes))$/.test(path))) {
+    if (isChatBotProtocol(c.req.method,path)) {
       await next();
       return;
     }
@@ -8389,6 +8389,7 @@ var communitySkinRelease = (() => {
   var cors = (c) => {
     if (c.req.header("origin") === "https://cc.52dmeme.com") {
       c.header("access-control-allow-origin", "https://cc.52dmeme.com");
+      c.header("access-control-allow-credentials", "true");
       c.header("vary", "Origin");
     }
   };

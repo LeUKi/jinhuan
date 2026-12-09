@@ -4,6 +4,7 @@ import type { C, Ctx } from '../types'
 import { sha256 } from '../lib/crypto'
 import { now } from '../lib/time'
 import { findSessionUser } from './auth'
+import { isChatBotProtocol } from './chat-bot-protocol'
 
 const publicAssets=/^\/(?:assets\/app-[\w-]+\.(?:js|css)|logo\.svg|favicon\.svg|sw\.js)$/
 const authPages=new Set(['/login','/register','/reset','/i','/auth/email/verify','/account-password.html'])
@@ -55,7 +56,8 @@ export const siteAccess:MiddlewareHandler<Ctx>=async(c,next)=>{
   }
   if(path==='/api/me'&&read) return c.json({user:null},200,noCache)
   if(path==='/api/me/login-password'&&read) return c.json({error:'请先登录'},401,noCache)
-  if(authApi.has(path)||read&&(authPages.has(path)||invitePage.test(path)||inviteCheck.test(path))||externalMiniApp.test(path)){
+  if(authApi.has(path)||read&&(authPages.has(path)||invitePage.test(path)||inviteCheck.test(path))||
+    externalMiniApp.test(path)||isChatBotProtocol(c.req.method,path)){
     await next()
     keepPrivate(c)
     return
