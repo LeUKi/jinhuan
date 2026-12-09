@@ -3,7 +3,7 @@ const editions = ['n', 'r', 'sr', 'ssr', 'ur', 'special']
 // Only the edition determines the frame. New portrait series can use it without an animation preset.
 export function portraitFrame(edition) {
   if (!editions.includes(edition)) return null
-  const styleUrl = '/draw-portrait-fx.css?v=surfaces1'
+  const styleUrl = '/draw-portrait-fx.css?v=surfaces2'
   let link = document.getElementById('draw-portrait-fx-styles')
   if (!link) {
     link = document.createElement('link')
@@ -43,8 +43,11 @@ const scenes = {
   'frog-tailor': ['tailor-spark', 'tailor-rain', 'tailor-stitch', 'tailor-gauge', 'tailor-seam', 'tailor-lamps'],
   'rivet-workshop': ['bench-led', 'bench-washer', 'bench-chalk', 'bench-lamp', 'bench-focus', 'bench-shutter'],
 }
+const weatherLayers = ['air-tie','air-ripples','air-bearing','air-light','air-prism','air-crown']
 const finishes = {
   rivercraft: ['river-seed','river-wake','river-planks','river-glass','river-prism','river-lantern'],
+  windline: weatherLayers,
+  lakeseal: weatherLayers,
 }
 
 export function mountPortraitFx(host, card) {
@@ -83,6 +86,7 @@ export function mountPortraitFx(host, card) {
   const surface = document.createElement('div')
   surface.className = 'dp-motion'
   surface.setAttribute('aria-hidden', 'true')
+  if (portrait.finish?.motif) surface.dataset.pattern = portrait.finish.motif
   surface.style.setProperty('--dp-color', portrait.color)
   for (const motif of scene.slice(0, tier + 1)) {
     const layer = document.createElement('i')

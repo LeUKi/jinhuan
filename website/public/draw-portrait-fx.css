@@ -511,4 +511,35 @@
   background: radial-gradient(ellipse, #fffbd4cf, #ffac4350 38%, transparent 68%);
   animation: dp-bench-timer 3.6s ease-out 2 both;
 }
+
+/* Weathered ribbon and engraved water. Shared silhouettes use each surface's pigments. */
+.dp-motion[data-pattern=windline]{--air-light:#cbfff2;--air-shade:#e5a4a5;--air-metal:#f4e0a2}
+.dp-motion[data-pattern=lakeseal]{--air-light:#9de6f5;--air-shade:#939bfc;--air-metal:#ffca88}
+.dp-air-tie {
+  left:4%; bottom:7%; width:13%; height:3%; border-bottom:1px solid var(--air-shade);
+  border-radius:55%; transform-origin:left; animation-name:dp-swing;
+}
+.dp-air-ripples {
+  left:4%; bottom:4%; width:27%; height:5%; border:1px solid var(--air-light);
+  border-radius:50%; animation-name:dp-spread;
+}
+.dp-air-bearing {
+  right:4%; bottom:8%; width:15%; height:6%;
+  border-right:1px solid var(--air-metal); border-bottom:1px dashed var(--air-metal);
+  border-radius:0 0 45% 0; animation-name:dp-bench-mark;
+}
+.dp-air-light {
+  right:5%; top:7%; width:10%; aspect-ratio:1;
+  background:radial-gradient(ellipse,var(--air-metal),transparent 69%); animation-name:dp-rise;
+}
+.dp-air-prism {
+  left:2%; top:22%; width:6%; height:30%; border-radius:50%;
+  background:linear-gradient(180deg,transparent,var(--air-light),var(--air-shade),transparent);
+  filter:blur(2px); animation:dp-rise 4.6s ease-out .6s 2 both;
+}
+.dp-air-crown {
+  right:6%; top:4%; width:16%; aspect-ratio:1.6; border-radius:50%;
+  border-top:1px double var(--air-metal); box-shadow:0 -2px 8px var(--air-light);
+  animation:dp-bench-timer 4s ease-out 1s 2 both;
+}
 @media (prefers-reduced-motion: reduce) { .dp-motif {animation:none;opacity:.24;} }

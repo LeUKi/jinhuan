@@ -1,5 +1,5 @@
 import {finishIllustration} from '/draw-art-finish.js?v=surfaces1'
-import {mountPortraitFx, portraitFrame} from '/draw-portrait-fx.js?v=surfaces1'
+import {mountPortraitFx, portraitFrame} from '/draw-portrait-fx.js?v=surfaces2'
 import {portraitInteraction} from '/draw-portrait.js?v=portrait6'
 
 const TIERS = [['n','普通'],['r','稀有'],['sr','史诗'],['ssr','传说'],['ur','炫彩'],['special','神圣']]
@@ -53,6 +53,7 @@ export async function mountHeroes(main,{api,h,toast,onLeave,user}) {
   const controller=new AbortController()
   let alive=true, version=0
   let home, sets=[], page=0, story='', edition='', favorites=false, status='all'
+  const sharedNames=new Set()
   let opening=0
   const get=path=>api(path,{signal:controller.signal})
   onLeave(()=>{alive=false;controller.abort();for(const d of overlays)d.close()})
@@ -166,9 +167,12 @@ export async function mountHeroes(main,{api,h,toast,onLeave,user}) {
         host.replaceChildren(h('div',{class:'hh-empty'},h('h3',null,story||edition||favorites?'没有符合条件的藏卡':'收藏中还没有卡牌'),
           story||edition||favorites?button('清除筛选',()=>{story='';edition='';favorites=false;page=0;void showCollection()}):link('前往召唤','/heroes/summon','hh-primary')));return
       }
-      const shelf=h('div',{class:'hh-shelf'},data.cards.map(c=>h('button',{type:'button',class:'hh-shelf-card',onclick:()=>openDetail(c.id),
-        'aria-label':c.name+' · '+c.title+' · '+c.edition_name},dossier(h,c,true),
-        h('span',{class:'hh-card-caption'},h('span',{title:c.name},c.name),c.favorite&&h('span',{'aria-label':'已标星'},'★')))))
+      const shelf=h('div',{class:'hh-shelf'},data.cards.map(c=>{
+        const byline=sharedNames.has(c.name)?c.name+' · '+c.label:c.name
+        return h('button',{type:'button',class:'hh-shelf-card',onclick:()=>openDetail(c.id),
+          'aria-label':byline+' · '+c.title+' · '+c.edition_name},dossier(h,c,true),
+          h('span',{class:'hh-card-caption'},h('span',{title:byline},byline),c.favorite&&h('span',{'aria-label':'已标星'},'★')))
+      }))
       const children=[h('p',{class:'hh-count'},'共 '+data.total+' 张'),shelf]
       if(pages>1){
         const prev=button('上一页',()=>{page--;void showCollection()})
@@ -216,8 +220,18 @@ export async function mountHeroes(main,{api,h,toast,onLeave,user}) {
       const [catalog,summary]=await Promise.all([get('/heroes/catalog'),tab==='summon'?get('/heroes/home'):null])
       if(!alive)return
       sets=catalog.sets;home=summary
+      const names=new Set()
+      sharedNames.clear()
+      for(const set of sets){
+        if(names.has(set.name))sharedNames.add(set.name)
+        names.add(set.name)
+      }
+      if(tab==='catalog'||tab==='collection'){
+        const requested=new URLSearchParams(location.search).get('set')
+        if(sets.some(s=>s.set_key===requested))story=requested
+      }
       if(tab==='stories'){
-        const {mountHeroStories}=await import('/hero-stories.js?v=stories1')
+        const {mountHeroStories}=await import('/hero-stories.js?v=stories2')
         if(alive)await mountHeroStories(content,{api,h,sets})
       }
       if(tab==='summon'){
