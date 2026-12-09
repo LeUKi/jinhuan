@@ -5,18 +5,19 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath,pathToFileURL } from 'node:url'
 
 export async function testHeroEconomy({db,d1,api,svc,owner,other,subject,second,seedUser}) {
+  const unit=1000,batchCost=10*unit
   const buyer=77801,poor=77802,collector=77803,legacyWallet=77804
   for(const uid of [buyer,poor,collector,legacyWallet]) seedUser(uid)
-  db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,200,0),(?,2,0)').run(buyer,poor)
+  db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,?,0),(?,?,0)').run(buyer,2*batchCost,poor,unit)
   const economy=uid=>svc.heroEconomy(d1,uid)
   const post=(path,uid,status,body)=>api(path,uid,status,{method:'POST',body})
   const ledger=uid=>db.prepare("SELECT delta,balance_after FROM coin52_ledger WHERE user_id=? AND kind='heroes-summon' ORDER BY id").all(uid).map(Object.values)
-  db.prepare('INSERT INTO farm_saves(user_id,revision,state,updated_at) VALUES(?,0,?,0)').run(legacyWallet,JSON.stringify({version:1,coins:9,xp:0,plots:[]}))
+  db.prepare('INSERT INTO farm_saves(user_id,revision,state,updated_at) VALUES(?,0,?,0)').run(legacyWallet,JSON.stringify({version:1,coins:unit+9,xp:0,plots:[]}))
   await post('draw',legacyWallet,409,{request_id:randomUUID()})
   assert.equal(db.prepare('SELECT balance FROM coin52_wallets WHERE user_id=?').get(legacyWallet),undefined)
-  assert.equal((await api('home',legacyWallet,200)).economy.balance,9)
-  await post('draw',legacyWallet,200,{request_id:randomUUID(),count:1,confirmed_cost:2})
-  assert.deepEqual(ledger(legacyWallet),[[-2,7]])
+  assert.equal((await api('home',legacyWallet,200)).economy.balance,unit+9)
+  await post('draw',legacyWallet,200,{request_id:randomUUID(),count:1,confirmed_cost:unit})
+  assert.deepEqual(ledger(legacyWallet),[[-unit,9]])
   function fixtureCard(uid,set,edition,{favorite=0,request=null}={}) {
     const id=randomBytes(8).toString('hex')
     db.prepare('INSERT INTO heroes_cards(id,user_id,subject_id,set_key,edition,favorite,created_at,request_id) VALUES(?,?,?,?,?,?,77,?)')
@@ -26,33 +27,39 @@ export async function testHeroEconomy({db,d1,api,svc,owner,other,subject,second,
   const oldKey=randomUUID(), oldCard=fixtureCard(buyer,'river','r',{request:oldKey})
   const legacy=await post('draw',buyer,200,{request_id:oldKey})
   assert.equal(legacy.card.id,oldCard);assert.equal(legacy.cost,0);assert.ok(legacy.replayed)
-  for (const confirmation of [undefined,0,1,20,'2']) {
+  const oldPaidKey=randomUUID()
+  db.prepare(`INSERT INTO heroes_actions(id,user_id,request_id,fingerprint,kind,result_ids,consumed_ids,cost,balance_after,created_at)
+    VALUES(?,?,?,?,'draw',?,'[]',2,?,77)`)
+    .run(randomUUID(),buyer,oldPaidKey,JSON.stringify(['draw',1,'river']),JSON.stringify([oldCard]),2*batchCost)
+  const oldPaid=await post('draw',buyer,200,{request_id:oldPaidKey,count:1,set_key:'river',confirmed_cost:2})
+  assert.ok(oldPaid.replayed);assert.equal(oldPaid.cost,2);assert.equal(oldPaid.card.id,oldCard)
+  for (const confirmation of [undefined,0,2,20,'1000']) {
     await post('draw',buyer,409,{request_id:randomUUID(),count:1,confirmed_cost:confirmation})
   }
-  assert.equal((await economy(buyer)).balance,200);assert.deepEqual(ledger(buyer),[])
-  const batch={request_id:randomUUID(),set_key:'river',count:10,confirmed_cost:20}
+  assert.equal((await economy(buyer)).balance,2*batchCost);assert.deepEqual(ledger(buyer),[])
+  const batch={request_id:randomUUID(),set_key:'river',count:10,confirmed_cost:batchCost}
   const responses=await Promise.all(Array.from({length:7},()=>post('draw',buyer,200,batch)))
   assert.equal(responses.filter(r=>!r.replayed).length,1)
   assert.ok(responses.every(r=>r.cards.length===10 && r.cards.every(c=>c.set_key==='river')))
   assert.equal(new Set(responses.map(r=>r.cards.map(c=>c.id).join(','))).size,1)
-  assert.deepEqual(ledger(buyer),[[-20,180]])
-  await post('draw',buyer,409,{...batch,count:1,confirmed_cost:2})
+  assert.deepEqual(ledger(buyer),[[-batchCost,batchCost]])
+  await post('draw',buyer,409,{...batch,count:1,confirmed_cost:unit})
   const before=await economy(buyer)
   await post('draw',buyer,409,{...batch,request_id:randomUUID(),set_key:'missing'})
-  assert.deepEqual(await economy(buyer),before);assert.deepEqual(ledger(buyer),[[-20,180]])
+  assert.deepEqual(await economy(buyer),before);assert.deepEqual(ledger(buyer),[[-batchCost,batchCost]])
   const poorBefore=await economy(poor)
   await post('draw',poor,409,batch)
   assert.deepEqual(await economy(poor),poorBefore)
-  const debit=await Promise.allSettled([1,2].map(()=>svc.drawHero(d1,poor,randomUUID(),123,null,1,2)))
+  const debit=await Promise.allSettled([1,2].map(()=>svc.drawHero(d1,poor,randomUUID(),123,null,1,unit)))
   assert.equal(debit.filter(r=>r.status==='fulfilled').length,1)
-  assert.deepEqual(ledger(poor),[[-2,0]])
+  assert.deepEqual(ledger(poor),[[-unit,0]])
   assert.equal((await economy(poor)).total_draws,1)
 
   // 50 low natural rolls alternate between wished/all sets and both batch sizes.
-  db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,100,0)').run(collector)
+  db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,?,0)').run(collector,50*unit)
   const pulls=[],lastKey=randomUUID()
-  for(let i=0;i<10;i++) pulls.push(...(await svc.drawHero(d1,collector,randomUUID(),124,'stone',1,2,()=>0)).cards)
-  for(let i=0;i<4;i++) pulls.push(...(await svc.drawHero(d1,collector,i===3?lastKey:randomUUID(),125,i%2?'river':null,10,20,()=>0)).cards)
+  for(let i=0;i<10;i++) pulls.push(...(await svc.drawHero(d1,collector,randomUUID(),124,'stone',1,unit,()=>0)).cards)
+  for(let i=0;i<4;i++) pulls.push(...(await svc.drawHero(d1,collector,i===3?lastKey:randomUUID(),125,i%2?'river':null,10,batchCost,()=>0)).cards)
   assert.deepEqual([9,19,29,39,49].map(i=>pulls[i].edition),['sr','ur','sr','ur','special'])
   assert.deepEqual([9,19,29,39,49].map(i=>pulls[i].pity_floor),['sr','ur','sr','ur','special'])
   assert.ok([9,19,29,39,49].every(i=>pulls[i].pity_upgraded))
@@ -61,7 +68,7 @@ export async function testHeroEconomy({db,d1,api,svc,owner,other,subject,second,
   assert.equal(db.prepare('SELECT COUNT(*) n FROM hero_room_acquisitions WHERE user_id=?').get(collector).n,50)
   assert.deepEqual((await economy(collector)).pity,{sr:0,ur:0,special:0})
   assert.equal((await economy(collector)).total_draws,50)
-  assert.equal(ledger(collector).reduce((sum,[d])=>sum+d,0),-100)
+  assert.equal(ledger(collector).reduce((sum,[d])=>sum+d,0),-50*unit)
   assert.deepEqual(svc.heroRolls({sr:2,ur:3,special:4},1,()=>.95).pity,{sr:0,ur:0,special:5})
   assert.deepEqual(svc.heroRolls({sr:2,ur:3,special:4},1,()=>.99).pity,{sr:0,ur:0,special:0})
 
@@ -109,7 +116,7 @@ export async function testHeroEconomy({db,d1,api,svc,owner,other,subject,second,
   const freeKey=db.prepare('SELECT request_id FROM heroes_cards WHERE id=?').get(shared).request_id
   const unavailable=await post('draw',buyer,200,{request_id:freeKey})
   assert.ok(unavailable.replayed);assert.equal(unavailable.card,null);assert.equal(unavailable.unavailable_count,1)
-  assert.deepEqual(ledger(buyer),[[-20,180]])
+  assert.deepEqual(ledger(buyer),[[-batchCost,batchCost]])
   const concurrent=[fixtureCard(buyer,'river','r'),fixtureCard(buyer,'river','r')]
   const races=await Promise.allSettled([1,2].map(()=>svc.consumeHeroes(d1,buyer,randomUUID(),'recycle',concurrent,null,130)))
   assert.equal(races.filter(r=>r.status==='fulfilled').length,1)
