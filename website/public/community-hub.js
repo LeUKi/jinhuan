@@ -364,7 +364,7 @@ function readFeed(path, force) {
   const ongoing = feedCache.get(path)
   if (ongoing?.promise) return ongoing.promise
   if (!force && ongoing?.until > Date.now()) return Promise.resolve(ongoing.data)
-  const promise = fetch(path, { credentials: 'omit', cache: force ? 'reload' : 'default', signal: AbortSignal.timeout(16000) })
+  const promise = fetch(path, { credentials: 'same-origin', cache: force ? 'reload' : 'default', signal: AbortSignal.timeout(16000) })
     .then(response => {
       if (!response.ok) throw Error('更新记录暂时不可用')
       return response.json()

@@ -270,6 +270,15 @@ async function verifyBotTransports(sender, receiver, senderStream, receiverStrea
     const pushPath = `/api/chat-bots/${installation}/messages`
     const payload = { text: '机器人通过旧 HTTP 接口回复', reply_event_id: eventId }
     const headers = { authorization: 'Bearer ' + token }
+    const botPath = `/api/chat-bots/${installation}`
+    assert.equal((await api('', botPath + '/status')).status, 401)
+    assert.equal((await api('', botPath + '/status', 'GET', undefined, headers)).status, 200)
+    assert.equal((await api('', botPath + '/uploads', 'POST', {})).status, 401)
+    assert.equal((await api('', botPath + '/uploads', 'POST', {}, headers)).status, 415)
+    assert.equal((await api('', botPath + '/gallery/memes')).status, 401)
+    assert.equal((await api('', '/api/community-skins')).status, 503)
+    assert.equal((await api(sender, '/api/community-skins')).status, 200)
+    assert.equal((await api(sender, '/api/community-skins/updates')).status, 200)
     const pushed = await api('', pushPath, 'POST', payload, headers)
     assert.equal(pushed.status, 201)
     const id = pushed.data.message_id
