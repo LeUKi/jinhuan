@@ -108,6 +108,7 @@ try {
   assert.equal(db.prepare('SELECT count(*) n FROM chat_members WHERE group_id=?').get(group).n,1)
   const sent=await post(root+'/messages',member,200,{body:'message to clear at midnight'})
   const mid=sent.body.message.id
+  assert.equal(sent.body.message.user.abyss_visits,1)
   const image=new FormData()
   image.set('for','abyss')
   image.set('file',new Blob([readFileSync(join(site,'public/chat-abyss/badge.webp'))],{type:'image/webp'}),'test.webp')
@@ -125,6 +126,7 @@ try {
   await api(invitePath,other,200)
   const share=await post('/api/chat/groups/8/messages',member,200,{body:address+invitation.url})
   assert.match(share.body.message.body,/abyss=/)
+  assert.equal(share.body.message.user.abyss_visits,undefined)
   await api(invitePath,below,200)
   await post(joinPath,below,403,{adult_content_ack:true})
   await post(joinPath,other,200,{adult_content_ack:true})
@@ -150,9 +152,14 @@ try {
   await api(upload.url,member,404)
   assert.equal((await post(joinPath,member,200,{adult_content_ack:true})).body.visits,2)
   assert.equal((await api('/api/me/activity',member,200)).body.activity.messages,255)
+  const later=(await post(root+'/messages',member,200,{body:'每日称号验收'})).body.message
+  assert.equal(later.user.abyss_visits,2)
+  assert.equal((await api(root+'/messages/'+later.id,member,200)).body.message.user.abyss_visits,2)
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[])
   console.log('Passed: cross-group backfill, levels 2/3/5, member-only media, scoped favorites, concurrent join and reset, daily titles, invitation eligibility, and Autumn L5/admin bypass.')
   if(process.env.ABYSS_BROWSER_SCRIPT){
+    db.prepare('UPDATE abyss_chat_visits SET visits=4 WHERE user_id=?').run(other)
+    db.prepare('UPDATE users SET deco=? WHERE id=?').run(JSON.stringify({pt:'owner-52b'}),member)
     db.exec('UPDATE chat_members SET last_read=(SELECT MAX(id) FROM chat_messages WHERE group_id=8) WHERE group_id=8')
     const browser=spawn(process.env.ABYSS_BROWSER_PYTHON,[process.env.ABYSS_BROWSER_SCRIPT],{stdio:'inherit',
       env:{...process.env,ABYSS_ORIGIN:address,ABYSS_ID:String(group),ABYSS_SID:tickets.get(member),ABYSS_OTHER:tickets.get(other)}})
