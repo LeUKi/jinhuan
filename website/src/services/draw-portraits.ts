@@ -8,3 +8,12 @@ export const visiblePortrait = `u.kind='user' AND u.disabled=0
   AND NOT EXISTS (SELECT 1 FROM chat_bans pcb WHERE pcb.group_id=ps.group_id AND pcb.user_id=ps.user_id)
   AND NOT EXISTS (SELECT 1 FROM draw_opt_out o WHERE o.user_id=u.id)
   AND NOT EXISTS (SELECT 1 FROM account_retirements r WHERE r.source_id=u.id)`
+
+export const visibleHero = `(ps.character_name IS NOT NULL OR (${visiblePortrait}))`
+export const heroContent = `draw_portrait_cards pc
+  JOIN draw_portrait_sets ps ON ps.set_key=pc.set_key
+  LEFT JOIN users u ON u.id=ps.user_id
+  JOIN draw_portrait_art art ON art.set_key=pc.set_key AND art.edition=pc.edition`
+export const unspentHero = 'NOT EXISTS(SELECT 1 FROM heroes_spent_cards spent WHERE spent.card_id=h.id)'
+export const heroInstances = `${heroContent} JOIN heroes_cards h ON h.set_key=pc.set_key
+  AND h.edition=pc.edition AND h.subject_id IS ps.user_id AND ${unspentHero}`

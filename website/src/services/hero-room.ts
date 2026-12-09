@@ -1,5 +1,5 @@
 import {fail} from '../lib/http'
-import {EDITION_LABEL,visiblePortrait,type Edition} from './draw-portraits'
+import {EDITION_LABEL,heroInstances,visibleHero,type Edition} from './draw-portraits'
 
 const SCENES = [{id:'parlor',name:'起居室',at:0},{id:'glasshouse',name:'温室',at:4},{id:'loft',name:'阁楼',at:9}]
 const FURNITURE = [
@@ -10,10 +10,6 @@ const FURNITURE = [
 const WALL = ['wall-left','wall-center','wall-right']
 const FLOOR = ['back-left','back-center','back-right','front-left','front-center','front-right']
 const CREDITS = '(SELECT COUNT(*) FROM hero_room_acquisitions WHERE user_id=?1)'
-const VISIBLE = `heroes_cards h JOIN draw_portrait_sets ps ON ps.set_key=h.set_key AND ps.user_id=h.subject_id
-  JOIN users u ON u.id=ps.user_id JOIN draw_portrait_cards pc ON pc.set_key=h.set_key AND pc.edition=h.edition
-  JOIN draw_portrait_art a ON a.set_key=pc.set_key AND a.edition=pc.edition`
-const AVAILABLE = `${visiblePortrait} AND NOT EXISTS(SELECT 1 FROM heroes_spent_cards spent WHERE spent.card_id=h.id)`
 type CardRow={id:string;title:string;edition:Edition; mounted_theme?:string|null; mounted_scene?:string|null; mounted_slot?:string|null}
 function cardView(c:CardRow) {
   return {id:c.id,title:c.title,edition:c.edition,edition_name:EDITION_LABEL[c.edition],art:'/api/heroes/cards/'+c.id+'/art',
@@ -34,10 +30,10 @@ export async function roomState(db:D1Database,uid:number) {
       FROM hero_rooms r JOIN hero_room_placements p USING(user_id,theme,scene)
       LEFT JOIN hero_room_displays d ON d.user_id=r.user_id AND d.theme=r.theme AND d.scene=r.scene AND d.slot=p.furniture
       WHERE r.user_id=?`).bind(uid),
-    db.prepare(`SELECT h.id,pc.title,h.edition,d.slot FROM ${VISIBLE}
+    db.prepare(`SELECT h.id,pc.title,h.edition,d.slot FROM ${heroInstances}
       JOIN hero_room_displays d ON d.card_id=h.id AND d.user_id=h.user_id
       JOIN hero_rooms r ON r.user_id=d.user_id AND r.theme=d.theme AND r.scene=d.scene
-      WHERE r.user_id=? AND ${AVAILABLE}`).bind(uid),
+      WHERE r.user_id=? AND ${visibleHero}`).bind(uid),
   ])
   const shown=new Map((displays.results as (CardRow & {slot:string})[]).map(c=>[c.slot,cardView(c)]))
   const earned=(progress.results[0] as {earned:number}).earned
@@ -46,11 +42,11 @@ export async function roomState(db:D1Database,uid:number) {
       furniture:o.furniture,position:o.position,framed:!!o.framed,card:shown.get(o.furniture)??null}))}
 }
 export async function roomCards(db:D1Database,uid:number,offset:number) {
-  const filter=`FROM ${VISIBLE} WHERE h.user_id=? AND ${AVAILABLE}`
+  const filter=`FROM ${heroInstances} WHERE h.user_id=? AND ${visibleHero}`
   const [total,cards]=await db.batch([
     db.prepare(`SELECT COUNT(*) AS n ${filter}`).bind(uid),
-    db.prepare(`SELECT h.id,h.edition,pc.title,d.theme AS mounted_theme,d.scene AS mounted_scene,d.slot AS mounted_slot FROM ${VISIBLE}
-      LEFT JOIN hero_room_displays d ON d.card_id=h.id WHERE h.user_id=? AND ${AVAILABLE}
+    db.prepare(`SELECT h.id,h.edition,pc.title,d.theme AS mounted_theme,d.scene AS mounted_scene,d.slot AS mounted_slot FROM ${heroInstances}
+      LEFT JOIN hero_room_displays d ON d.card_id=h.id WHERE h.user_id=? AND ${visibleHero}
       ORDER BY h.created_at DESC,h.id DESC LIMIT 24 OFFSET ?`).bind(uid,offset),
   ])
   return {total:(total.results[0] as {n:number}).n,cards:(cards.results as CardRow[]).map(cardView),offset,limit:24}
@@ -88,7 +84,7 @@ export async function setRoomDisplay(db:D1Database,uid:number,b:Record<string,un
   const mutation=id===null
     ? db.prepare(`DELETE FROM hero_room_displays WHERE user_id=?1 AND theme=?2 AND scene=?3 AND slot=?4 AND ${active}`).bind(...bound)
     : db.prepare(`INSERT INTO hero_room_displays(user_id,theme,scene,slot,card_id)
-        SELECT ?1,?2,?3,?4,h.id FROM ${VISIBLE} WHERE h.user_id=?1 AND h.id=?5 AND ${AVAILABLE} AND ${active}
+        SELECT ?1,?2,?3,?4,h.id FROM ${heroInstances} WHERE h.user_id=?1 AND h.id=?5 AND ${visibleHero} AND ${active}
         AND ${CREDITS}>=?6 AND EXISTS(SELECT 1 FROM hero_room_placements WHERE user_id=?1 AND theme=?2 AND scene=?3 AND furniture=?4)
         AND NOT EXISTS(SELECT 1 FROM hero_room_displays d WHERE d.card_id=h.id AND (d.theme<>?2 OR d.scene<>?3 OR d.slot<>?4 OR d.user_id<>?1))
         ON CONFLICT(user_id,theme,scene,slot) DO UPDATE SET card_id=excluded.card_id`).bind(...bound,id,Math.max(room.at,slot==='bookcase'?2:0))

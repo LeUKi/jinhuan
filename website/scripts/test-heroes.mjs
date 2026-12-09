@@ -203,6 +203,43 @@ try {
   db.prepare('UPDATE users SET disabled=2 WHERE id=?').run(subject)
   db.prepare('INSERT INTO account_retirements VALUES(?,?,unixepoch())').run(subject,second)
   await hidden()
+
+  // A fictional set has no site account, uses the usual wallet and appears in both pools.
+  const fiction='fiction-test', collector=77006
+  seedUser(collector)
+  db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,?,0)').run(collector,12*unit)
+  db.prepare('INSERT INTO draw_portrait_sets(set_key,label,character_name) VALUES(?,?,?)').run(fiction,'虚构套卡','虚构角色')
+  for (const ed of editions) {
+    db.prepare("INSERT INTO draw_portrait_cards VALUES(?,?,?,'测试剧情','fixture','tap','触碰','回应','#318864')")
+      .run(fiction,ed,'虚构卡 '+ed)
+    db.prepare('INSERT INTO draw_portrait_art VALUES(?,?,?)').run(fiction,ed,image)
+  }
+  const fictionalCatalog=(await api('catalog',collector,200)).sets.find(s=>s.set_key===fiction)
+  assert.equal(fictionalCatalog.name,'虚构角色')
+  assert.deepEqual(fictionalCatalog.editions.map(e=>e.edition),editions)
+  db.prepare('UPDATE users SET disabled=1 WHERE id=?').run(second)
+  const discovery=await svc.drawHero(d1,collector,randomUUID(),12345,null,1,unit,()=>0)
+  assert.equal(discovery.card.set_key,fiction)
+  const request_id=randomUUID(), body={request_id,set_key:fiction,count:10,confirmed_cost:10*unit}
+  const ten=await api('draw',collector,200,{method:'POST',body})
+  assert.equal(ten.cards.length,10)
+  assert.equal(ten.balance,unit)
+  assert.ok(ten.cards.every(card=>card.name==='虚构角色' && card.set_key===fiction))
+  const replay=await api('draw',collector,200,{method:'POST',body})
+  assert.ok(replay.replayed)
+  assert.deepEqual(replay.cards.map(c=>c.id),ten.cards.map(c=>c.id))
+  assert.equal((await api('collection?set_key='+fiction,collector,200)).total,11)
+  assert.equal((await api('room/cards',collector,200)).total,11)
+  const owned=discovery.card.id
+  assert.deepEqual(await api('cards/'+owned+'/art',collector,200),image)
+  const room=await api('room/display',collector,200,{method:'PUT',body:{theme:'cyber',scene:'parlor',slot:'frame',card_id:owned}})
+  assert.equal(room.placements.find(p=>p.furniture==='frame').card.id,owned)
+  assert.equal((await api('materials',collector,200)).cards.length>0,true)
+  assert.equal(db.prepare('SELECT count(*) n FROM heroes_cards WHERE user_id=? AND subject_id IS NULL').get(collector).n,11)
+  assert.deepEqual(db.prepare('SELECT delta FROM coin52_ledger WHERE user_id=? ORDER BY id').all(collector).map(r=>r.delta),[-unit,-10*unit])
+  db.prepare('UPDATE users SET disabled=0 WHERE id=?').run(second)
+  console.log('Fictional set: discovery, targeted ten, receipt replay, catalog, collection, art, duplicate materials and room display passed.')
+
   db.prepare('DELETE FROM sessions WHERE user_id=?').run(owner)
   await api('home',owner,401)
   console.log('Passed: idempotent migration, archived card metadata, old best card, session and newbie gates, six rate boundaries, catalog, shared and private artwork, favorites, pagination, targeted and discovery summons, 16 concurrent retries, independent concurrent writes, old game immutability, five withdrawal paths, identity rebound, logout.')

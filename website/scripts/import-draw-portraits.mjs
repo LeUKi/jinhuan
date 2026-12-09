@@ -30,8 +30,11 @@ if (manifest.version !== 1 || !Array.isArray(manifest.sets) || !manifest.sets.le
 const keys = new Set(), artHashes = new Set()
 let bytes = 0, hasFinish = false, usesNewMotif = false
 for (const set of manifest.sets) {
-  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(set.key) || !Number.isSafeInteger(set.user_id) || !set.user_id ||
-      ![1,8].includes(set.group_id) || !required(set.label,100) || !Array.isArray(set.cards) || set.cards.length !== 6 ||
+  const subject = set.character_name == null
+    ? Number.isSafeInteger(set.user_id) && set.user_id !== 0 && [1,8].includes(set.group_id)
+    : required(set.character_name,100) && set.user_id == null && set.group_id == null
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(set.key) || !subject ||
+      !required(set.label,100) || !Array.isArray(set.cards) || set.cards.length !== 6 ||
       keys.has(set.key)) throw Error('Invalid or duplicate set: '+set.key)
   keys.add(set.key)
   const seen = new Set(), titles = new Set()
@@ -81,8 +84,9 @@ try {
     }
     apply(migration)
     const otherSet = db.prepare('SELECT 1 FROM draw_portrait_sets WHERE user_id=? AND set_key<>? LIMIT 1')
-    const samePerson = new Set(manifest.sets.map(s=>s.user_id)).size !== manifest.sets.length ||
-      manifest.sets.some(s=>otherSet.get(s.user_id,s.key))
+    const people = manifest.sets.filter(s=>s.character_name == null)
+    const samePerson = new Set(people.map(s=>s.user_id)).size !== people.length ||
+      people.some(s=>otherSet.get(s.user_id,s.key))
     if (hasFinish || samePerson) apply(finishMigration)
     if (usesNewMotif || samePerson) apply(multiSetMigration)
   }
@@ -90,6 +94,10 @@ try {
   const setSave = db.prepare(`INSERT INTO draw_portrait_sets(set_key,user_id,group_id,label) VALUES(?,?,?,?)
     ON CONFLICT(set_key) DO UPDATE SET label=excluded.label,group_id=excluded.group_id
     WHERE label<>excluded.label OR group_id<>excluded.group_id`)
+  const fictionalSave = manifest.sets.some(s=>s.character_name != null) &&
+    db.prepare(`INSERT INTO draw_portrait_sets(set_key,label,character_name) VALUES(?,?,?)
+      ON CONFLICT(set_key) DO UPDATE SET label=excluded.label WHERE label<>excluded.label`)
+  const fictionalRow = fictionalSave && db.prepare('SELECT character_name FROM draw_portrait_sets WHERE set_key=?')
   const cardSave = db.prepare(`INSERT INTO draw_portrait_cards(set_key,edition,title,story,art,kind,action_label,action_result,color)
     VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(set_key,edition) DO UPDATE SET title=excluded.title,story=excluded.story,
     art=excluded.art,kind=excluded.kind,action_label=excluded.action_label,action_result=excluded.action_result,color=excluded.color
@@ -104,8 +112,13 @@ try {
   let changed = 0
   for (const s of manifest.sets) {
     const existing = setRow.get(s.key)
-    if (existing && existing.user_id!==s.user_id) throw Error('Conflicting existing binding: '+s.key)
-    changed += Number(setSave.run(s.key,s.user_id,s.group_id,s.label).changes)
+    const fictional = s.character_name != null
+    if (existing && (existing.user_id !== (s.user_id ?? null) ||
+      (fictional && fictionalRow.get(s.key).character_name !== s.character_name)))
+      throw Error('Conflicting existing binding: '+s.key)
+    changed += Number((fictional
+      ? fictionalSave.run(s.key,s.label,s.character_name)
+      : setSave.run(s.key,s.user_id,s.group_id,s.label)).changes)
     for (const c of s.cards) {
       const a = c.interaction
       changed += Number(cardSave.run(s.key,c.edition,c.title,c.story,c.art,a.kind,a.label,a.result,a.color).changes)
