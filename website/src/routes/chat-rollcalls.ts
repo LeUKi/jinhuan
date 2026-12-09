@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { C, Ctx } from '../types'
 import { needUser } from '../services/auth'
 import { assertCurrentAccess } from '../services/chat-access'
+import { requireGroupSpeaking } from '../services/chat-exile'
 import { charName, identitiesOf, isAnonGroup } from '../services/anon-identity'
 import { boundedJson, fail, sameOrigin } from '../lib/http'
 import { now } from '../lib/time'
@@ -26,6 +27,7 @@ chatRollcalls.post('/api/chat/groups/:id/rollcalls',async c=>{
   const u=needUser(c),gid=activityMessageId(c.req.param('id')),db=c.env.DB
   await assertCurrentAccess(c,u.id,gid)
   await checkPollPosting(c,u)
+  await requireGroupSpeaking(c,gid,u.id)
   const b=await boundedJson(c,1500),id=activityRequestId(b.request_id),topic=activityText(b.topic,120),at=now(),ends=activityDeadline(b,at,true),cap=b.capacity??null
   if (cap!==null&&(typeof cap!=='number'||!Number.isSafeInteger(cap)||cap<1||cap>10000)) return fail(400,'接龙人数上限须为 1–10000，留空则不限')
   await db.batch([
@@ -57,6 +59,7 @@ chatRollcalls.post(base+'/join',async c=>{
   if(p.my_order!==null) return c.json({ok:true})
   if(closed(p)) fail(409,'接龙已结束')
   await checkPollPosting(c,u)
+  if(note) await requireGroupSpeaking(c,p.group_id,u.id)
   const anon=isAnonGroup(p.group_id),role=anon?(await identitiesOf(db,p.group_id,[u.id])).get(u.id):null
   const joined=await db.prepare(`INSERT OR IGNORE INTO chat_rollcall_entries(rollcall_id,user_id,name,text)
     SELECT p.id,?2,CASE WHEN ?4=1 AND EXISTS(SELECT 1 FROM anon_members WHERE group_id=p.group_id AND user_id=?2 AND anon=1) THEN ?5 ELSE ?6 END,?3

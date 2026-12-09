@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { C, Ctx } from '../types'
 import { needUser } from '../services/auth'
 import { assertCurrentAccess } from '../services/chat-access'
+import { requireGroupSpeaking } from '../services/chat-exile'
 import { ANON_GROUP_IDS } from '../services/identity-mask'
 import { boundedJson, fail, sameOrigin } from '../lib/http'
 import { now } from '../lib/time'
@@ -32,6 +33,7 @@ chatPolls.post('/api/chat/groups/:id/polls', async (c) => {
   const u=needUser(c), gid=activityMessageId(c.req.param('id')), db=c.env.DB
   await assertCurrentAccess(c,u.id,gid)
   await checkPollPosting(c,u)
+  await requireGroupSpeaking(c,gid,u.id)
   const b=await boundedJson(c,8000), at=now(), ends=activityDeadline(b,at)!
   if (typeof b.anonymous!=='boolean') fail(400,'请选择实名或匿名投票')
   if (!b.anonymous && ANON_GROUP_IDS.has(gid)) fail(400,'匿名群仅支持匿名投票')

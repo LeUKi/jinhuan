@@ -57,6 +57,7 @@ export const MERGE_RELATION_POLICY={
   users:{id:'retire',invited_by:'invitation'},view_days:{user_id:'clear'},views:{user_id:'clear'},daily_post_views:{user_id:'clear'},
   site_activity_login_days:{user_id:'clear'},site_activity_chat_totals:{user_id:'block'},
   abyss_chat_visits:{user_id:'block'},abyss_chat_invites:{user_id:'clear'},
+  chat_exile_proposals:{creator_id:'block',target_id:'preserve'},chat_exile_votes:{user_id:'block'},chat_exile_mutes:{user_id:'preserve'},
   chat_rollcalls:{creator_id:'block'},chat_rollcall_entries:{user_id:'block'},chat_polls:{creator_id:'block'},chat_poll_recipients:{user_id:'clear'},chat_poll_votes:{user_id:'block'},autumn_tags:{creator_id:'block'},
   leap_posts:{user_id:'block'},leap_comments:{user_id:'block'},leap_likes:{user_id:'block'},
   autumn_reports:{reporter_id:'block',handled_by:'block'},autumn_reveals:{actor_id:'block'},autumn_leaves:{user_id:'clear',giver_id:'clear'},autumn_memorial:{user_id:'clear'},autumn_gifts:{sender_id:'block',recipient_id:'block'},autumn_opt_out:{user_id:'clear'},
@@ -94,6 +95,7 @@ contentTables.bottles='author_id';contentTables.bottle_draws='user_id';contentTa
 for(const t of ['leap_posts','leap_comments','leap_likes'])contentTables[t]='user_id'
 contentTables.chat_rollcalls='creator_id';contentTables.chat_rollcall_entries='user_id'
 contentTables.chat_polls='creator_id';contentTables.chat_poll_votes='user_id';contentTables.autumn_tags='creator_id'
+contentTables.chat_exile_proposals='creator_id';contentTables.chat_exile_votes='user_id'
 contentTables.autumn_reports='reporter_id';contentTables.autumn_gifts='sender_id';assetsTables.autumn_gifts='recipient_id'
 assetsTables.instant_card_fingers='user_id';assetsTables.instant_card_receipts='user_id';assetsTables.instant_card_pools='owner_id';assetsTables.title_awards='user_id'
 assetsTables.coin52_packets='owner_id';assetsTables.coin52_packet_slots='recipient_id'

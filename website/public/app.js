@@ -50,7 +50,8 @@ window.siteAlert = (text) => { void ask(text, 'alert') }
 })();
 import {parseNovelExcerpt,novelExcerptCard} from '/novel-excerpt.js?v=472f7fbf'
 import {parseDrawCard,drawChatCard,drawSharePreview} from '/draw-card-embed.js?v=hall1'
-import {abyssApplication,abyssInviteCard,abyssShareDialog,abyssTitle,parseAbyssInvite,renderActivity} from '/chat-abyss.js?v=1'
+import {abyssApplication,abyssBadge,abyssInviteCard,abyssLevelTable,abyssShareDialog,parseAbyssInvite,renderActivity} from '/chat-abyss.js?v=1'
+import {exileVoteCard} from '/chat-exile.js?v=1'
 import {shiguangNameplate,shiguangSticker,animateShiguangMessage} from '/shiguang-host.js?v=472f7fbf'
 import {createSkinStatusAlerts} from '/skin-status-alerts.js?v=472f7fbf'
 import {communityClass,communityName,communityEntries,loadCommunitySkins,observeCommunitySkinDocument} from '/community-skins.js?v=20261126'
@@ -11072,7 +11073,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const anonMe = findGroup(g.id)?.anon, role = anonMe?.active && !S.me.owner ? anonMe.identity || { name: '鱼友', avatar: null, anon: { name: '鱼友', generic: true } } : null
     const fake = { id: 0, user: role ? { id: S.me.id, username: role.name, name: role.name, avatar: role.avatar, anon: { ...role.anon, self: true } } : {
       id: S.me.id, username: S.me.username, name: S.me.name, avatar: S.me.avatar, is_admin: S.me.is_admin, fancy: S.me.fancy,
-      ...(g.abyss ? { abyss_visits: g.abyss.visits } : {}) },
+      ...(g.abyss ? { abyss_visits: g.abyss.visits, abyss_identity:g.abyss.identity } : {}) },
       body, media: job.tray ? att.local() : null, created_at: Date.now() / 1000, reactions: [], mine: true,
       reply_to: job.reply ? { id: job.reply.id, username: job.reply.user.username, name: job.reply.user.name, avatar: job.reply.user.avatar,
         anon: job.reply.user.anon, deco: job.reply.user.deco, me: job.reply.mine,
@@ -11511,10 +11512,12 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     // 模糊媒体右键仅打开操作菜单，不自动揭开或放大。
     const cell = e.target.closest('.cm-img[data-mask], [data-blur-all] .cm-img[data-mi]')
     if (cell && !e.shiftKey) { e.preventDefault(); const media = (m.media?.length ? m.media.filter(it => it.k !== 'f') : m.image ? [{ u: m.image }] : []); const i = Number(cell.dataset.mi); const it = media[i]; if (it) chatMediaMenu(it, e, () => v.pane.gallery(m, i), () => chatMenu(m, v.pane, e), () => chatCopy(m)); return }
-    // 右键（长按）头像 = @TA，消息菜单照样出
-    if (e.target.closest('.cm-face') && S.me && (!m.mine || canAtSelf(g))) { e.preventDefault(); v.pane.atUser(m.mine ? S.me.username : m.user.anon ? pubName(m.user) : m.user.username) }
     if (e.shiftKey || !S.me) return
     if (m.deleted || msg.classList.contains('pending')) return
+    // 管理员右击头像时，由菜单明确选择 @ 或驱逐；普通成员仍可直接 @。
+    if (e.target.closest('.cm-face') && !canExile(m,v.pane) && (!m.mine || canAtSelf(g))) {
+      v.pane.atUser(m.mine ? S.me.username : m.user.anon ? pubName(m.user) : m.user.username)
+    }
     e.preventDefault()
     chatMenu(m, v.pane, e)
   })
@@ -11776,6 +11779,9 @@ async function openSharedDrawCard(id, live) {
 
 function chatMsg(m, { cont, pane, pending } = {}) {
   const who = m.user.name || m.user.username
+  if(m.system_kind==='chat_exile') return exileVoteCard(m,{h,icon,api,toast,onRemoval})
+  if(m.system_kind==='chat_exile_result') return h('div',{class:'cm-welcome',role:'note'},icon('bell'),
+    h('span',{class:'cm-welcome-copy'},h('strong',null,m.deleted?'驱逐结果已撤回':m.body)))
   if(['chat_poll','chat_rollcall'].includes(m.system_kind)) {
     const poll=m.system_kind==='chat_poll',kind=poll?'polls':'rollcalls'
     return h('div',{class:'ca-message',role:'note'},h('div',{class:'ca-message-body'},icon(poll?'vote':'list'),h('div',null,h('small',null,poll?'群投票':'群接龙'),h('strong',null,m.deleted?'活动已撤回':m.body))),
@@ -11817,7 +11823,8 @@ function chatMsg(m, { cont, pane, pending } = {}) {
   const card = (e) => userCard(m.user, e.currentTarget)
   const at = (e) => { if (!canAt) return card(e); e.preventDefault(); pane.atUser(m.user.anon ? pubName(m.user) : m.user.username) }
   // 右键 / 长按头像 @TA 在 chatPane 的委托里做（主列表、历史层一样）
-  const protected52=isOwner52Suit(personalOf(m.user,'chat')?.id);const shieldColor=['green','blue','purple','black'][Math.abs(Number(m.id||0))%4];const face = h('button', { class: 'cm-face'+(protected52?' di52-protected-face':''), type: 'button', title: canAt ? `${who} · 右键或长按 @TA` : m.mine && pane?.atUser && canAtSelf(pane.group) ? `${who} · 右键或长按 @自己` : who, 'data-pop': 'u' + m.user.username, 'data-di52-protected': protected52?'true':null, 'data-di52-shield': protected52?shieldColor:null, onclick: card }, framedAvatar(m.user, 36, who), protected52&&h('span',{class:'di52-shield','aria-hidden':'true'}))
+  const faceTitle=canExile(m,pane)?`${who} · 右键或长按查看成员操作`:canAt?`${who} · 右键或长按 @TA`:m.mine&&pane?.atUser&&canAtSelf(pane.group)?`${who} · 右键或长按 @自己`:who
+  const protected52=isOwner52Suit(personalOf(m.user,'chat')?.id);const shieldColor=['green','blue','purple','black'][Math.abs(Number(m.id||0))%4];const face = h('button', { class: 'cm-face'+(protected52?' di52-protected-face':''), type: 'button', title: faceTitle, 'data-pop': 'u' + m.user.username, 'data-di52-protected': protected52?'true':null, 'data-di52-shield': protected52?shieldColor:null, onclick: card }, framedAvatar(m.user, 36, who), protected52&&h('span',{class:'di52-shield','aria-hidden':'true'}))
   const botMessage = m.system_kind === 'chat_bot'
   const body = []
   let ref = null
@@ -11994,7 +12001,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
   h('div', { class: 'cm-main' },
     !cont && h('div', { class: 'cm-head' },
       compactIdentity(m.user, 'chat', uName('button', m.user, { class: 'cm-name', type: 'button', title: canAt ? `@${pubName(m.user)}` : who, 'data-pop': 'u' + m.user.username, onclick: at }, who, 'chat')[0],
-        abyssTitle(h,m.user.abyss_visits)),
+        abyssBadge(h,m.user.abyss_visits,m.user.abyss_identity)),
       botMessage && h('span', { class: 'role-tag' }, '机器人'),
       m.user.anon?.owner && h('span', { class: 'role-tag anon-tag', title: '群友看到的身份：' + m.user.anon.series_name }, m.user.anon.name),
       m.anon_at && m.user.anon === null && !botMessage && m.user.id > -1e12 && h('span', { class: 'role-tag anon-tag real', title: '没开匿名' }, '实名'),
@@ -12130,6 +12137,16 @@ const selMsgId = (doc) => {
   return (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.('[data-msg]')?.dataset.msg
 }
 // 右键菜单：顶上一排快捷表情，下面是全部操作
+function canExile(m,pane) {
+  return !!(pane?.group&&m.group_id===pane.group.id&&!pane.group.abyss&&!m.mine&&!m.deleted&&!m.system_kind&&(S.me?.owner||(S.me?.chat_admin??CHAT.canManage)))
+}
+async function startChatExile(m,pane) {
+  try {
+    await api('/chat/groups/'+m.group_id+'/exile',{method:'POST',body:{message_id:m.id}})
+    toast('已发起驱逐投票','ok')
+    pane.poll?.()
+  } catch(e) { toast(e.message,'err') }
+}
 function chatMenu(m, pane, e) {
   const doc = e.target.ownerDocument
   const btn = e.type === 'click' ? e.currentTarget : null
@@ -12155,6 +12172,14 @@ function chatMenu(m, pane, e) {
   const normalVideo = it => it?.k === 'v' && !!it.v && !it.b && !it.o
   const videoIndex = clickedIndex >= 0 && normalVideo(media[clickedIndex]) ? clickedIndex : media.findIndex(normalVideo)
   const key = 'cmm' + m.id
+  const avatarActions=!!e.target.closest?.('.cm-face')&&canExile(m,pane)
+  if(avatarActions) {
+    openPop(anchor,h('div',{class:'menu-list'},
+      item('@TA','at',()=>pane.atUser(m.user.anon ? pubName(m.user) : m.user.username)),
+      item('驱逐','lock',()=>startChatExile(m,pane),'danger')),
+      {key:'exile-'+m.id,cls:'pop-menu',align:'left'})
+    return
+  }
   openPop(anchor, h('div', { class: 'menu-list cm-menu' },
     h('div', { class: 'cm-menu-rx' }, QUICK_RX().filter(k => k !== '+1' || !!m.body).map((k) =>
       h('button', { class: 'eq-btn' + (k !== '+1' && mine.has(k) ? ' on' : ''), type: 'button', title: k === '+1' ? '+1 复读' : emoLabel(k), 'aria-label': k === '+1' ? '+1 复读' : '回应 ' + emoLabel(k), onclick: () => { closePop(); if(k === '+1') pane.send?.(m.body); else chatReact(m, k, pane) } }, emo(k))),
@@ -13613,7 +13638,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
       h('button', { class: 'gp-face', type: 'button', 'aria-label': `${who} 的资料`, 'data-pop': 'u' + u.username, onclick: (e) => userCard(u, e.currentTarget) },
         framedAvatar(u, 36, who), !d.anon_roster && h('i', { class: 'gp-dot' + (on ? ' on' : ''), title: seen || '没有记录' })),
       h('span', { class: 'gp-who' },
-        h('span', { class: 'gp-name' }, uName('strong', u, {}, who, 'chat'),g.abyss&&abyssTitle(h,u.abyss_visits)),
+        h('span', { class: 'gp-name' }, uName('strong', u, {}, who, 'chat'),g.abyss&&abyssBadge(h,u.abyss_visits,u.abyss_identity)),
         d.anon_roster ? h('span', { class: 'muted gp-sub' }, isAnonPerson(u) ? (u.anon.self ? '我 · ' : '') + u.anon.series_name : u.id < -1e12 ? '群友' : '@' + u.username)
           : h('span', { class: 'muted gp-sub' }, '@' + u.username, u.anon ? ` · 本周是「${u.anon.name}」` : '', ' · TL', u.trust_level, u.joined_at ? ` · ${fmtDay(u.joined_at)}进群` : ''),
         admin && !d.anon_roster && h('span', { class: 'muted gp-speech' }, '最后发言：', u.last_spoke_at == null ? '无发言记录'
@@ -13712,6 +13737,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
     const categories=settingsSections({h,label:'群设置分类',onSelect:id=>{if(id==='bots')openBots()},sections:[
       {id:'members',label:'群成员',keywords:'人员 搜索 昵称 用户名 拉人 限制 移出 发言 活跃',nodes:[add,h('div',{class:'gp-mhead'},h('h4',{class:'gp-h'},'成员',count),msort,msearch),listBox,admin&&memberPages,partial]},
       {id:'info',label:'群资料',keywords:'群名 改名 群头像 头像 公告 群规 引用 申请 开放 通道',nodes:[...(!g.abyss&&findGroup(g.id)?.owner_ctl?[b33ApplyToggle(g)]:[]),rename,avatarSec,noticeSec()]},
+      {id:'abyss-levels',label:'地狱等级',keywords:'随机 身份 等级 入群',available:()=>!!g.abyss,nodes:[g.abyss&&abyssLevelTable(h,g.abyss.visits,g.abyss.identity)]},
       {id:'bots',label:'群机器人',keywords:'机器人 推送 回调 指令 头像 昵称 气泡 称号',available:()=>!g.abyss,nodes:[botSection]},
       {id:'requests',label:'移出与申请',keywords:'审批 同意 拒绝 退出 移出 拉回 申请',available:()=>admin,nodes:[outsideBox]},
       {id:'resources',label:'水群榜',keywords:'水群 早起 夜聊 排名 榜单',nodes:[h('button',{class:'btn sm',type:'button',onclick:()=>chatRankPanel(g)},'水群榜 · 消息 / 早起 / 夜聊')]},

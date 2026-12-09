@@ -339,13 +339,13 @@ async function legacyRoles(db: Db, gid: number, pairs: { uid: number; week: stri
 // 这些系统消息正文里没有人名，可以原样给群友看；其余一律改写
 const PLAIN_SYSTEM = new Set(['join', 'sleep_reminder', 'release_notice', 'title_raffle', 'title_raffle_open', 'redpack_due', 'chat_bot', 'ldc_question', 'ldc_game', 'ldc_cancel', 'ldc_expired'])
 // 正文或归属会暴露是谁的播报：连发送者也不显示
-const FACELESS_SYSTEM = new Set(['chat_poll', 'chat_rollcall', 'rank_award', 'guess_level', 'luck_level', 'huancai_draw', 'redpack_draw'])
+const FACELESS_SYSTEM = new Set(['chat_poll', 'chat_rollcall', 'chat_exile', 'chat_exile_result', 'rank_award', 'guess_level', 'luck_level', 'huancai_draw', 'redpack_draw'])
 // 升级播报的内部去重键包含真实用户编号，客户端不需要该编号。
 const PRIVATE_SYSTEM_REF = new Set(['guess_level', 'luck_level'])
 // 搜索正文时排除含真名的播报，否则能用真名试出对应的角色
 export const SEARCHABLE_SQL = `(x.system_kind IS NULL OR x.system_kind IN (${[...PLAIN_SYSTEM].map((k) => `'${k}'`).join(',')}))`
 export function redactSystemBody(kind: string | null | undefined, body: string) {
-  if (!kind || kind === 'chat_poll' || kind === 'chat_rollcall' || PLAIN_SYSTEM.has(kind)) return body
+  if (!kind || kind === 'chat_poll' || kind === 'chat_rollcall' || kind === 'chat_exile' || kind === 'chat_exile_result' || PLAIN_SYSTEM.has(kind)) return body
   if (kind === 'ldc_winner') {
     if (/ 首先猜中！/.test(body)) return body.replace(/^[\s\S]* 首先猜中！/, '有群友首先猜中！')
     return /^猜词已猜中 /.test(body) ? body.replace(/^(\d+)\. .* · (?=奖励核定中|[\d.]+ )/gm, '$1. 鱼友 · ') : '本轮猜词已有人猜中'
@@ -440,6 +440,14 @@ function hideRoster(draw: Row) {
 }
 // 一批消息的作者（引用、群列表预览、通知、回复名单用）
 export type MessageAuthor = { id: number; user_id: number; created_at: number; system_kind?: string | null; person: Row }
+export async function exileAuthorLabel(db:Db,gid:number,row:Omit<MessageAuthor,'person'> & {name:string|null;username:string}) {
+  const snap=(await snapshots(db,[row.id])).get(row.id)
+  if(!snap?.anon) return row.name||row.username
+  const legacy=await legacyRoles(db,gid,legacyPairs(snap,row.created_at))
+  const role=snapRole(snap,legacy,row.created_at)
+  return role?tagOf(role).name:OLD_ALIAS.name
+}
+
 export async function messagePeople(c: Ctx, rows: MessageAuthor[], gid = 1) {
   const viewer = await viewerOf(c), db: Db = c.env.DB, snap = await snapshots(db, rows.map((r) => r.id)), out = new Map<number, Row>()
   const who = (r: MessageAuthor): Snap => snap.get(r.id) || { user_id: r.user_id, anon: false }
