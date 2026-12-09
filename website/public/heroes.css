@@ -120,6 +120,44 @@
     radial-gradient(ellipse 31% 63% at 50% 90%, #96ccae 37%,#2f675d 51%,#ecd18b 60%,transparent 64%);
   filter:drop-shadow(0 0 2px #7ce6bcbd)
 }
+.hh-plate[data-motif=windline]{
+  --motif-plain:#765252;--motif-rare:#377677;--motif-cut:#695577;
+  --motif-shade:#304f63;--motif-mid:#85c7bd;--motif-glow:#f8e6ad;--motif-prism:#dd90ae;
+}
+.hh-plate[data-motif=lakeseal]{
+  --motif-plain:#434a64;--motif-rare:#456395;--motif-cut:#564580;
+  --motif-shade:#273759;--motif-mid:#5e82b1;--motif-glow:#ecc182;--motif-prism:#a8b0f8;
+}
+.hh-plate:is([data-motif=windline],[data-motif=lakeseal])>.dp-motion{z-index:3}
+.hh-plate:is([data-motif=windline],[data-motif=lakeseal])[data-edition=n]{background:var(--motif-plain)}
+.hh-plate:is([data-motif=windline],[data-motif=lakeseal])[data-edition=r]{background:var(--motif-rare)}
+.hh-plate:is([data-motif=windline],[data-motif=lakeseal])[data-edition=sr]{background:var(--motif-cut)}
+.hh-plate:is([data-motif=windline],[data-motif=lakeseal])[data-edition=ssr]{
+  background:linear-gradient(104deg,var(--motif-shade),var(--motif-glow) 38%,var(--motif-shade) 70%,var(--motif-mid));
+}
+.hh-plate:is([data-motif=windline],[data-motif=lakeseal])[data-edition=ur]{
+  background:conic-gradient(from 34deg,var(--motif-mid),var(--motif-prism),var(--motif-glow),var(--motif-mid));
+}
+.hh-plate:is([data-motif=windline],[data-motif=lakeseal])[data-edition=special]{
+  --crown-height:clamp(22px,3.3vmin,34px);
+  background:linear-gradient(109deg,var(--motif-shade),var(--motif-mid) 17%,var(--motif-glow) 35%,var(--motif-shade) 65%,var(--motif-glow) 84%,var(--motif-shade));
+}
+.hh-plate.hh-mini:is([data-motif=windline],[data-motif=lakeseal])[data-edition=special]{--crown-height:14px}
+.hh-plate[data-motif=windline] .dr-sacred-crown{
+  background:
+    radial-gradient(ellipse 7% 33% at 50% 39%,#fffad5 0 24%,#e2a76d 44%,#c06765 64%,transparent 73%),
+    radial-gradient(ellipse 26% 53% at 30% 86%,transparent 46%,#c7f1d7 57%,#78c3b8 69%,transparent 75%),
+    radial-gradient(ellipse 26% 53% at 70% 86%,transparent 46%,#c7f1d7 57%,#78c3b8 69%,transparent 75%);
+  filter:drop-shadow(0 0 2px #acf8e9)
+}
+.hh-plate[data-motif=lakeseal] .dr-sacred-crown{
+  background:
+    radial-gradient(ellipse 10% 30% at 50% 50%,#effbff 10%,#9ed8ef 56%,transparent 74%),
+    radial-gradient(ellipse 24% 49% at 50% 53%,#544875 29%,#3f4f77 54%,#ffd08b 63%,#a67d62 76%,transparent 81%),
+    radial-gradient(ellipse 9% 20% at 22% 64%,#fff2ba 10%,#e4ad71 56%,transparent 73%),
+    radial-gradient(ellipse 9% 20% at 78% 64%,#fff2ba 10%,#e4ad71 56%,transparent 73%);
+  filter:drop-shadow(0 0 2px #9ce5fa)
+}
 .hh-illustration{display:block;position:relative;z-index:2;isolation:isolate;aspect-ratio:2/3;width:100%;background:#131b2c}
 .hh-illustration>img,.hh-illustration>.dr-art-finish,.hh-illustration>.dr-art-finish>img{display:block;width:100%;height:100%;object-fit:contain;object-position:center;clip-path:none;border:0;border-radius:0}
 .hh-plate>.dr-edition-frame,.hh-plate>.dp-motion{z-index:0}

@@ -15,6 +15,8 @@ const editions = ['n','r','sr','ssr','ur','special']
 const kinds = ['tap','trace','hold','swipe','align','pulse']
 const migration = '0251_draw_portraits.sql'
 const finishMigration = '0256_hero_card_finish.sql'
+const multiSetMigration = '0257_hero_multiple_sets.sql'
+const motifs = new Set(['rivercraft','windline','lakeseal'])
 const materials = new Set(['light','water','metal','glass','fabric','paper'])
 function validPoint(point) {
   if (!Array.isArray(point) || point.length !== 4) return false
@@ -25,13 +27,13 @@ function validPoint(point) {
 const required = (s,max) => typeof s === 'string' && s.trim() === s && s.length>0 && s.length<=max
 const manifest = JSON.parse(readFileSync(args.manifest,'utf8').replace(/^\uFEFF/,''))
 if (manifest.version !== 1 || !Array.isArray(manifest.sets) || !manifest.sets.length) throw Error('Invalid portrait manifest')
-const ids = new Set(), keys = new Set(), artHashes = new Set()
-let bytes = 0, hasFinish = false
+const keys = new Set(), artHashes = new Set()
+let bytes = 0, hasFinish = false, usesNewMotif = false
 for (const set of manifest.sets) {
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(set.key) || !Number.isSafeInteger(set.user_id) || !set.user_id ||
       ![1,8].includes(set.group_id) || !required(set.label,100) || !Array.isArray(set.cards) || set.cards.length !== 6 ||
-      keys.has(set.key) || ids.has(set.user_id)) throw Error('Invalid or duplicate set: '+set.key)
-  keys.add(set.key); ids.add(set.user_id)
+      keys.has(set.key)) throw Error('Invalid or duplicate set: '+set.key)
+  keys.add(set.key)
   const seen = new Set(), titles = new Set()
   for (const c of set.cards) {
     const loc = set.key+'/'+c.edition
@@ -42,10 +44,11 @@ for (const set of manifest.sets) {
     seen.add(c.edition); titles.add(c.title)
     if (c.finish != null) {
       const {motif,points} = c.finish
-      if (!(motif === null || motif === 'rivercraft') || !Array.isArray(points) || points.length > 4 ||
+      if (!(motif === null || motifs.has(motif)) || !Array.isArray(points) || points.length > 4 ||
           (['n','r','sr'].includes(c.edition) && points.length !== 0) || !points.every(validPoint))
         throw Error('Invalid surface finish: '+loc)
       hasFinish = true
+      if (motif === 'windline' || motif === 'lakeseal') usesNewMotif = true
     }
     const data = readFileSync(resolve(args.assets,'.'+c.art))
     if (data.length<24 || data.toString('ascii',0,4)!=='RIFF' || data.toString('ascii',8,12)!=='WEBP' ||
@@ -71,13 +74,19 @@ const db = new DatabaseSync(args.db)
 try {
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; BEGIN IMMEDIATE')
   if (args['apply-migration']) {
-    for (const file of hasFinish ? [migration,finishMigration] : [migration]) {
-      if (db.prepare('SELECT 1 FROM d1_migrations WHERE name=?').get(file)) continue
+    const apply = file => {
+      if (db.prepare('SELECT 1 FROM d1_migrations WHERE name=?').get(file)) return
       db.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'))
       db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(file)
     }
+    apply(migration)
+    const otherSet = db.prepare('SELECT 1 FROM draw_portrait_sets WHERE user_id=? AND set_key<>? LIMIT 1')
+    const samePerson = new Set(manifest.sets.map(s=>s.user_id)).size !== manifest.sets.length ||
+      manifest.sets.some(s=>otherSet.get(s.user_id,s.key))
+    if (hasFinish || samePerson) apply(finishMigration)
+    if (usesNewMotif || samePerson) apply(multiSetMigration)
   }
-  const setRow = db.prepare('SELECT set_key,user_id FROM draw_portrait_sets WHERE user_id=? OR set_key=?')
+  const setRow = db.prepare('SELECT user_id FROM draw_portrait_sets WHERE set_key=?')
   const setSave = db.prepare(`INSERT INTO draw_portrait_sets(set_key,user_id,group_id,label) VALUES(?,?,?,?)
     ON CONFLICT(set_key) DO UPDATE SET label=excluded.label,group_id=excluded.group_id
     WHERE label<>excluded.label OR group_id<>excluded.group_id`)
@@ -94,7 +103,8 @@ try {
     WHERE (motif,points) IS NOT (excluded.motif,excluded.points)`)
   let changed = 0
   for (const s of manifest.sets) {
-    if (setRow.all(s.user_id,s.key).some(old=>old.user_id!==s.user_id || old.set_key!==s.key)) throw Error('Conflicting existing binding: '+s.key)
+    const existing = setRow.get(s.key)
+    if (existing && existing.user_id!==s.user_id) throw Error('Conflicting existing binding: '+s.key)
     changed += Number(setSave.run(s.key,s.user_id,s.group_id,s.label).changes)
     for (const c of s.cards) {
       const a = c.interaction

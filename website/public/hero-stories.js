@@ -11,7 +11,7 @@ export async function mountHeroStories(main, {api,h,sets}) {
   const {cycles} = await api('/heroes/stories')
   if (!host.isConnected) return
   const params = new URLSearchParams(location.search)
-  const names = new Map((sets || []).map(s=>[s.set_key,s.name]))
+  const names = new Map((sets || []).map(s=>[s.set_key,s.name+' · '+s.label]))
   let filter = params.get('set') || ''
   let active = params.get('arc')
   let step = 0
@@ -19,11 +19,13 @@ export async function mountHeroStories(main, {api,h,sets}) {
     const available = cycles.filter(c=>!filter||c.cast.includes(filter))
     const book = available.find(c=>c.id===active) || available[0]
     const top = h('header',{class:'hs-top'},h('h2',null,'交织故事'),
-      filter && h('button',{type:'button',class:'hh-secondary',onclick:()=>{filter='';active=null;step=0;render()}},(names.get(filter)||'人物')+' · 显示全部故事'))
+      filter && h('a',{class:'hh-secondary',href:'/heroes/stories','data-link':''},'显示全部故事'))
     if (!book) {
-      host.replaceChildren(top,h('p',{class:'hh-note'},filter?'这位人物的交织故事尚未刊出。':'故事册正等着第一篇来稿。'))
+      host.replaceChildren(top,h('p',{class:'hh-note'},filter?(names.get(filter)||'这套卡')+'的交织故事尚未刊出。':'故事册正等着第一篇来稿。'))
+      if(names.has(filter))host.append(h('a',{class:'hh-link',href:'/heroes/catalog?set='+encodeURIComponent(filter),'data-link':''},'查看这套卡的六阶章节'))
       return
     }
+    if(names.has(filter))top.append(h('a',{class:'hh-link',href:'/heroes/catalog?set='+encodeURIComponent(filter),'data-link':''},names.get(filter)+' · 六阶章节'))
     const switcher=h('nav',{class:'hs-switch','aria-label':'选择故事'},available.map(c=>
       h('button',{type:'button',class:themes[c.motif]||'', 'aria-pressed':String(c.id===book.id),
         onclick:()=>{active=c.id;step=0;render(true)}},h('strong',null,c.title),h('small',null,c.scenes.length+' 章'))))
