@@ -65,6 +65,7 @@ import {createChatBubbleVisibility} from '/bubble-visibility.js?v=472f7fbf'
 import {titleSymbol} from '/title-symbols.js?v=472f7fbf'
 // 尽欢前端：无构建、无框架
 import { settingsSections } from '/settings-sections.js?v=472f7fbf'
+import { SITE_THEMES, getSiteThemeId, setSiteThemeId, getThemeFxEnabled, setThemeFxEnabled, syncSiteTheme } from '/site-themes.js?v=20261209j'
 import {dcoinIcon} from '/dcoin.js?v=472f7fbf'
 import {seenCoverage,seenIntersects,seenPostCoverage} from '/seen-visibility.js?v=472f7fbf'
 import {badgeArt} from '/badge-art.js?v=472f7fbf'
@@ -2900,7 +2901,7 @@ function renderActions() {
   const mode = themeMode(), themeLabel = '主题：' + THEME_LABELS[mode] + '；点击切换'
   const themeBtn = h('button', { class: 'btn-icon theme-btn', title: themeLabel, 'aria-label': themeLabel, onclick: toggleTheme },
     icon(THEME_ICONS[mode]))
-  const lookBtn = h('button', { class: 'btn-icon', title: '外观：背景 · 伪装', 'aria-label': '外观', 'data-pop': 'look', onclick: (e) => looksPanel(e.currentTarget) },
+  const lookBtn = h('button', { class: 'btn-icon', title: '外观：主题 · 背景 · 伪装', 'aria-label': '外观', 'data-pop': 'look', onclick: (e) => looksPanel(e.currentTarget) },
     icon('palette'))
   const kids = [moyuBtn(), lookBtn, themeBtn, h('button', { class: 'btn btn-primary share', 'aria-label': '发帖', onclick: openCompose }, icon('plus'), h('span', { class: 'lbl' }, '发帖'))]
   kids.slice(0,3).forEach(el=>el.classList.add('desktop-action'))
@@ -6809,10 +6810,43 @@ function looksPanel(anchor) {
       thumb, h('span', null, label))
     const file = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true', onchange: (e) => uploadBg(e.target.files[0]) })
     const photo = LOOK.kind !== 'preset'
+    const activeSiteTheme = getSiteThemeId()
+    const fxEnabled = getThemeFxEnabled()
     box.replaceChildren(...nodes(
       h('div', { class: 'lk-sec' },
         h('div', { class: 'lk-title' }, '深浅色'),
         themeControl()),
+      !S.skin && h('div', { class: 'lk-sec' },
+        h('div', { class: 'lk-title' }, '站点主题', h('span', { class: 'muted' }, ' · 仅保存在当前设备')),
+        h('div', { class: 'lk-theme-grid', role: 'radiogroup', 'aria-label': '站点主题' },
+          SITE_THEMES.map((th) => {
+            const picked = activeSiteTheme === th.id
+            return h('button', {
+              class: 'lk-theme-card' + (picked ? ' on' : ''),
+              type: 'button',
+              role: 'radio',
+              'aria-checked': String(picked),
+              title: `${th.name} · ${th.sub}`,
+              onclick: () => {
+                setSiteThemeId(th.id)
+                applySiteTheme()
+                if (POP?.key === 'look') POP.redraw?.()
+              },
+            },
+              h('span', { class: 'lk-theme-swatch', 'data-theme-swatch': th.swatch }),
+              h('strong', null, th.name),
+              h('small', null, th.sub))
+          })),
+        activeSiteTheme && h('label', { class: 'lk-fx-toggle' },
+          h('span', null, activeSiteTheme === 'christmas' ? '彩灯串、头像圣诞帽与飘雪特效' : '霜晶挂饰、头像冬帽与飘雪特效'),
+          h('input', {
+            type: 'checkbox',
+            checked: fxEnabled,
+            onchange: (e) => {
+              setThemeFxEnabled(e.currentTarget.checked)
+              applySiteTheme()
+            },
+          }))),
       !S.skin && h('div', { class: 'lk-sec' },
         h('div', { class: 'lk-title' }, '背景'),
         h('div', { class: 'lk-grid' },
@@ -6851,7 +6885,10 @@ function looksPanel(anchor) {
           '，双击运行，托盘里能退出。按住 ', h('kbd', null, 'Alt'), '+', h('kbd', null, '`'), ' 临时显示，',
           h('kbd', null, 'Ctrl'), '+', h('kbd', null, 'Alt'), '+', h('kbd', null, '`'), ' 隐身 / 恢复，',
           h('kbd', null, 'Ctrl'), '+', h('kbd', null, 'Alt'), '+', h('kbd', null, 'P'), ' 置顶 / 取消。'))))
-    if (POP?.key === 'look') placePop(POP.anchor, POP.el, 'right')
+    if (POP?.key === 'look') {
+      if (!POP.anchor?.isConnected) POP.anchor = document.querySelector('[data-pop="look"]') || POP.anchor
+      placePop(POP.anchor, POP.el, 'right')
+    }
   }
   openPop(anchor, box, { key: 'look', align: 'right', cls: 'pop-looks' })
   POP.redraw = draw
@@ -6869,6 +6906,9 @@ const THEME_MEDIA = matchMedia('(prefers-color-scheme: dark)')
 const THEME_LABELS = { light:'浅色', dark:'深色', system:'跟随系统' }
 const THEME_ICONS = { light:'sun', dark:'moon', system:'monitor' }
 const themeMode = () => ['light','dark'].includes(localStorage.getItem('theme')) ? localStorage.getItem('theme') : 'system'
+function applySiteTheme() {
+  syncSiteTheme({ skin: S.skin, boss: Boolean(BOSS), pips: PIPS })
+}
 function applyTheme() {
   const mode = themeMode()
   document.documentElement.dataset.themeMode = mode
@@ -6877,7 +6917,7 @@ function applyTheme() {
   for (const w of PIPS) {
     try { if (!w.closed) w.document.documentElement.dataset.theme = effective } catch { /* 小窗已跳到其他来源，不影响主页面主题。 */ }
   }
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.content = effective==='dark'?'#14261F':'#F7F6F0' })
+  applySiteTheme()
   syncThemeControls()
   renderActions()
   IM?.drawRail?.()
@@ -6897,7 +6937,13 @@ function syncThemeControls() {
   document.querySelectorAll('[data-theme-choice]').forEach(b => { const on = b.dataset.themeChoice === themeMode(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)) })
 }
 THEME_MEDIA.addEventListener('change', () => { if(themeMode()==='system')applyTheme() })
-addEventListener('storage', e => { if(e.key==='theme')applyTheme() })
+addEventListener('storage', e => {
+  if (e.key === 'theme') applyTheme()
+  else if (e.key === 'siteTheme' || e.key === 'siteThemeFx') {
+    applySiteTheme()
+    if (POP?.key === 'look') POP.redraw?.()
+  }
+})
 
 // ---------- 伪装：标签页标题和图标 ----------
 const FISH_MARK = '<svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#14866D"/><path d="M5.5 16c3.2-5.2 8.6-7 13.6-4.6L25 7v18l-5.9-4.4C14.1 23 8.7 21.2 5.5 16z" fill="#fff"/><circle cx="11" cy="15.2" r="1.5" fill="#14866D"/></svg>'
@@ -6943,6 +6989,7 @@ function setSkin(skin) {
   S.bgKey = null
   syncTab()
   applyLook()
+  applySiteTheme()
   renderActions()
   route()
   toast(skin ? `已伪装成${skin === 'feishu' ? '飞书' : ' LINUX DO 帖子'} · 连按两下 Esc 切到云文档` : '已回到尽欢')
@@ -7823,6 +7870,7 @@ function toggleBoss() {
     BOSS.querySelector('.boss-main').scrollTop = 0
   }
   syncTab()
+  applySiteTheme()
 }
 function bossDoc() {
   const d = new Date()
@@ -13922,7 +13970,7 @@ async function chatPopout(g0, { pip = false } = {}) {
   const bar = h('div', { class: 'pip-bar' }, h('strong', { class: 'pip-name' }, gname()), h('span', { class: 'grow' }),
     h('label', { class: 'pip-op' }, icon('eye', 'i tiny'), opR, opN), pin,
     h('a', { class: 'pip-btn', href: '/tools/jinhuan-moyu.cmd', download: 'jinhuan-moyu.cmd', title: '下载摸鱼助手（Windows）：透明和置顶靠它', 'aria-label': '下载摸鱼助手' }, icon('download', 'i tiny')))
-  for (const a of ['data-theme', 'data-skin', 'data-blur-all', 'data-bubble-legacy', 'data-bubble-motion']) {
+  for (const a of ['data-theme', 'data-skin', 'data-site-theme', 'data-site-theme-fx', 'data-blur-all', 'data-bubble-legacy', 'data-bubble-motion']) {
     const v = document.documentElement.getAttribute(a)
     if (v != null) doc.documentElement.setAttribute(a, v)
   }
@@ -15230,6 +15278,7 @@ function pageTitle(path, search) {
 function setTitle(t) {
   S.pageTitle = t
   syncTab()
+  applySiteTheme()
 }
 
 function renderPage(path, search) {
@@ -16309,6 +16358,7 @@ async function bootApplication() {
   syncTab()
   tuneLook()
   applyLook()
+  applySiteTheme()
   renderActions()
   route()
   loadNotices()
