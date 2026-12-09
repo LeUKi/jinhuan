@@ -15,7 +15,7 @@ const fullHistoryRead=`cm.full_history_read=1 AND cm.group_id NOT IN (${[...ANON
  AND NOT EXISTS (SELECT 1 FROM chat_bans ban WHERE ban.group_id=cm.group_id AND ban.user_id=cm.user_id)`
 export const CHAT_READ_SINCE=`CASE WHEN ${fullHistoryRead} THEN 0 ELSE cm.joined_at END`
 export const CHAT_READ_FLOOR=`CASE WHEN ${fullHistoryRead} THEN 0 ELSE ${CHAT_HISTORY_FLOOR} END`
-export type ChatGroup={real_joined_at?:number;id:number;name:string;is_default:number;created_at:number;joined_at:number;history_floor:number;last_read:number|null;away_from:number|null}
+export type ChatGroup={real_joined_at?:number;id:number;name:string;is_default:number;created_at:number;joined_at:number;history_floor:number;last_read:number|null;away_from:number|null;is_abyss?:number}
 export type ChatHistoryBoundary=Pick<ChatGroup,'joined_at'|'history_floor'>
 export function assertChatHistory(g:ChatHistoryBoundary,id:number,createdAt:number){
  if(createdAt<g.joined_at||id<g.history_floor)fail(404,'消息不在你的可见范围内')
@@ -29,14 +29,19 @@ export async function needHistoryReader(c:C,gid:number){
 async function memberAccess(c:C,gid:number,readHistory:boolean){
  const u=needUser(c)
  const since=readHistory?CHAT_READ_SINCE:'cm.joined_at', floor=readHistory?CHAT_READ_FLOOR:CHAT_HISTORY_FLOOR
- const g=await c.env.DB.prepare(`SELECT g.id,g.name,g.is_default,g.created_at,${since} AS joined_at,cm.last_read,cm.away_from,${floor} AS history_floor
- FROM chat_groups g LEFT JOIN chat_members cm ON cm.group_id=g.id AND cm.user_id=? WHERE g.id=?`).bind(u.id,gid).first<ChatGroup>()
+ const g=await c.env.DB.prepare(`SELECT g.id,g.name,g.is_default,g.created_at,${since} AS joined_at,cm.last_read,cm.away_from,${floor} AS history_floor,
+ EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id AND p.kind='abyss') AS is_abyss
+ FROM chat_groups g LEFT JOIN chat_members cm ON cm.group_id=g.id AND cm.user_id=?
+ AND NOT EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id AND p.kind='abyss'
+   AND (cm.joined_at+28800)/86400<>(unixepoch()+28800)/86400)
+ WHERE g.id=?`).bind(u.id,gid).first<ChatGroup>()
  if(!g)fail(404,'群不存在')
  if(await independentGuessRequest(c,gid)){
   if(await c.env.DB.prepare(`SELECT 1 FROM ${guessBansSql} WHERE group_id=? AND user_id=?`).bind(gid,u.id).first())fail(403,'当前账号暂不可参与游戏')
   return {u,g:{...g!,joined_at:0,history_floor:0,last_read:0,away_from:null}}
  }
  if(g!.last_read==null){
+  if(g!.is_abyss)fail(403,'请先申请加入今日地狱修罗','abyss_membership_expired')
   if(await b33Internal(c.env.DB,gid))fail(404,'群不存在')
   const ban=await c.env.DB.prepare('SELECT kind FROM chat_bans WHERE group_id=? AND user_id=?').bind(gid,u.id).first<{kind:string}>()
   if(ban)fail(403,ban.kind==='left'?'你已自行退出群聊，请保持看图的纯粹':'群聊已临时关闭')
@@ -55,7 +60,10 @@ export async function assertCurrentAccess(c:C,uid:number,gid?:number){
    return
   }
   const member=await c.env.DB.prepare(`SELECT 1 FROM chat_members m JOIN chat_groups g ON g.id=m.group_id
-  WHERE m.group_id=?1 AND m.user_id=?2 AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=?1 AND b.user_id=?2)`).bind(gid,uid).first()
+  WHERE m.group_id=?1 AND m.user_id=?2
+  AND NOT EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=?1 AND p.kind='abyss'
+    AND (m.joined_at+28800)/86400<>(unixepoch()+28800)/86400)
+  AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=?1 AND b.user_id=?2)`).bind(gid,uid).first()
   if(!member)fail(403,'你不在这个群里')
  }
 }

@@ -59,6 +59,8 @@ export async function getChatRealtimeAccessBatch(
     FROM json_each(?) requested CROSS JOIN sessions s ON s.id=requested.value CROSS JOIN users u ON u.id=s.user_id
     CROSS JOIN chat_members cm ON cm.user_id=u.id AND cm.group_id=? CROSS JOIN chat_groups g ON g.id=cm.group_id
     WHERE ${ACTIVE_SESSION_USER_SQL}
+      AND NOT EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=cm.group_id AND p.kind='abyss'
+        AND (cm.joined_at+28800)/86400<>(unixepoch()+28800)/86400)
       AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=u.id)`)
     .bind(JSON.stringify(sessions), groupId, t).all<AccessRow>()
   const bySession = new Map(rows.results.map(u => [u.session_id, u]))

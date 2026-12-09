@@ -95,7 +95,7 @@ import { chatPolls } from '../routes/chat-polls'
 import { botSpaceIds, mainStreamSql } from '../services/chat-bot-space'
 import { chatBotSpace } from '../routes/chat-bot-space'
 import { chatRollcalls } from '../routes/chat-rollcalls'
-import { allowAutumnAsset, autumnInlineRequest, autumnMediaHeaders, autumnVisibleSql, hidesAutumnPost, privateAutumnResponse, seesAutumn, setPrivateAutumnResponse } from '../services/autumn-access'
+import { AUTUMN_REVIEW_ROOM, allowAutumnAsset, autumnInlineRequest, autumnMediaHeaders, autumnVisibleSql, hidesAutumnPost, privateAutumnResponse, seesAutumn, setPrivateAutumnResponse } from '../services/autumn-access'
 import { autumnTagListSql, hasAutumnParent, settleAutumnTags, validateAutumnTags } from '../services/autumn-tags'
 import { draw } from '../routes/draw'
 import { heroes } from '../routes/heroes'
@@ -117,6 +117,8 @@ import { completeSignup } from '../services/accounts'
 import { authConfiguration, authRateLimit, authRequestGuard, requireAuthOpen } from '../services/auth-gate'
 import { canManage, canManageAi, findSessionUser, isChatAdmin, isFancy, isOwner, needUser, ownerNames, rateOn } from '../services/auth'
 import { CHAT_HISTORY_FLOOR, CHAT_READ_FLOOR, CHAT_READ_SINCE, assertCurrentAccess, needHistoryReader, needMember } from '../services/chat-access'
+import { advanceAbyss, abyssRoomView, abyssStatus, abyssUploadDay, abyssVisit, checkAbyssMedia, createAbyssInvite, joinAbyss, maintainAbyss, resolveAbyssInvite } from '../services/abyss-chat'
+import { activityDay, activityRequirements, markActivityToday, requireActivity, siteActivity } from '../services/site-activity'
 import { editedMessageRelevance, markAllRelevanceSeen, markRelevanceSeen, newMessageRelevance, pruneRelevance, relevanceKinds, relevanceNames, unseenRelevanceFrom } from '../services/chat-relevance'
 import { chatActivationRequired } from '../services/chat-realtime-access'
 import { readChatReplyCounts } from '../services/chat-message-hydrate'
@@ -9967,7 +9969,7 @@ app.all('/api/dou/*', c => c.json({code:'module_retired',error:'「斗」已下�
 app.route("/", gameHub);
 app.use("*", async (c, next) => {
 	c.set("user", null);
-	const sid = (c.req.method === "GET" || c.req.method === "HEAD") && (c.req.path.startsWith("/img/") || c.req.path === "/ext") ? void 0 : getCookie(c, "sid");
+	const sid = (c.req.method === "GET" || c.req.method === "HEAD") && ((c.req.path.startsWith("/img/") && !c.req.path.startsWith("/img/h/")) || c.req.path === "/ext") ? void 0 : getCookie(c, "sid");
 	if (sid) {
 		const sessionId = await sha256(sid);
 		const u = await findSessionUser(c.env.DB, sessionId);
@@ -10000,6 +10002,33 @@ app.route("/", oauth);
 app.get('/api/manor/farewell',async c=>{const u=needUser(c);c.header('cache-control','private, no-store');return c.json(await b10ManorFarewell.status(c.env.DB,u.id))});
 app.route("/",farewellRelease.mainActivation);
 app.use("*",farewellRelease.mainAccessGate);
+app.use('/api/chat/*', async (c,next)=>{
+	if (!c.get('user')) return next()
+	const room=await advanceAbyss(c.env.DB)
+	if (!room) return next()
+	c.set('abyssRoom',room)
+	const path=c.req.path
+	const request= /^\/api\/chat\/groups\/(\d+)\/(?:redpacks|random-image|polls|rollcalls|bots|bot-space)(?:\/|$)/.exec(path)
+	if (request && Number(request[1])===room.group_id && c.req.method!=='GET')
+		fail(403,'此功能会留下群外记录，地狱修罗中不可用')
+	const archived=/^\/api\/chat\/messages\/(\d+)\/(to-post|favorite|sticker)(?:\/|$)/.exec(path)
+	if (archived && c.req.method==='POST' && await c.env.DB.prepare('SELECT 1 FROM chat_messages WHERE id=? AND group_id=?').bind(Number(archived[1]),room.group_id).first())
+		fail(403,'地狱修罗消息只在当日群聊中保留')
+	await next()
+	if (path.startsWith('/api/chat/groups/'+room.group_id+'/')) c.header('Cache-Control','private, no-store')
+});
+app.get('/api/me/activity',async c=>{
+	const u=needUser(c),db=c.env.DB
+	await markActivityToday(db,u.id,now())
+	const [activity,visits]=await Promise.all([siteActivity(db,u.id),abyssVisit(db,u.id)])
+	return c.json({activity,requirements:activityRequirements,abyss_visits:visits?.visits??0},200,{'cache-control':'private, no-store'})
+});
+app.get('/api/chat/abyss',async c=>c.json(await abyssStatus(c),200,{'cache-control':'private, no-store'}));
+app.post('/api/chat/abyss/invite',async c=>{
+	sameOrigin(c);
+	return c.json(await createAbyssInvite(c),200,{'cache-control':'private, no-store'})
+});
+app.get('/api/chat/abyss/invite/:token',async c=>c.json(await resolveAbyssInvite(c,c.req.param('token')),200,{'cache-control':'private, no-store'}));
 app.use('*', async (c, next) => {
 	let path = c.req.path;
 	try { path = decodeURIComponent(path); } catch {}
@@ -10985,13 +11014,15 @@ app.post("/api/uploads", async (c) => {
 	if (!(f instanceof File) || !f.size) fail(400, "请选择文件");
 	const file = f;
 	const forAvatar = form.get("for") === "avatar";
+	const abyss = form.get("for") === "abyss";
+	if (abyss) await checkAbyssMedia(c);
 	if (forAvatar && file.size > 5242880) fail(413, "头像不能超过 5 MB，请先缩小图片");
 	if (file.size > MAX_UPLOAD) fail(413, "单个文件不能超过 20MB");
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	const img = sniffImage(bytes);
 	if (forAvatar && !img) fail(415, "头像只支持 PNG / JPG / GIF / WebP 图片");
 	const vid = img ? null : sniffVideo(bytes);
-	const asFile = form.get("as") === "file" && ["chat", "dm"].includes(String(form.get("for")));
+	const asFile = form.get("as") === "file" && ["chat", "dm", "abyss"].includes(String(form.get("for")));
 	if (vid === "heic" && !asFile) fail(415, "HEIC 格式浏览器看不了：iPhone 可在 设置 → 相机 → 格式 选「兼容性最佳」，或先转成 JPG");
 	const kind = asFile ? ["application/octet-stream", (file.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? "bin").toLowerCase()] : img ?? vid ?? fail(415, "只支持 PNG / JPG / GIF / WebP 图片和 MP4 / MOV / WebM 视频");
 	// 擦掉照片 / 视频里的拍摄地点、设备、时间等元信息（services/media-meta.ts）；「作为文件发送」保持原样
@@ -11002,7 +11033,7 @@ app.post("/api/uploads", async (c) => {
 		bytes: clean,
 		mime: kind[0],
 		ext: kind[1],
-		purpose: forAvatar ? "avatar" : form.get("for") === "dm" ? "dm" : form.get("for") === "chat" ? "chat" : "meme",
+		purpose: abyss ? "abyss" : forAvatar ? "avatar" : form.get("for") === "dm" ? "dm" : form.get("for") === "chat" ? "chat" : "meme",
 		asFile,
 		limited: rateOn(c) && u.is_admin !== 1,
 		t
@@ -12480,10 +12511,12 @@ app.get("/api/chat/groups", async (c) => {
 		can_manage: false,
 		dm_unread: 0
 	});
-	const gone = await c.env.DB.prepare(`SELECT g.id, g.name, g.is_default, b.kind, r.status AS req, EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id) AS internal, r.created_at AS req_at, EXISTS(SELECT 1 FROM chat_kick_notes n WHERE n.group_id=g.id AND n.user_id=?1 AND n.at>=b.created_at) AS idle FROM chat_groups g LEFT JOIN chat_bans b ON b.group_id=g.id AND b.user_id=?1
+	const abyss=c.get('abyssRoom');
+	const abyssRecord=abyss ? await abyssVisit(c.env.DB,u.id) : null;
+	const gone = await c.env.DB.prepare(`SELECT g.id, g.name, g.is_default, b.kind, r.status AS req, EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id) AS internal, (SELECT open_apply FROM chat_group_policy p WHERE p.group_id=g.id) AS apply_open, r.created_at AS req_at, EXISTS(SELECT 1 FROM chat_kick_notes n WHERE n.group_id=g.id AND n.user_id=?1 AND n.at>=b.created_at) AS idle FROM chat_groups g LEFT JOIN chat_bans b ON b.group_id=g.id AND b.user_id=?1
      LEFT JOIN chat_join_reqs r ON r.group_id=g.id AND r.user_id=?1
-     WHERE (g.is_default=1 OR (b.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id)) OR (b.user_id IS NULL AND EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id AND p.open_apply=1))) AND NOT EXISTS (SELECT 1 FROM chat_members m WHERE m.group_id=g.id AND m.user_id=?1)
-     ORDER BY g.is_default DESC, b.created_at DESC`).bind(u.id).all();
+     WHERE (g.is_default=1 OR (g.name=?3 AND ?4=1) OR (b.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id)) OR ((b.user_id IS NULL OR (g.id=?2 AND b.kind='left')) AND EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id AND p.open_apply=1))) AND NOT EXISTS (SELECT 1 FROM chat_members m WHERE m.group_id=g.id AND m.user_id=?1)
+     ORDER BY g.is_default DESC, b.created_at DESC`).bind(u.id,abyss?.group_id??0,AUTUMN_REVIEW_ROOM,managesAutumnMembers(c,u)?1:0).all();
 	const pend = isChatAdmin(u) ? await c.env.DB.prepare(`SELECT group_id AS gid, COUNT(*) AS n FROM chat_join_reqs r WHERE status = 0 ${isOwner(c, u) ? "" : "AND COALESCE((SELECT trust_level FROM users WHERE id = r.user_id),0) < 4 AND r.group_id NOT IN (SELECT group_id FROM chat_group_policy)"} GROUP BY group_id`).all() : null;
 	const pm = new Map((pend?.results ?? []).map((x) => [x.gid, x.n]));
 	// 「和我有关」：未看过的 @我 / 回复我，按提醒设置里的两个开关过滤；latest_rel 给其他页面的应用内横幅用。
@@ -12540,7 +12573,9 @@ app.get("/api/chat/groups", async (c) => {
 			req: x.req,
 			req_at: x.req_at,
 			idle: !!x.idle,
-			internal: !!x.internal
+			internal: !!x.internal,
+			...(x.id===abyss?.group_id?{abyss:abyssRoomView(abyss,abyssRecord?.visits??0)}:{}),
+			...(x.name===AUTUMN_REVIEW_ROOM?{activity_required:5,apply_open:!!x.apply_open,autumn_invite:managesAutumnMembers(c,u)}:{})
 		})),
 		groups: results.map((g) => ({
 			id: g.id,
@@ -12550,6 +12585,8 @@ app.get("/api/chat/groups", async (c) => {
 			internal: g.internal_open != null,
 			apply_open: !!g.internal_open,
 			owner_ctl: g.internal_open != null && isOwner(c, u),
+			...(g.id===abyss?.group_id?{abyss:abyssRoomView(abyss,abyssRecord?.visits??0)}:{}),
+			...(g.name===AUTUMN_REVIEW_ROOM && managesAutumnMembers(c,u)?{autumn_invite:true}:{}),
 			members: g.members,
 			online: g.online,
 			unread: g.unread,
@@ -12568,12 +12605,13 @@ app.get("/api/chat/groups", async (c) => {
 				id: g.last_id,
 				at: g.last_at,
 				by: g.last_by_name || g.last_by,
-				text: g.last_deleted ? "[消息已撤回]" : chatPreview(g.last_body ?? "") || (g.last_image ? "[图片]" : "")
+				text: g.id===abyss?.group_id ? "今日房间有新消息" : g.last_deleted ? "[消息已撤回]" : chatPreview(g.last_body ?? "") || (g.last_image ? "[图片]" : "")
 			} : null
 		}))
 	});
 });
 async function addMembers(c, gid, names) {
+	if (gid===c.get('abyssRoom')?.group_id) fail(403,'地狱修罗需要成员本人申请')
 	const list = JSON.stringify([...new Set(names.map((s) => String(s).trim().replace(/^@/, "")).filter(Boolean))].slice(0, 200));
 	const [found, , , ins] = await c.env.DB.batch([
 		c.env.DB.prepare("SELECT username FROM users WHERE kind='user' AND username COLLATE NOCASE IN (SELECT value FROM json_each(?))").bind(list),
@@ -12590,6 +12628,16 @@ async function addMembers(c, gid, names) {
 		added: ins.results.length,
 		missing: JSON.parse(list).filter((n) => !have.has(n.toLowerCase()))
 	};
+}
+const managesAutumnMembers=(c,u)=>isOwner(c,u)||u.is_admin===1||u.role==='admin';
+async function needMembershipAdmin(c,gid) {
+	const u=needUser(c);
+	const group=await c.env.DB.prepare('SELECT name FROM chat_groups WHERE id=?').bind(gid).first();
+	if (!group) fail(404,'群不存在');
+	if (group.name===AUTUMN_REVIEW_ROOM && managesAutumnMembers(c,u)) return u;
+	needAdmin(c);
+	if (await b33Internal(c.env.DB,gid) && !isOwner(c,u)) fail(403,'只有站长能管理这个群');
+	return u;
 }
 var groupId = (c) => intIn(c.req.param("id"), 0, Number.MAX_SAFE_INTEGER, 0);
 app.post("/api/chat/groups", async (c) => {
@@ -12630,6 +12678,7 @@ app.put("/api/chat/groups/:id/avatar", async (c) => {
 app.delete("/api/chat/groups/:id", async (c) => {
 	needSiteAdmin(c);
 	const gid = groupId(c);
+	if (gid===c.get('abyssRoom')?.group_id) fail(403,'地狱修罗由每日任务维护');
 	const g = await c.env.DB.prepare("SELECT is_default FROM chat_groups WHERE id = ?").bind(gid).first();
 	if (!g) fail(404, "群不存在");
 	if (gid === 1 || g.is_default) fail(400, "迷友群不能解散");
@@ -12708,7 +12757,8 @@ app.get("/api/chat/groups/:id/members", async (c) => {
 	const manage = c.req.query("view") === "manage";
 	if (manage) needAdmin(c);
 	const pageSize = 50, page = intIn(c.req.query("page"), 0, 1e6, 0), q = (c.req.query("q") ?? "").trim().slice(0, 50);
-	const fields = "u.id, u.username, u.name, u.avatar, u.trust_level, u.is_admin, u.role, u.fancy, u.deco, u.bio, u.last_seen, cm.joined_at";
+	const fields = "u.id, u.username, u.name, u.avatar, u.trust_level, u.is_admin, u.role, u.fancy, u.deco, u.bio, u.last_seen, cm.joined_at"+
+		(g.id===c.get('abyssRoom')?.group_id?",(SELECT visits FROM abyss_chat_visits v WHERE v.user_id=u.id) AS abyss_visits":"");
 	const roster = "FROM chat_members cm JOIN users u ON u.id = cm.user_id WHERE cm.group_id = ?1 AND u.kind='user'";
 	const order = manage && c.req.query("sort") === "inactive" ? "last_spoke_at ASC" : "(u.last_seen > ?2) DESC";
 	const listQuery = manage ? c.env.DB.prepare(`SELECT ${fields},
@@ -12735,10 +12785,8 @@ app.get("/api/chat/groups/:id/members", async (c) => {
 	});
 });
 app.post("/api/chat/groups/:id/members", async (c) => {
-	needAdmin(c);
-	if (await b33Internal(c.env.DB, groupId(c)) && !isOwner(c, c.get("user"))) fail(403, "只有站长能管理这个群");
 	const gid = groupId(c);
-	if (!await c.env.DB.prepare("SELECT is_default FROM chat_groups WHERE id = ?").bind(gid).first()) fail(404, "群不存在");
+	await needMembershipAdmin(c,gid);
 	const names = (await jsonBody(c)).usernames;
 	if (!Array.isArray(names) || !names.length) fail(400, "选几个人吧");
 	return c.json(await addMembers(c, gid, names.map(String)));
@@ -12766,9 +12814,11 @@ app.delete("/api/chat/groups/:id/members/:uid", async (c) => {
 app.post("/api/chat/groups/:id/join-req", async (c) => {
 	const u = needUser(c);
 	const gid = groupId(c);
+	if (gid===c.get('abyssRoom')?.group_id) return c.json(await joinAbyss(c,gid,await boundedJson(c,1e3)));
 	const ban = await c.env.DB.prepare("SELECT kind FROM chat_bans WHERE group_id = ? AND user_id = ?").bind(gid, u.id).first();
-	const group = await c.env.DB.prepare("SELECT is_default FROM chat_groups WHERE id=?").bind(gid).first();
+	const group = await c.env.DB.prepare("SELECT is_default,name FROM chat_groups WHERE id=?").bind(gid).first();
 	const b33p = group ? await c.env.DB.prepare("SELECT open_apply FROM chat_group_policy WHERE group_id=?").bind(gid).first() : null;
+	if (group?.name===AUTUMN_REVIEW_ROOM && !b33p?.open_apply) fail(404,'这个群不开放申请');
 	if (!group || !group.is_default && !ban && !b33p) fail(404, "这个群不开放申请");
 	if (b33p && (ban || !b33p.open_apply)) fail(404, "这个群不开放申请");
 	if (await c.env.DB.prepare("SELECT 1 FROM chat_members WHERE group_id=? AND user_id=?").bind(gid, u.id).first()) return c.json({
@@ -12776,6 +12826,10 @@ app.post("/api/chat/groups/:id/join-req", async (c) => {
 		joined: true
 	});
 	if ((await boundedJson(c, 1e3)).adult_content_ack !== true) fail(400, "请先确认已成年，并了解群内可能包含没品、变态、地狱笑话及18禁内容");
+	if (group.name===AUTUMN_REVIEW_ROOM) {
+		await markActivityToday(c.env.DB,u.id,now());
+		await requireActivity(c.env.DB,u.id,5);
+	}
 	const b31Idle = ban?.kind === "kick" ? await c.env.DB.prepare("SELECT 1 FROM chat_kick_notes n JOIN chat_bans b ON b.group_id=n.group_id AND b.user_id=n.user_id WHERE n.group_id=? AND n.user_id=? AND n.at>=b.created_at LIMIT 1").bind(gid, u.id).first() : null;
 	const b32Held = (u.trust_level ?? 0) >= 4 && !isOwner(c, u);
 	if (!b32Held && !b33p && (!ban || ban.kind === "left" || b31Idle)) {
@@ -12796,9 +12850,8 @@ app.post("/api/chat/groups/:id/join-req", async (c) => {
 	});
 });
 app.get("/api/chat/groups/:id/outside", async (c) => {
-	needAdmin(c);
-	if (await b33Internal(c.env.DB, groupId(c)) && !isOwner(c, c.get("user"))) fail(403, "只有站长能管理这个群");
 	const gid = groupId(c);
+	await needMembershipAdmin(c,gid);
 	if (c.req.query("view") === "membership") {
 		const group = await c.env.DB.prepare("SELECT is_default FROM chat_groups WHERE id=?").bind(gid).first();
 		if (!group) fail(404, "群不存在");
@@ -12851,15 +12904,14 @@ app.get("/api/chat/groups/:id/outside", async (c) => {
 	});
 });
 app.post("/api/chat/groups/:id/join-req/:uid", async (c) => {
-	needAdmin(c);
-	if (await b33Internal(c.env.DB, groupId(c)) && !isOwner(c, c.get("user"))) fail(403, "只有站长能管理这个群");
 	const gid = groupId(c);
+	const manager=await needMembershipAdmin(c,gid);
 	const uid = intIn(c.req.param("uid"), -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 0);
 	const ok = !!(await jsonBody(c)).ok;
 	const t = await c.env.DB.prepare("SELECT username, trust_level FROM users WHERE id = ?").bind(uid).first();
 	if (!t) fail(404, "没有这个用户");
-	if ((t.trust_level ?? 0) >= 4 && !isOwner(c, c.get("user"))) fail(403, "没有权限处理这条申请");
-	if (!await c.env.DB.prepare("SELECT 1 FROM chat_groups WHERE id = ?").bind(gid).first()) fail(404, "群不存在");
+	const autumn=(await c.env.DB.prepare("SELECT name FROM chat_groups WHERE id=?").bind(gid).first())?.name===AUTUMN_REVIEW_ROOM;
+	if ((t.trust_level ?? 0) >= 4 && !isOwner(c,manager) && !(autumn&&managesAutumnMembers(c,manager))) fail(403, "没有权限处理这条申请");
 	if (ok) return c.json({
 		ok: true,
 		...await addMembers(c, gid, [t.username])
@@ -12884,6 +12936,7 @@ app.put("/api/chat/groups/:id/apply", async (c) => {
 	const u = needUser(c);
 	if (!isOwner(c, u)) fail(403, "只有站长能设置");
 	const gid = groupId(c), open = (await jsonBody(c)).open === true;
+	if (gid===c.get('abyssRoom')?.group_id) fail(403,'地狱修罗公开接受活动达标成员申请');
 	const r = await c.env.DB.prepare("UPDATE chat_group_policy SET open_apply=?, updated_at=? WHERE group_id=?").bind(open ? 1 : 0, now(), gid).run();
 	if (!r.meta.changes) fail(404, "这个群不能设置申请");
 	return c.json({ ok: true, open });
@@ -13170,6 +13223,7 @@ async function createChatMessage(c, u, g, command) {
 	await needNotLimited(c, u, "chat");
 	const db = c.env.DB;
 	const t = now();
+	const abyss = g.id===c.get('abyssRoom')?.group_id;
 	const rate = await db.prepare(`SELECT MAX(created_at) AS last, COUNT(*) AS n,
        (SELECT COUNT(*) FROM chat_messages INDEXED BY idx_chat_msg_media_rate
         WHERE user_id=?2 AND created_at>?3 AND system_kind IS NULL AND image_key IS NOT NULL) AS imgs
@@ -13215,7 +13269,7 @@ async function createChatMessage(c, u, g, command) {
 		if (rateOn(c) && (rate?.n ?? 0) >= 30) fail(429, "发得太快了，歇一会儿");
 		if (Array.isArray(b.media) && b.media.length) {
 			if (rateOn(c) && u.is_admin !== 1 && (rate?.imgs ?? 0) >= 120) fail(429, "今天发的图够多了（一天 120 张），明天再来");
-			media = await prepareMedia(c, u.id, b.media, true);
+			media = await prepareMedia(c, u.id, b.media, true, abyss?'h/'+activityDay(t):false);
 		}
 	}
 	const botCommandBody = body;
@@ -13223,7 +13277,7 @@ async function createChatMessage(c, u, g, command) {
 	if (!body && !file && !media.length) fail(400, "说点什么吧");
 	// 匿名群：引用名字、站长 @ 的真名按对外身份重写；「@角色名」解析成真实成员（复读口令、收藏快捷发送不含引用，不受影响）
 	if (!favoriteGuard) body = (await rewriteOutgoing(c, g.id, body)).slice(0, CHAT_BODY_MAX);
-	const mentioned = await mentionTargets(db, g.id, body);
+	const mentioned = abyss ? [] : await mentionTargets(db, g.id, body);
 	let key = null;
 	let legacyUpload = null;
 	if (file) {
@@ -13237,7 +13291,7 @@ async function createChatMessage(c, u, g, command) {
 			bytes: cleanMedia(bytes, kind[0]),
 			mime: kind[0],
 			ext: kind[1],
-			purpose: "chat",
+			purpose: abyss ? "abyss" : "chat",
 			asFile: false,
 			limited: rateOn(c) && u.is_admin !== 1,
 			t
@@ -13258,8 +13312,8 @@ async function createChatMessage(c, u, g, command) {
 		w: dims.w,
 		h: dims.h
 	}] : [];
-	const botEvent = botCommandInsert(db, g.id, botCommandBody, t, !!c.env.CHAT_BOT_WEBHOOK_KEY, new URL(c.req.url).origin);
-	const shared = sharedPacket(body);
+	const botEvent = abyss ? null : botCommandInsert(db, g.id, botCommandBody, t, !!c.env.CHAT_BOT_WEBHOOK_KEY, new URL(c.req.url).origin);
+	const shared = abyss ? null : sharedPacket(body);
 	const beforeMessage = [
 		...command ? [beginChatCommand(db, u.id, g, command, t)] : [],
 		...favoriteGuard ? [favoriteGuard] : []
@@ -13270,16 +13324,17 @@ async function createChatMessage(c, u, g, command) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(g.id, u.id, body, key, key ? dims.w || null : null, key ? dims.h || null : null, mediaJson, replyTo || null, t, t),
 		...command ? [finishChatCommand(db, u.id, command)] : [],
 		...(botEvent?.statements ?? []),
-		...chatRoadStatements(db, null, body, roadAttachments, t),
+		...(abyss?[]:chatRoadStatements(db, null, body, roadAttachments, t)),
 		...command && shared ? [chatCommandSharedPacket(db, u.id, command, shared)] : [],
-		...insertNewMessageMentions(db, g.id, mentioned),
-		newMessageRelevance(db, g.id, ordinaryMentionNames(body, mentioned), mentioned.map((x) => x.user_id)),
+		...(abyss?[]:[...insertNewMessageMentions(db, g.id, mentioned),
+		newMessageRelevance(db, g.id, ordinaryMentionNames(body, mentioned), mentioned.map((x) => x.user_id))]),
 		// 在 BOT 空间里发的消息、/help 这类由群机器人直接回应的指令留在侧栏（触发回调的指令由迁移 0240 的触发器登记）；
 		// 同一事务里本人在本群本秒发的最后一条就是刚插入的这条
-		...botSpace || botEvent?.id === null ? [db.prepare(`INSERT OR IGNORE INTO chat_bot_space_messages(message_id,group_id,source)
+		...!abyss && (botSpace || botEvent?.id === null) ? [db.prepare(`INSERT OR IGNORE INTO chat_bot_space_messages(message_id,group_id,source)
      SELECT id,group_id,? FROM chat_messages WHERE group_id=? AND user_id=? AND created_at=? AND redpack_id IS NULL ORDER BY id DESC LIMIT 1`).bind(botSpace ? "panel" : "command", g.id, u.id, t)] : [],
 	]).catch((error) => {
 		if (String(error).includes("favorite_source_changed")) fail(409, "来源消息已变化，请重新打开收藏");
+		if (String(error).includes("abyss_membership_expired")) fail(403, "今日会话已结束，请重新申请加入");
 		throw error;
 	});
 	const id = committed[beforeMessage.length].results[0].id;
@@ -13993,15 +14048,16 @@ app.patch("/api/chat/messages/:id", async (c) => {
 	let body = command?.value ?? await readBody();
 	if (!body && !m.image_key) fail(400, "说点什么吧");
 	const t = now();
+	const abyss = m.group_id===c.get('abyssRoom')?.group_id;
 	body = (await rewriteOutgoing(c, m.group_id, body)).slice(0, CHAT_BODY_MAX);
-	const mentioned = await mentionTargets(c.env.DB, m.group_id, body);
+	const mentioned = abyss?[]:await mentionTargets(c.env.DB, m.group_id, body);
 	const writes = [
 		...isAnonGroup(m.group_id) ? mentionStatements(c.env.DB, m.id, mentioned) : [],
 		c.env.DB.prepare("UPDATE chat_messages SET body = ?, edited_at = ?, updated_at = ? WHERE id = ? AND deleted = 0").bind(body, t, t, m.id),
 		c.env.DB.prepare("DELETE FROM chat_boosts WHERE message_id=? AND ai_status<>''").bind(m.id),
-		...chatRoadStatements(c.env.DB, m.id, body, chatRoadAttachments(m), t),
+		...(abyss?[]:[...chatRoadStatements(c.env.DB, m.id, body, chatRoadAttachments(m), t),
 		...sharedPacketStatements(c.env.DB, m.id, body, sharedPacket(body)),
-		...editedMessageRelevance(c.env.DB, m.id, ordinaryMentionNames(body, mentioned), mentioned.map((x) => x.user_id), t)
+		...editedMessageRelevance(c.env.DB, m.id, ordinaryMentionNames(body, mentioned), mentioned.map((x) => x.user_id), t)])
 	];
 	if (command) {
 		await writeChatMutation(c.env.DB, g, m, command, t, writes);
@@ -14415,7 +14471,12 @@ app.get("/img/*", async (c) => {
 	const key = decodeURIComponent(c.req.path.slice(5));
 	// 私有前缀（d 私信、q 跃进、x XP）只能走各自带权限的接口
 	if (/^[dqx]\//.test(key)) return c.notFound();
-	const access = await allowAutumnAsset(c, `/img/${key}`);
+	const abyss = key.startsWith('h/');
+	if (abyss) {
+		if (!abyssUploadDay(key) || !c.get('user')) return privateAutumnResponse(c.notFound());
+		await checkAbyssMedia(c,key);
+	}
+	const access = abyss?'abyss':await allowAutumnAsset(c, `/img/${key}`);
 	if (access === "deny") return privateAutumnResponse(c.notFound());
 	const range = c.req.header("range");
 	const obj = await c.env.BUCKET.get(key, range ? { range: c.req.raw.headers } : void 0);
@@ -14428,6 +14489,11 @@ app.get("/img/*", async (c) => {
 	headers.set("x-content-type-options", "nosniff");
 	const ct = obj.httpMetadata?.contentType ?? "";
 	if (access === "private") autumnMediaHeaders(headers);
+	if (abyss) {
+		headers.set('cache-control','private, no-store');
+		headers.set('cdn-cache-control','no-store');
+		headers.set('cross-origin-resource-policy','same-origin');
+	}
 	if (!/^(image\/(png|jpeg|gif|webp)(?:;|$)|video\/)/.test(ct) && !(access === "private" && ct.startsWith("audio/"))) {
 		if (access === "private") return privateAutumnResponse(c.notFound());
 		const n = fileName(c.req.query("n") || key.split("/").pop());
@@ -38737,6 +38803,7 @@ var worker_entry_default = {
           {name:"autumn_tag_reviews",run:()=>settleAutumnTags(env.DB)},
           {name:"visit_metrics_cleanup",every:60,offset:7,run:()=>b9MetricsCleanup(env,t)},
           {name:"chat_inactive_members",every:15,run:()=>b9ChatRetention(env,t)},
+          {name:"abyss_daily_reset",run:()=>maintainAbyss(env,Math.max(t,now()))},
           {name:"community_skins",every:5,offset:2,run:()=>communitySkinRelease.sync(env,t)},
           { name: "huancai", run: () => runHuancaiDue(env.DB, t) },
           { name: "bottle_rewards", every: 10, offset: 3, run: () => settleBottleRewards(env, t) },

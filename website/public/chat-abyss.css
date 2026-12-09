@@ -1,0 +1,53 @@
+.abyss-apply,.abyss-share,.abyss-activity{display:grid;gap:14px;max-width:680px;margin-inline:auto}
+.abyss-modal{padding:14px 16px 20px}
+.abyss-modal-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.abyss-modal-heading h2{margin:0;font-size:1.1rem}
+.abyss-apply{padding:clamp(14px,4vw,30px)}
+.abyss-apply p,.abyss-share p,.abyss-activity p{margin:0;line-height:1.65}
+.abyss-apply-banner,.abyss-card{background:#191211 linear-gradient(90deg,#160f0eef 3%,#160f0edc 47%,#19121024) center / cover}
+.abyss-apply-banner,.abyss-card{background-image:linear-gradient(90deg,#160f0ef9 3%,#160f0edf 47%,#19121018),url('/chat-abyss/invite.webp');color:#fff1e9;border:1px solid #9d675c;border-radius:14px}
+.abyss-apply-banner{min-height:132px;display:flex;flex-direction:column;justify-content:end;align-items:start;padding:16px}
+.abyss-apply-banner h2,.abyss-activity-heading h2{margin:0}
+.abyss-card{display:flex;align-items:center;min-height:116px;width:min(100%,330px);padding:12px 16px;text-decoration:none}
+.abyss-card:hover{color:#fff1e9;border-color:#f4a693}
+.abyss-card span{display:block}
+.abyss-card strong{font-size:1.14rem}
+.abyss-card-cta{margin-top:6px;color:#ffac99;text-decoration:underline;text-underline-offset:.2em}
+.abyss-share label{display:grid;gap:8px}
+.abyss-actions{display:flex;gap:8px;flex-wrap:wrap}
+.abyss-actions .btn,.abyss-share select,.chat-abyss-invite{min-height:44px}
+.abyss-primary{background:#8b352c;color:#fff9f5;border-color:#8b352c}
+.abyss-primary:hover{background:#72291f;color:#fff9f5}
+.abyss-primary:disabled{opacity:.56}
+.abyss-title{display:inline-flex;align-items:center;gap:5px;padding:2px 7px 2px 3px;border:1px solid #91564a;
+  border-radius:20px;background:#321911;color:#ffe3cd;font-size:.78rem;max-width:100%;white-space:nowrap}
+.abyss-title img{object-fit:contain}
+.chat-head--abyss .abyss-title{align-self:flex-start}
+.abyss-activity-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.abyss-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+.abyss-activity .abyss-metrics{grid-template-columns:repeat(auto-fit,minmax(132px,1fr))}
+.abyss-metrics div{padding:10px;border:1px solid var(--line);border-radius:10px}
+.abyss-metrics dt{font-size:.82rem}
+.abyss-metrics dd{margin:4px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.abyss-ack{display:flex;align-items:center;gap:9px;min-height:44px}
+.abyss-ack input{min-width:18px;min-height:18px}
+.abyss-rules{display:grid;gap:10px;padding-inline-start:22px}
+.abyss-rules strong{display:block}
+.abyss-next,.abyss-app-status{font-weight:650}
+.abyss-activity summary{cursor:pointer;padding-block:9px}
+.chat-body:has(.abyss-apply){overflow:auto}
+.abyss-chat-pane[data-abyss-background=gate]{--abyss-wall:url('/chat-abyss/gate.webp')}
+.abyss-chat-pane[data-abyss-background=river]{--abyss-wall:url('/chat-abyss/river.webp')}
+.abyss-chat-pane[data-abyss-background=temple]{--abyss-wall:url('/chat-abyss/temple.webp')}
+.abyss-chat-pane .cm-stage{background:#171214 linear-gradient(#17121460,#17121460) center / cover}
+.abyss-chat-pane .cm-stage{background-image:linear-gradient(#100d1160,#100d1160),var(--abyss-wall);background-position:center;background-size:cover}
+.abyss-chat-pane .cm-stage :is(.cm-by,.cm-time,.cm-welcome.gone,.cm-gone,.cm-edited,.cm-empty,.cm-begin){color:#f6ded9}
+.abyss-chat-pane .cm-stage .cm-text:not(.stk-only):not(.cm-draw-outer):not(.abyss-card-wrap){background:#21171b;color:#fff5ef}
+.abyss-chat-pane .cm-stage .cm-text a:not(.abyss-card){color:#ffb8a9}
+.abyss-chat-pane .cm-stage .cm-text :is(.cm-edited,.muted){color:#dbbcb6}
+.abyss-chat-pane .cm-compose :is([aria-label="消息收藏"],[aria-label="发红包"],[aria-label="抽卡"]){display:none}
+.abyss-chat-pane :focus-visible,.abyss-apply :focus-visible,.abyss-share :focus-visible,.abyss-activity :focus-visible,.abyss-card:focus-visible{outline:2px solid #d06e51;outline-offset:3px}
+@media (max-width:420px){
+  .chat-abyss-invite .lbl,.chat-head--abyss .chat-dm-shortcut{display:none}
+  .abyss-apply-banner{min-height:116px}
+}

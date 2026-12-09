@@ -50,6 +50,7 @@ window.siteAlert = (text) => { void ask(text, 'alert') }
 })();
 import {parseNovelExcerpt,novelExcerptCard} from '/novel-excerpt.js?v=472f7fbf'
 import {parseDrawCard,drawChatCard,drawSharePreview} from '/draw-card-embed.js?v=hall1'
+import {abyssApplication,abyssInviteCard,abyssShareDialog,abyssTitle,parseAbyssInvite,renderActivity} from '/chat-abyss.js?v=1'
 import {shiguangNameplate,shiguangSticker,animateShiguangMessage} from '/shiguang-host.js?v=472f7fbf'
 import {createSkinStatusAlerts} from '/skin-status-alerts.js?v=472f7fbf'
 import {communityClass,communityName,communityEntries,loadCommunitySkins,observeCommunitySkinDocument} from '/community-skins.js?v=20261126'
@@ -722,6 +723,7 @@ function memeImg(src, { viewOnly = false, ...attrs } = {}) {
 }
 
 function avatar(url, name, size = 28) {
+  name = String(name ?? '')
   return url
     ? avatarImage(h,url,name||'',size)
     : h('span', { class: 'avatar avatar-ph', style: { width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.44) + 'px', '--h': hueOf(name) } },
@@ -4840,7 +4842,8 @@ async function renderMe() {
     h('section',{class:'me-head'},framedAvatar(u,60,u.username),
       h('div',{class:'me-who'},h('h1',null,u.name||u.username),h('span',{class:'muted'},`@${u.username}${u.created_at ? ` · ${fmtDay(u.created_at)}加入尽欢` : ''}`),u.bio&&h('span',{class:'me-bio'},u.bio),
         S.limits?.length?h('span',{class:'me-limits'},'你当前被限制：',...S.limits.map(l=>h('span',{class:'badge danger'},`${LIMIT_KINDS.find(k=>k[0]===l.kind)?.[1]||l.kind} ${untilText(l.until)}${l.reason?`（${l.reason}）`:''}`))):null),
-      h('div',{class:'me-quick'},h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>meSettings('profile')},icon('gear','i tiny'),'编辑资料'),h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>meSettings('deco')},icon('sparkle','i tiny'),'我的装扮'),h('button',{class:'btn btn-ghost sm',type:'button',onclick:e=>instantCardDialog(e.currentTarget)},icon('raffle','i tiny'),'抽卡'))),wallet,categories.element))
+      h('div',{class:'me-quick'},h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>meSettings('profile')},icon('gear','i tiny'),'编辑资料'),h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>meSettings('deco')},icon('sparkle','i tiny'),'我的装扮'),h('button',{class:'btn btn-ghost sm',type:'button',onclick:e=>instantCardDialog(e.currentTarget)},icon('raffle','i tiny'),'抽卡'),
+        h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>renderActivity(abyssModal('网站活跃等级','abyss-activity'),{h,api})},'网站活跃等级'))),wallet,categories.element))
   if(section==='content')startContent()
 }
 
@@ -6626,6 +6629,15 @@ function openModalShell(cls, label) {
   return S.modal.body
 }
 
+function abyssModal(label,className) {
+  const panel=openModalShell('abyss-modal',label)
+  S.modal.kind='abyss'
+  const host=h('div',{class:className})
+  panel.replaceChildren(h('header',{class:'abyss-modal-heading'},h('h2',null,label),
+    h('button',{type:'button',class:'btn-icon ghost','aria-label':'关闭',onclick:()=>closeModal()},icon('close'))),host)
+  return host
+}
+
 function closeModal(viaUser) {
   if (!S.modal) return
   const { root, kind, releaseFocus } = S.modal
@@ -8242,16 +8254,20 @@ const CHAT_POS = {
 }
 // 被移出 / 自己退了的群：不给看历史，只有一张卡片 + 申请回来。被移出的不说被移出，只说群聊临时关闭
 function goneView(x, { onBack } = {}) {
+  if(x.abyss) return abyssApplication(h,api,x.abyss,{onBack,token:new URLSearchParams(location.search).get('abyss'),
+    onJoin:async()=>{await loadGroups();openGroup(x.id)}})
   const box = h('div', { class: 'chat-gone' })
   const draw = () => {
     const left = x.kind === 'left', fresh=x.kind==='new'
+    const applicationClosed=x.activity_required===5&&!x.apply_open
     const acknowledge=h('input',{type:'checkbox','aria-label':'已成年并了解群聊内容提示'})
     box.replaceChildren(...nodes(
       h('div', { class: 'cg-mark' + (left ? ' left' : '') }, icon(left ? 'logout' : 'lock')),
-      h('h2', null, fresh ? x.name+(x.internal?'':' · 全站群聊') : left ? '你已退出群聊' : x.idle ? '你因 10 天未登录被移出群聊' : '群聊已临时关闭'),
-      h('p', { class: 'muted' }, x.internal?'这是内部群聊，提交申请后由站长审核，通过后才能看到群消息。':(x.idle?'你超过 10 天没有登录网站，系统已自动把你移出。勾选下面的确认就能直接回来，不用等审核。\n':'')+'群聊为自愿加入。群内可能包含没品、变态、地狱笑话及 18 禁内容，请按自身接受程度选择。勾选确认后直接入群，不用等审核。超过 10 天未登录网站的普通成员会被自动移出并收到提醒，回来后可直接重新加入；站长、管理员和群管不受此规则影响。'),
-      x.req!==0&&!findGroup(x.id)&&h('label',{class:'set-check'},acknowledge,x.internal?'我已成年，自愿申请加入':'我已成年，已了解内容提示及10天未登录自动移出规则，自愿加入'),
-      findGroup(x.id) ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openGroup(x.id) }, '你已经回到群里，进去看看')
+      h('h2', null, x.activity_required===5?x.name:fresh ? x.name+(x.internal?'':' · 全站群聊') : left ? '你已退出群聊' : x.idle ? '你因 10 天未登录被移出群聊' : '群聊已临时关闭'),
+      h('p', { class: 'muted' }, applicationClosed ? '尚未开放自主申请。站长和站点管理员可直接拉人。' : x.activity_required===5?'自主申请需要特殊 5 级。提交后由管理人员审核。':
+        x.internal?'这是内部群聊，提交申请后由站长审核，通过后才能看到群消息。':(x.idle?'你超过 10 天没有登录网站，系统已自动把你移出。勾选下面的确认就能直接回来，不用等审核。\n':'')+'群聊为自愿加入。群内可能包含没品、变态、地狱笑话及 18 禁内容，请按自身接受程度选择。勾选确认后直接入群，不用等审核。超过 10 天未登录网站的普通成员会被自动移出并收到提醒，回来后可直接重新加入；站长、管理员和群管不受此规则影响。'),
+      !applicationClosed&&x.req!==0&&!findGroup(x.id)&&h('label',{class:'set-check'},acknowledge,x.internal?'我已成年，自愿申请加入':'我已成年，已了解内容提示及10天未登录自动移出规则，自愿加入'),
+      applicationClosed ? null : findGroup(x.id) ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openGroup(x.id) }, '你已经回到群里，进去看看')
         : x.req === 0 ? h('button', { class: 'btn btn-ghost', type: 'button', disabled: true }, '已申请，等管理员处理')
           : h('button', { class: 'btn btn-primary', type: 'button', onclick: async (e) => {
             const b = e.currentTarget
@@ -8267,6 +8283,7 @@ function goneView(x, { onBack } = {}) {
           } }, x.internal || x.kind === 'kick' && !x.idle ? '申请加入群聊' : '加入群聊'),
       x.req === 2 && !findGroup(x.id) && h('p', { class: 'muted sm' }, '上次申请没通过，过一会儿可以再申请'),
       h('div', { class: 'cg-acts' },
+        x.autumn_invite && h('button',{type:'button',class:'btn btn-ghost',onclick:()=>openAutumnInvite(x.id)},'拉人进群'),
         onBack && h('button', { class: 'btn-text', type: 'button', onclick: onBack }, '返回'),
         h('a', { class: 'btn-text', href: '/', 'data-link': '' }, '去看图'))))
   }
@@ -8274,6 +8291,19 @@ function goneView(x, { onBack } = {}) {
   // 管理员同意了：群列表刷新后按钮变成「进去看看」
   const off = onChat(() => { if (!box.isConnected) return off(); const y = findGone(x.id); if (y) Object.assign(x, y); draw() })
   return box
+}
+function openAutumnInvite(groupId) {
+  const host=abyssModal('拉人进入天上人间','abyss-share')
+  const picker=userPicker()
+  host.append(picker.el,h('button',{class:'btn btn-primary',type:'button',onclick:async e=>{
+    const button=e.currentTarget,names=picker.value()
+    if(!names.length) return toast('先搜索并选几个人')
+    button.disabled=true
+    try{
+      const r=await api('/chat/groups/'+groupId+'/members',{method:'POST',body:{usernames:names}})
+      toast(`已拉进 ${r.added} 人`,'ok');closeModal()
+    }catch(err){toast(err.message,'err');button.disabled=false}
+  }},'拉进群'))
 }
 const goneAsGroup = (x) => ({ id: x.id, name: x.kind === 'left'||x.kind==='new' ? x.name : '群聊', gone: x, members: 0, latest: null, unread: 0 })
 const chatPollRequests = new Map()
@@ -9057,7 +9087,7 @@ async function openMasker(file, onDone) {
 // 输入框旁边的附件：聊天、飞书伪装、LINUX DO 回复共用
 function attachSlot(forWhat = 'meme') {
   const t = mediaTray({ forWhat })
-  t.blurable = forWhat === 'chat'
+  t.blurable = forWhat === 'chat' || forWhat === 'abyss'
   Object.defineProperty(t, 'file', { get: () => t.items[0]?.file || null })
   Object.defineProperty(t, 'url', { get: () => t.items[0]?.url || null })
   t.set = (f) => t.add([f])
@@ -9397,8 +9427,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     total: 0, readFloor: 0, seenUpto: 0, markAfter: null, markFloor: 0, markAt: 0, markReached: true, back: [], mentions: [], mentionsMore: false }
   const userId = S.me?.id
   let historySince = 0, historyFloor = 0
-  const positionKey = `${S.me?.id || 0}:${g.id}`
-  let textDraft = userId ? chatTextDrafts.get(positionKey) : undefined
+  const positionKey = `${S.me?.id || 0}:${g.id}${g.abyss?':'+g.abyss.day:''}`
+  let textDraft = userId && !g.abyss ? chatTextDrafts.get(positionKey) : undefined
   const restoreDraft = Boolean(textDraft)
   let positionTimer = 0, lastPosition = null, readingRecovery = null
   let botPanel, botLoading, aiPanel, aiLoading, guessPanel, guessLoading, activityPanel, activityLoading, huancaiPanel, huancaiLoading, gamePanel, gameLoading, vipPanel, vipLoading, sideMode='', bagTimer=0, bagLast=0, bagBusy=false, bagQueued=false
@@ -10968,7 +10998,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   const ta = richInput({ placeholder: `发消息到 ${g.name}`, label: '消息' })
   if (textDraft) ta.value = textDraft.text
   function rememberTextDraft() {
-    if (!userId || !active() || st.lost || st.editing) return
+    if (!userId || !active() || st.lost || st.editing || g.abyss) return
     const text = ta.value
     if (text === (textDraft?.text || '')) return
     if (text) {
@@ -10980,7 +11010,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       textDraft = undefined
     }
   }
-  let att = attachSlot('chat')
+  const uploadPurpose=g.abyss?'abyss':'chat'
+  let att = attachSlot(uploadPurpose)
   function replyWaitingForRecovery() {
     if (!readingRecovery || !st.reply) return false
     toast('正在核对要回复的消息，请稍候')
@@ -11002,7 +11033,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
       if (f.size > MAX_FILE) { toast(`「${f.name}」超过 20MB`, 'err'); continue }
       const tip = toast(`正在上传 ${f.name}…`)
       try {
-        const r = await uploadFile(f, 'chat', 'file')
+        const r = await uploadFile(f, uploadPurpose, 'file')
         if (!active() || permission !== permissionRevision) return
         const started = deliveryRevision
         const { message: saved } = await api(`/chat/groups/${g.id}/messages`, { method: 'POST', body: { command_id: chatCommandId(), body: '', reply_to: replyTarget?.id || 0, media: [{ key: r.key, name: f.name }] } })
@@ -11119,7 +11150,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   const pending = h('div', { class: 'cm-pending' })
   function swapTray() {
     const old = att
-    att = attachSlot('chat')
+    att = attachSlot(uploadPurpose)
     old.el.replaceWith(att.el)
     old.input.replaceWith(att.input)
   }
@@ -11398,12 +11429,12 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   // 手机上不占整行：工具收进消息区右上角的「工具」按钮，点开竖着排，点了工具或点别处就收起。
   // 电脑上还是原来那一行。同一组按钮随屏幕宽度搬家，红点、展开状态都跟着按钮走。
   const guessBar = h('div', { class: 'cm-guess-bar' })
-  const toolItems = [bagOpen, botOpen, S.me && rollcallsOpen, S.me && pollsOpen].filter(Boolean)
+  const toolItems = g.abyss ? [] : [bagOpen, botOpen, S.me && rollcallsOpen, S.me && pollsOpen].filter(Boolean)
   const toolsBtn = h('button', { type: 'button', class: 'cm-tools-btn', title: '工具', 'aria-label': '工具', 'aria-expanded': 'false', onclick: () => setToolsOpen(!toolsOpen) },
     icon('apps', 'i tiny'), h('span', null, '工具'), icon('chevD', 'i tiny cm-tools-chev'))
   const toolsMenu = h('div', { class: 'cm-tools-menu', role: 'group', 'aria-label': '群工具' })
   const tools = h('div', { class: 'cm-toolbox' }, toolsBtn, toolsMenu)
-  stage.append(tools)
+  if(toolItems.length) stage.append(tools)
   let toolsOpen = false
   const toolsOutside = (e) => { if (!tools.contains(e.target)) setToolsOpen(false) }
   const toolsKey = (e) => { if (e.key === 'Escape') { setToolsOpen(false); toolsBtn.focus() } }
@@ -11427,7 +11458,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   const toolsMq = targetDocument.defaultView.matchMedia('(max-width: 760px)')
   const placeTools = () => {
     const box = toolsMq.matches ? toolsMenu : guessBar
-    if (toolItems[0].parentNode !== box) box.append(...toolItems)
+    if (toolItems.length && toolItems[0].parentNode !== box) box.append(...toolItems)
     if (!toolsMq.matches) setToolsOpen(false)
   }
   placeTools()
@@ -11448,8 +11479,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
   window.addEventListener('packet-bag-reminder-change',syncBagReminder)
   window.addEventListener('storage',syncBagReminder)
   onRemoval(el,()=>{window.removeEventListener('packet-bag-reminder-change',syncBagReminder);window.removeEventListener('storage',syncBagReminder);clearInterval(bagTimer)})
-  if(S.me)setTimeout(()=>{if(!st.destroyed)syncBagReminder()},0)
-  if(S.me)setTimeout(()=>{if(!st.destroyed)loadBotSpace().catch(()=>{})},1500) // 侧栏关着也要知道有没有新的 BOT 消息（小红点）
+  if(S.me&&!g.abyss)setTimeout(()=>{if(!st.destroyed)syncBagReminder()},0)
+  if(S.me&&!g.abyss)setTimeout(()=>{if(!st.destroyed)loadBotSpace().catch(()=>{})},1500) // 侧栏关着也要知道有没有新的 BOT 消息（小红点）
   if (g.id === 1) queueMicrotask(refreshTitleRaffles)
   // 在光标处插入 @用户名，前面不是空白就补一个空格；刚插过同一个人不重复插
   const atUser = (username) => {
@@ -11794,7 +11825,8 @@ function chatMsg(m, { cont, pane, pending } = {}) {
     if (m.reply_to) ref = chatReference(m.reply_to, pane)
     // 正文里贴了图片直链：显示成图；整条只有这个链接时就不再画文字气泡
     const excerpt=!botMessage && !m.redpack && parseNovelExcerpt(m.body||'')
-    const previews = chatLinkPreviews()
+    const invite = !botMessage&&!m.redpack&&!excerpt&&m.body&&parseAbyssInvite(m.body,location.origin)
+    const previews = !pane?.group?.abyss && !invite && chatLinkPreviews()
     const drawCard=!botMessage && !m.redpack && !excerpt && parseDrawCard(m.body||'')
     const lnk = previews && !botMessage && !excerpt && !drawCard && m.body ? bodyImgUrl(m.body) : null
     const edited = m.edited_at && h('span', { class: 'cm-edited', title: '编辑于 ' + new Date(m.edited_at * 1000).toLocaleString('zh-CN', { hour12: false }) }, '（已编辑）')
@@ -11809,6 +11841,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
     const displayBody=excerpt||drawCard||m.redpack||!previews ? m.body : socialMessageText(m.body||'')
     if(excerpt)body.push(h('div',{class:'cm-text cm-novel-outer'},novelExcerptCard(excerpt,h),edited))
     if(drawCard)body.push(h('div',{class:'cm-text cm-draw-outer'},drawChatCard(drawCard,h,{loadCard:resolveSharedDrawCard,onInspect:id=>openSharedDrawCard(id,drawCard.live)}),edited))
+    if(invite)body.push(h('div',{class:'abyss-card-wrap'},abyssInviteCard(h,invite)))
     if (botMessage && m.body) {
       const choose = m.system_ref?.startsWith('persona-menu:') && pane?.send &&
         (m.reply_to?.me ?? m.reply_to?.username === S.me?.username)
@@ -11818,7 +11851,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
           h('button', {class:'btn sm', type:'button', onclick:()=>pane.send(command)}, command.slice('/chat 选择 '.length))))]
         : linkify(m.body)))
     }
-    else if (!excerpt && !drawCard && (!m.redpack || m.redpack.shared) && displayBody && !lnk?.only) body.push(h('div', stkOnly(displayBody) ? { class:'cm-text stk-only' } : bubbleView(m.user, 'cm-text','chat',false,m.id),
+    else if (!excerpt && !drawCard && !invite && (!m.redpack || m.redpack.shared) && displayBody && !lnk?.only) body.push(h('div', stkOnly(displayBody) ? { class:'cm-text stk-only' } : bubbleView(m.user, 'cm-text','chat',false,m.id),
       (raffleOf(m.user)||personalOf(m.user,'chat')) ? h('span', { class:'ds-copy rt-copy' }, richBody(displayBody, { md:'lite', chat:true }), edited) : [richBody(displayBody, { md: 'lite', chat: true }), edited]))
     if (lnk) body.push(linkImg(lnk.url, lnk.only && edited))
     if (m.media_expired) body.push(h('div', { class:'cm-gone', role:'note' }, '附件已超过七天，无法查看'))
@@ -13060,6 +13093,22 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
   const pane = chatPane(g)
   onPageLeave(pane.destroy)
   body.replaceChildren(chatHead(g, { back: () => navigate('/chat?list=1'), pane }), pane.el)
+  if(g.abyss){
+    pane.el.classList.add('abyss-chat-pane')
+    pane.el.dataset.abyssBackground=g.abyss.background
+    let resetTimer
+    const checkDay=()=>{
+      clearTimeout(resetTimer)
+      const delay=g.abyss.resets_at*1000-Date.now()
+      if(delay>0){resetTimer=setTimeout(checkDay,delay+30);return}
+      pane.destroy()
+      body.replaceChildren(h('p',{class:'muted',role:'status'},'今日会话已结束，正在刷新申请入口…'))
+      loadGroups().then(()=>navigate('/chat/'+g.id,{replace:true})).catch(e=>toast(e.message,'err'))
+    }
+    checkDay()
+    document.addEventListener('visibilitychange',checkDay)
+    onPageLeave(()=>{clearTimeout(resetTimer);document.removeEventListener('visibilitychange',checkDay)})
+  }
   // 猜词分屏打开时保留双栏所需宽度；关闭后恢复用户保存的群列表宽度。
   const sideGuessObserver = new MutationObserver(sideFit)
   sideGuessObserver.observe(pane.el, { attributes: true, attributeFilter: ['class'] })
@@ -13068,7 +13117,7 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
 }
 
 function groupRow(g, on, onclick) {
-  const sub = g.gone ? (g.gone.internal ? '内部群 · 可申请' : g.gone.kind === 'left' ? '你已退出' : '暂时关闭') + (g.gone.req === 0 ? ' · 已申请' : '')
+  const sub = g.gone ? (g.gone.abyss?'基础 3 级 · 每日重开':g.gone.activity_required===5?(g.gone.apply_open?'特殊 5 级 · 可申请':'尚未开放申请'):g.gone.internal ? '内部群 · 可申请' : g.gone.kind === 'left' ? '你已退出' : '暂时关闭') + (g.gone.req === 0 ? ' · 已申请' : '')
     : g.latest ? `${g.latest.by || ''}：${g.latest.text}` : g.is_default ? '所有登录的佬友都在这里' : '还没有消息'
   return h('button', { class: 'chat-gr' + (on ? ' on' : '') + (g.gone ? ' gone' : ''), type: 'button', onclick },
     groupAvatarOf(g, 40),
@@ -13195,17 +13244,21 @@ const dmNotifyControl = (cls = 'btn-icon ghost') => ({ toggle }) => {
   return btn
 }
 function chatHead(g, { back, pane } = {}) {
-  return h('header', { class: 'chat-head' },
+  return h('header', { class: 'chat-head'+(g.abyss?' chat-head--abyss':'') },
     back && h('button', { class: 'btn-icon ghost chat-back', 'aria-label': '返回', onclick: back }, icon('chevL')),
     groupAvatarOf(g, 34),
     h('span', { class: 'chat-head-title' },
       h('span', { class: 'chat-head-name' }, h('strong', { title:g.name }, g.name),
-        memberCount(g, (x) => Number.isFinite(x.online) ? `${x.online} 人在线` : '', 'chat-inline-online')),
-      memberCount(g, (x) => h('span', null, `${x.members} 人`,
+        !g.abyss && memberCount(g, (x) => Number.isFinite(x.online) ? `${x.online} 人在线` : '', 'chat-inline-online')),
+      g.abyss ? abyssTitle(h,g.abyss.visits) : memberCount(g, (x) => h('span', null, `${x.members} 人`,
         h('span', { class: 'chat-members-extra' }, `${x.online ? ` · ${x.online} 人在线` : ''}${x.is_default && innerWidth>640 ? ' · 自愿加入' : ''}`)))),
     pane && h('button', { class: 'btn-icon ghost', title: '搜索聊天记录', 'aria-label': '搜索聊天记录', onclick: () => pane.search() }, icon('search')),
     h('a', { class: 'btn-icon ghost chat-dm-shortcut', href: '/dm', 'data-link': true, title: '私信', 'aria-label': '私信', 'data-conversation-kind':'dm' }, icon('chat'),dmBadge()),
-    pane && h('button', { class: 'btn-icon ghost', title: '弹出小窗', 'aria-label': '弹出小窗', onclick: () => chatPopout(g) }, icon('popout')),
+    pane && !g.abyss && h('button', { class: 'btn-icon ghost', title: '弹出小窗', 'aria-label': '弹出小窗', onclick: () => chatPopout(g) }, icon('popout')),
+    g.abyss && h('button',{class:'btn btn-ghost sm chat-abyss-invite',type:'button','aria-label':'邀请进入地狱修罗',onclick:()=>{
+      const panel=abyssModal('邀请进入地狱修罗','abyss-share-modal')
+      abyssShareDialog(panel,{h,api,groups:CHAT.groups,gid:g.id,toast,close:()=>closeModal()})
+    }},icon('link','i tiny'),h('span',{class:'lbl'},'邀请')),
     groupNotifyButton(g),
     h('button', { class: 'btn btn-ghost sm chat-members', 'aria-label':CHAT.canManage ? '群管理' : '群设置',title:CHAT.canManage ? '群管理：成员、群资料、移出名单、偏好' : '群设置：成员、提醒、图片大小',onclick: () => groupPanel(g) }, icon('gear', 'i tiny'), h('span',{class:'lbl'},CHAT.canManage ? '群管理' : '群设置'),
       CHAT.canManage && findGroup(g.id)?.reqs > 0 && h('i', { class: 'chat-badge', title: '有人申请加入群聊' }, findGroup(g.id).reqs)))
@@ -13292,12 +13345,12 @@ function b33ApplyToggle(g) {
   const x = findGroup(g.id), state = h('span', { class: 'deco-pref-state' }, x?.apply_open ? '开放中' : '已关闭')
   const input = h('input', { type: 'checkbox', checked: !!x?.apply_open, onchange: async (e) => {
     const el = e.currentTarget, open = el.checked; el.disabled = true; state.textContent = '保存中…'
-    try { await api(`/chat/groups/${g.id}/apply`, { method: 'PUT', body: { open } }); const y = findGroup(g.id); if (y) y.apply_open = open; toast(open ? '已开放申请：所有人都能看到「' + g.name + '」并申请加入' : '已关闭申请：只有群里的人能看到，只能你拉人进来', 'ok') }
+    try { await api(`/chat/groups/${g.id}/apply`, { method: 'PUT', body: { open } }); const y = findGroup(g.id); if (y) y.apply_open = open; toast(open ? (g.name==='天上人间'?'已开放申请：特殊 5 级可申请':'已开放申请：所有人都能看到「' + g.name + '」并申请加入') : '已关闭自主申请，管理人员仍可拉人', 'ok') }
     catch (err) { el.checked = !open; toast(err.message, 'err') }
     finally { el.disabled = false; state.textContent = el.checked ? '开放中' : '已关闭' }
   } })
   return h('div', { class: 'gp-sec' }, h('h4', { class: 'gp-h' }, '入群申请通道'), h('label', { class: 'deco-pref-toggle' }, input, h('span', null, '开放申请'), state),
-    h('p', { class: 'muted sm' }, '打开：所有人都能在群聊列表看到这个群并申请，申请由你审批。关闭：只有群里的人能看到，只能你拉人进来。退群或被移出的人看不到这个群。'))
+    h('p', { class: 'muted sm' }, g.name==='天上人间'?'开放后，特殊 5 级可自行提交申请。站长和站点管理员可直接拉人。':'打开：所有人都能在群聊列表看到这个群并申请，申请由你审批。关闭：只有群里的人能看到，只能你拉人进来。退群或被移出的人看不到这个群。'))
 }
 // 群设置 · 匿名身份：开关、自己的角色、抽角色（免费 3 次，之后 10 万 D币；别人正在用的可以花 52 万 D币侵占）
 function anonSettingsSection(g) {
@@ -13560,7 +13613,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
       h('button', { class: 'gp-face', type: 'button', 'aria-label': `${who} 的资料`, 'data-pop': 'u' + u.username, onclick: (e) => userCard(u, e.currentTarget) },
         framedAvatar(u, 36, who), !d.anon_roster && h('i', { class: 'gp-dot' + (on ? ' on' : ''), title: seen || '没有记录' })),
       h('span', { class: 'gp-who' },
-        h('span', { class: 'gp-name' }, uName('strong', u, {}, who, 'chat')),
+        h('span', { class: 'gp-name' }, uName('strong', u, {}, who, 'chat'),g.abyss&&abyssTitle(h,u.abyss_visits)),
         d.anon_roster ? h('span', { class: 'muted gp-sub' }, isAnonPerson(u) ? (u.anon.self ? '我 · ' : '') + u.anon.series_name : u.id < -1e12 ? '群友' : '@' + u.username)
           : h('span', { class: 'muted gp-sub' }, '@' + u.username, u.anon ? ` · 本周是「${u.anon.name}」` : '', ' · TL', u.trust_level, u.joined_at ? ` · ${fmtDay(u.joined_at)}进群` : ''),
         admin && !d.anon_roster && h('span', { class: 'muted gp-speech' }, '最后发言：', u.last_spoke_at == null ? '无发言记录'
@@ -13621,7 +13674,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
       catch(err){toast(err.message,'err')}finally{button.disabled=false}
     }},'保存群名')))
     const avatarSec=admin&&groupAvatarField(g,()=>{if(current())draw()})
-    const add=admin&&field('拉人进群',h('div',{class:'gp-inline'},picker.el,h('button',{class:'btn btn-primary sm',type:'button',onclick:async e=>{
+    const add=!g.abyss&&(admin||g.autumn_invite)&&field('拉人进群',h('div',{class:'gp-inline'},picker.el,h('button',{class:'btn btn-primary sm',type:'button',onclick:async e=>{
       const names=picker.value();if(!names.length)return toast('先搜索并选几个人')
       const button=e.currentTarget;button.disabled=true
       try{const r=await api(`/chat/groups/${g.id}/members`,{method:'POST',body:{usernames:names}});toast(`拉进 ${r.added} 人${r.missing.length?`，没找到：${r.missing.join('、')}`:''}`,r.added?'ok':'');await changed()}
@@ -13652,14 +13705,14 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
     }})
     const danger=h('div',{class:'gp-danger'},h('p',{class:'muted sm'},'退出只影响自己；解散会删除整个群，仅站点管理员可操作非默认群。'),
       h('button',{class:'btn-text danger',type:'button',onclick:leave},'退出群聊'),
-      S.me.is_admin&&!d.group.is_default&&h('button',{class:'btn-text danger',type:'button',onclick:async()=>{
+      S.me.is_admin&&!d.group.is_default&&!g.abyss&&h('button',{class:'btn-text danger',type:'button',onclick:async()=>{
         if(!await window.siteConfirm(`解散「${d.group.name}」？聊天记录和图片会一起删除，不能恢复。`))return
         try{await api(`/chat/groups/${g.id}`,{method:'DELETE'});toast('群已解散');close();await loadGroups();afterGroupGone(g.id)}catch(e){toast(e.message,'err')}
       }},'解散这个群'))
     const categories=settingsSections({h,label:'群设置分类',onSelect:id=>{if(id==='bots')openBots()},sections:[
       {id:'members',label:'群成员',keywords:'人员 搜索 昵称 用户名 拉人 限制 移出 发言 活跃',nodes:[add,h('div',{class:'gp-mhead'},h('h4',{class:'gp-h'},'成员',count),msort,msearch),listBox,admin&&memberPages,partial]},
-      {id:'info',label:'群资料',keywords:'群名 改名 群头像 头像 公告 群规 引用 申请 开放 通道',nodes:[...(findGroup(g.id)?.owner_ctl?[b33ApplyToggle(g)]:[]),rename,avatarSec,noticeSec()]},
-      {id:'bots',label:'群机器人',keywords:'机器人 推送 回调 指令 头像 昵称 气泡 称号',nodes:[botSection]},
+      {id:'info',label:'群资料',keywords:'群名 改名 群头像 头像 公告 群规 引用 申请 开放 通道',nodes:[...(!g.abyss&&findGroup(g.id)?.owner_ctl?[b33ApplyToggle(g)]:[]),rename,avatarSec,noticeSec()]},
+      {id:'bots',label:'群机器人',keywords:'机器人 推送 回调 指令 头像 昵称 气泡 称号',available:()=>!g.abyss,nodes:[botSection]},
       {id:'requests',label:'移出与申请',keywords:'审批 同意 拒绝 退出 移出 拉回 申请',available:()=>admin,nodes:[outsideBox]},
       {id:'resources',label:'水群榜',keywords:'水群 早起 夜聊 排名 榜单',nodes:[h('button',{class:'btn sm',type:'button',onclick:()=>chatRankPanel(g)},'水群榜 · 消息 / 早起 / 夜聊')]},
       {id:'anon',label:'匿名身份',keywords:'匿名 角色 系列 真名 实名 头像',available:()=>!!findGroup(g.id)?.anon,nodes:[anonSec]},

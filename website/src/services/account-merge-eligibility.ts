@@ -55,6 +55,8 @@ export const MERGE_RELATION_POLICY={
   sessions:{user_id:'revoke'},short_replies:{user_id:'block'},uploads:{user_id:'block'},user_badges:{user_id:'clear'},
   user_limits:{user_id:'block',by_id:'block'},user_official_titles:{user_id:'block',granted_by:'block'},user_unlocks:{user_id:'block'},
   users:{id:'retire',invited_by:'invitation'},view_days:{user_id:'clear'},views:{user_id:'clear'},daily_post_views:{user_id:'clear'},
+  site_activity_login_days:{user_id:'clear'},site_activity_chat_totals:{user_id:'block'},
+  abyss_chat_visits:{user_id:'block'},abyss_chat_invites:{user_id:'clear'},
   chat_rollcalls:{creator_id:'block'},chat_rollcall_entries:{user_id:'block'},chat_polls:{creator_id:'block'},chat_poll_recipients:{user_id:'clear'},chat_poll_votes:{user_id:'block'},autumn_tags:{creator_id:'block'},
   leap_posts:{user_id:'block'},leap_comments:{user_id:'block'},leap_likes:{user_id:'block'},
   autumn_reports:{reporter_id:'block',handled_by:'block'},autumn_reveals:{actor_id:'block'},autumn_leaves:{user_id:'clear',giver_id:'clear'},autumn_memorial:{user_id:'clear'},autumn_gifts:{sender_id:'block',recipient_id:'block'},autumn_opt_out:{user_id:'clear'},
