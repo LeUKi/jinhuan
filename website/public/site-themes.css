@@ -1,0 +1,1181 @@
+/* 尽欢 · 站点主题系统（冬日初雪 winter / 圣诞暖夜 christmas）
+   设计参考：
+   - 极地冬日配色参考 Nord Theme (nordtheme.com)
+   - 社区微交互（顶栏彩灯串、头像节日帽、卡片雪霜高光）参考 Discourse Christmas Decoration & CodePen Pure CSS Christmas Lights
+   - 3D 节日小摆件采用微软 MIT 开源 FluentUI Emoji 3D（本地优化 WebP，零外部依赖）
+   所有视觉规则严格加 :not([data-skin]):not(.bossing)，切到飞书/L站伪装或老板键时瞬间彻底还原。 */
+
+/* 正文内容位于底部雪坡地平线上方，绝不被场景遮挡 */
+html:not([data-skin]):not(.bossing)[data-site-theme] #main {
+  position: relative;
+  z-index: 1;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"]:not([data-site-theme-fx="0"]) .chat-page {
+  margin-top: 22px;
+  height: calc(100dvh - 61px - 26px);
+}
+
+/* ============================================================================
+   1. 主题一：冬日初雪（winter）— Nord 极地冰蓝 + 霜镜玻璃 + 针织绒帽 + 3D雪国摆件
+   ============================================================================ */
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"] {
+  --bg: #eef4fa;
+  --surface: #ffffff;
+  --surface-2: #e3eef8;
+  --surface-3: #d4e5f4;
+  --line: #cfe0ef;
+  --text: #1c2836;
+  --text-2: #4c5f75;
+  --text-3: #6c8097;
+  --primary: #2d6ea3;
+  --primary-ink: #ffffff;
+  --primary-soft: #deedf9;
+  --brand-accent: #5fa8d3;
+  --like: #d94c67;
+  --like-soft: #fcecef;
+  --gold: #b88029;
+  --gold-soft: #faf1df;
+  --accent: var(--gold);
+  --accent-soft: var(--gold-soft);
+  --ok: #258770;
+  --shadow: 0 1px 2px rgba(28, 40, 54, .05), 0 6px 20px rgba(45, 110, 163, .08);
+  --shadow-pop: 0 4px 14px rgba(28, 40, 54, .10), 0 18px 46px rgba(45, 110, 163, .15);
+  --st-mtn-far: #c6def4;
+  --st-mtn-lit: #d7e9f9;
+  --st-mtn-shd: #b2d1ee;
+  --st-mtn-snow: #f7fbff;
+  --st-mist: rgba(235, 244, 252, .85);
+  --st-hill-far: #d2e6f7;
+  --st-hill-mid: #e2f0fc;
+  --st-snow-top: #fafdff;
+  --st-snow-bot: #dfeefb;
+  --st-snow-rim: rgba(136, 192, 208, .55);
+  --st-ground-shd: rgba(45, 92, 138, .20);
+}
+
+/* Nord Polar Night 深色冬夜 */
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"][data-theme="dark"] {
+  --bg: #1b2230;
+  --surface: #242d3e;
+  --surface-2: #2c374c;
+  --surface-3: #36435b;
+  --line: #3b4963;
+  --text: #eceff4;
+  --text-2: #b9c5d6;
+  --text-3: #8898b0;
+  --primary: #88c0d0;
+  --primary-ink: #17202c;
+  --primary-soft: #263c4c;
+  --brand-accent: #8fbcbb;
+  --like: #ee788e;
+  --like-soft: #3d2430;
+  --gold: #ebcb8b;
+  --gold-soft: #363022;
+  --accent: var(--gold);
+  --accent-soft: var(--gold-soft);
+  --ok: #8fbcbb;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .32), 0 8px 24px rgba(8, 12, 20, .36);
+  --shadow-pop: 0 6px 18px rgba(0, 0, 0, .42), 0 22px 52px rgba(8, 12, 20, .48);
+  --st-mtn-far: #1e2a3f;
+  --st-mtn-lit: #293954;
+  --st-mtn-shd: #182336;
+  --st-mtn-snow: #8ab0cd;
+  --st-mist: rgba(29, 39, 56, .82);
+  --st-hill-far: #212c40;
+  --st-hill-mid: #27354c;
+  --st-snow-top: #31445f;
+  --st-snow-bot: #223045;
+  --st-snow-rim: rgba(136, 192, 208, .44);
+  --st-ground-shd: rgba(6, 12, 22, .48);
+}
+
+/* 冬日柔和天空/极光氛围背景（用户自选背景时自动让位） */
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"]:not([data-bg]) body {
+  background:
+    radial-gradient(64% 46% at 14% 0%, rgba(136, 192, 208, .26), transparent 68%),
+    radial-gradient(54% 42% at 86% 4%, rgba(129, 161, 193, .22), transparent 66%),
+    linear-gradient(180deg, #e5eff9 0%, #eff5fb 52%, #e8f1fa 100%);
+  background-attachment: fixed;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"][data-theme="dark"]:not([data-bg]) body {
+  background:
+    radial-gradient(62% 38% at 18% 0%, rgba(143, 188, 187, .20), transparent 64%),
+    radial-gradient(56% 40% at 80% 2%, rgba(136, 192, 208, .18), transparent 66%),
+    radial-gradient(48% 36% at 50% 8%, rgba(180, 142, 173, .10), transparent 65%),
+    linear-gradient(180deg, #171e2b 0%, #1d2534 55%, #192130 100%);
+  background-attachment: fixed;
+}
+
+/* 冬日霜镜顶栏 */
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"] .topbar {
+  background: color-mix(in srgb, var(--surface) 84%, rgba(216, 236, 252, .42));
+  border-bottom-color: color-mix(in srgb, var(--primary) 24%, var(--line));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .82) inset, 0 4px 18px rgba(45, 110, 163, .07);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"][data-theme="dark"] .topbar {
+  background: color-mix(in srgb, var(--surface) 84%, rgba(38, 60, 76, .45));
+  border-bottom-color: rgba(136, 192, 208, .26);
+  box-shadow: 0 1px 0 rgba(136, 192, 208, .14) inset, 0 4px 20px rgba(0, 0, 0, .28);
+}
+
+/* 冬日卡片细腻霜边 + 主按钮冰蓝光泽 + 吸顶工具栏轻磨砂透出极光 */
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"] .toolbar {
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-radius: 12px;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"] .card {
+  border-top: 2px solid #c5e1f7;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .92), var(--shadow);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"][data-theme="dark"] .card {
+  border-top: 2px solid rgba(136, 192, 208, .38);
+  box-shadow: inset 0 1px 0 rgba(236, 239, 244, .08), var(--shadow);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"] .mainnav a.on::after {
+  background: linear-gradient(90deg, var(--primary), var(--brand-accent));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"] .btn-primary {
+  background: linear-gradient(135deg, #347ab3, #245f91);
+  box-shadow: 0 2px 10px rgba(45, 110, 163, .24);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"][data-theme="dark"] .btn-primary {
+  background: linear-gradient(135deg, #95cddc, #6fb0c4);
+  box-shadow: 0 2px 12px rgba(136, 192, 208, .24);
+}
+
+/* 冬日 Logo 3D 冰晶雪花微饰 */
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"]:not([data-site-theme-fx="0"]) .logo {
+  position: relative;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"]:not([data-site-theme-fx="0"]) .logo::after {
+  content: "";
+  position: absolute;
+  left: 19px;
+  top: -6px;
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+  background: url("/theme-assets/snowflake.webp") center / contain no-repeat;
+  filter: drop-shadow(0 1px 4px rgba(45, 110, 163, .38));
+  animation: st-logo-float 4.8s ease-in-out infinite;
+}
+@keyframes st-logo-float {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(.96); }
+  50% { transform: translateY(-2px) rotate(18deg) scale(1.06); }
+}
+
+/* ============================================================================
+   2. 主题二：圣诞暖夜（christmas）— 深松绿炉火 + 玻璃光晕彩灯串 + 头像圣诞帽 + 3D圣诞摆件
+   ============================================================================ */
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"] {
+  --bg: #faf5ee;
+  --surface: #fffdfa;
+  --surface-2: #f4eadf;
+  --surface-3: #eadbcf;
+  --line: #e5d6c6;
+  --text: #241c17;
+  --text-2: #5d4f44;
+  --text-3: #817164;
+  --primary: #b82934;
+  --primary-ink: #fffaf5;
+  --primary-soft: #fce8e6;
+  --brand-accent: #1d6b4a;
+  --like: #d63544;
+  --like-soft: #fdeaea;
+  --gold: #bd8422;
+  --gold-soft: #fcf0d9;
+  --accent: var(--gold);
+  --accent-soft: var(--gold-soft);
+  --ok: #1d7550;
+  --shadow: 0 1px 2px rgba(64, 30, 18, .05), 0 6px 20px rgba(155, 52, 42, .08);
+  --shadow-pop: 0 4px 14px rgba(64, 30, 18, .10), 0 18px 46px rgba(155, 52, 42, .14);
+  --st-hill-far: #eee0cf;
+  --st-hill-mid: #f6ebe0;
+  --st-snow-top: #fffdf9;
+  --st-snow-bot: #f1e3d2;
+  --st-snow-rim: rgba(212, 162, 76, .46);
+  --st-ground-shd: rgba(108, 66, 44, .20);
+}
+
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"][data-theme="dark"] {
+  --bg: #121e18;
+  --surface: #192921;
+  --surface-2: #21362c;
+  --surface-3: #2a4437;
+  --line: #345243;
+  --text: #faf4ea;
+  --text-2: #c9bfaf;
+  --text-3: #928c80;
+  --primary: #e8595f;
+  --primary-ink: #fffaf5;
+  --primary-soft: #3d2125;
+  --brand-accent: #f2c66d;
+  --like: #ff6e76;
+  --like-soft: #3e2024;
+  --gold: #f2c66d;
+  --gold-soft: #352b18;
+  --accent: var(--gold);
+  --accent-soft: var(--gold-soft);
+  --ok: #58c48d;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px rgba(0, 0, 0, .36);
+  --shadow-pop: 0 6px 18px rgba(0, 0, 0, .44), 0 22px 52px rgba(0, 0, 0, .46);
+  --st-hill-far: #182c22;
+  --st-hill-mid: #1e372a;
+  --st-snow-top: #294637;
+  --st-snow-bot: #192e24;
+  --st-snow-rim: rgba(242, 198, 109, .36);
+  --st-ground-shd: rgba(6, 14, 10, .52);
+}
+
+/* 圣诞暖炉柔和背景 */
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"]:not([data-bg]) body {
+  background:
+    radial-gradient(58% 42% at 10% 0%, rgba(242, 192, 104, .22), transparent 66%),
+    radial-gradient(52% 40% at 92% 4%, rgba(184, 41, 52, .11), transparent 64%),
+    radial-gradient(56% 44% at 86% 100%, rgba(29, 107, 74, .11), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"][data-theme="dark"]:not([data-bg]) body {
+  background:
+    radial-gradient(58% 40% at 14% 0%, rgba(242, 198, 109, .16), transparent 64%),
+    radial-gradient(54% 40% at 88% 4%, rgba(232, 89, 95, .14), transparent 66%),
+    radial-gradient(56% 46% at 50% 100%, rgba(36, 114, 78, .20), transparent 72%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* 圣诞配色细节：松绿符号 + 冬青红字标 + 3D 金铃微饰 */
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"] .logo-mark {
+  background: #1d6b4a;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"][data-theme="dark"] .logo-mark {
+  background: #58c48d;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"] .topbar {
+  background: color-mix(in srgb, var(--surface) 88%, rgba(255, 240, 218, .32));
+  border-bottom-color: color-mix(in srgb, var(--gold) 34%, var(--line));
+  box-shadow: 0 1px 0 rgba(255, 250, 240, .72) inset, 0 4px 18px rgba(130, 52, 34, .07);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"][data-theme="dark"] .topbar {
+  background: color-mix(in srgb, var(--surface) 88%, rgba(24, 52, 38, .38));
+  border-bottom-color: rgba(242, 198, 109, .24);
+  box-shadow: 0 1px 0 rgba(242, 198, 109, .14) inset, 0 4px 20px rgba(0, 0, 0, .30);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"]:not([data-site-theme-fx="0"]) .logo {
+  position: relative;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"]:not([data-site-theme-fx="0"]) .logo::after {
+  content: "";
+  position: absolute;
+  left: 19px;
+  top: -6px;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  background: url("/theme-assets/bell.webp") center / contain no-repeat;
+  filter: drop-shadow(0 1px 4px rgba(184, 41, 52, .32));
+  transform-origin: 50% 18%;
+  animation: st-bell-sway 4.4s ease-in-out infinite;
+}
+@keyframes st-bell-sway {
+  0%, 72%, 100% { transform: rotate(0deg); }
+  78% { transform: rotate(12deg); }
+  84% { transform: rotate(-10deg); }
+  90% { transform: rotate(7deg); }
+  95% { transform: rotate(-4deg); }
+}
+
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"] .card {
+  border-top: 2px solid color-mix(in srgb, var(--gold) 44%, #f4dfc0);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 240, .86), var(--shadow);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"][data-theme="dark"] .card {
+  border-top: 2px solid rgba(242, 198, 109, .30);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 224, .06), var(--shadow);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"] .mainnav a.on::after {
+  background: linear-gradient(90deg, var(--primary), var(--gold));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--primary) 42%, transparent);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"] .btn-primary {
+  background: linear-gradient(135deg, #c9333e, #a5222c);
+  box-shadow: 0 2px 10px rgba(184, 41, 52, .24);
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"][data-theme="dark"] .btn-primary {
+  background: linear-gradient(135deg, #ee646a, #d1444a);
+  box-shadow: 0 2px 12px rgba(232, 89, 95, .28);
+}
+
+/* ============================================================================
+   3. 顶栏挂饰（0px 占位，保持顶栏 60px 高度完全不变）
+      - 圣诞：CodePen / Discourse 经典真实玻璃光晕彩灯串（Pure CSS Lightrope）
+      - 冬日：精致极地冰晶流光吊饰（Frosted Crystal Trim）
+   ============================================================================ */
+.st-topbar-deco {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* --- 圣诞：经典玻璃发光彩灯串 --- */
+.st-topbar-christmas {
+  height: 38px;
+}
+.st-lightrope {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  list-style: none;
+  margin: 0;
+  padding: 0 14px;
+  width: 100%;
+  box-sizing: border-box;
+  position: relative;
+}
+.st-lightrope li {
+  position: relative;
+  flex: 0 0 auto;
+  width: 9px;
+  height: 15px;
+  margin-top: 3px;
+  border-radius: 50% 50% 48% 48%;
+  background: radial-gradient(circle at 35% 32%, rgba(255, 255, 255, .95) 0%, var(--bulb-c) 45%, var(--bulb-deep) 100%);
+  box-shadow: 0 2px 14px 2px var(--bulb-glow), 0 1px 3px rgba(0, 0, 0, .18);
+  animation: st-bulb-pulse-a 2.8s ease-in-out infinite;
+}
+/* 灯座 */
+.st-lightrope li::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 1px;
+  width: 7px;
+  height: 4px;
+  border-radius: 2px 2px 1px 1px;
+  background: #233029;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2);
+}
+/* 弧形连线 */
+.st-lightrope li::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 4px;
+  width: 68px;
+  height: 11px;
+  border-bottom: 1.5px solid rgba(35, 52, 42, .42);
+  border-radius: 50%;
+}
+[data-theme="dark"] .st-lightrope li::after {
+  border-bottom-color: rgba(168, 198, 178, .28);
+}
+.st-lightrope li:last-child::after {
+  display: none;
+}
+
+/* 4 色宝石灯泡交替（红 / 暖金 / 松绿 / 冰青） */
+.st-lightrope li:nth-child(4n+1) {
+  --bulb-c: #ff5666;
+  --bulb-deep: #c92030;
+  --bulb-glow: rgba(255, 72, 92, .62);
+  animation-name: st-bulb-pulse-a;
+  animation-duration: 2.6s;
+}
+.st-lightrope li:nth-child(4n+2) {
+  --bulb-c: #ffd45e;
+  --bulb-deep: #d99518;
+  --bulb-glow: rgba(255, 206, 82, .68);
+  animation-name: st-bulb-pulse-b;
+  animation-duration: 3.1s;
+}
+.st-lightrope li:nth-child(4n+3) {
+  --bulb-c: #32d987;
+  --bulb-deep: #148a51;
+  --bulb-glow: rgba(46, 218, 134, .56);
+  animation-name: st-bulb-pulse-a;
+  animation-duration: 2.9s;
+  animation-delay: .7s;
+}
+.st-lightrope li:nth-child(4n+4) {
+  --bulb-c: #67d4ff;
+  --bulb-deep: #2486bf;
+  --bulb-glow: rgba(102, 212, 255, .58);
+  animation-name: st-bulb-pulse-b;
+  animation-duration: 3.4s;
+  animation-delay: .4s;
+}
+[data-theme="dark"] .st-lightrope li {
+  box-shadow: 0 3px 18px 4px var(--bulb-glow), 0 0 6px 1px var(--bulb-glow);
+}
+
+@keyframes st-bulb-pulse-a {
+  0%, 100% { opacity: 1; filter: brightness(1.08); }
+  50% { opacity: .52; filter: brightness(.82); }
+}
+@keyframes st-bulb-pulse-b {
+  0%, 100% { opacity: .55; filter: brightness(.84); }
+  50% { opacity: 1; filter: brightness(1.1); }
+}
+
+/* --- 冬日：极地霜晶流光微吊饰 --- */
+.st-topbar-winter {
+  height: 28px;
+}
+.st-frost-line {
+  height: 2px;
+  width: 100%;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    rgba(136, 192, 208, .48) 18%,
+    rgba(255, 255, 255, .92) 50%,
+    rgba(136, 192, 208, .48) 82%,
+    transparent 100%);
+}
+.st-frost-drops {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  list-style: none;
+  margin: 0;
+  padding: 0 24px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.st-frost-drops li {
+  position: relative;
+  width: 1px;
+  height: var(--drop-h, 11px);
+  background: linear-gradient(180deg, rgba(136, 192, 208, .65), rgba(255, 255, 255, .15));
+}
+.st-frost-drops li::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  bottom: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #ffffff 0%, #bfe6f8 60%, #73badb 100%);
+  box-shadow: 0 0 8px rgba(136, 192, 208, .72);
+  animation: st-frost-glint 4.2s ease-in-out infinite;
+  animation-delay: var(--drop-d, 0s);
+}
+[data-theme="dark"] .st-frost-drops li::after {
+  background: linear-gradient(135deg, #f2f9ff 0%, #88c0d0 65%, #5e81ac 100%);
+  box-shadow: 0 0 11px rgba(136, 192, 208, .85);
+}
+@keyframes st-frost-glint {
+  0%, 100% { opacity: .48; transform: rotate(45deg) scale(.86); }
+  50% { opacity: 1; transform: rotate(45deg) scale(1.08); }
+}
+
+/* ============================================================================
+   4. Discourse 社区同款：全站头像自动佩戴节日小帽（贴子作者 / 顶栏个人 / 群聊头像）
+      纯 CSS 伪元素叠加，不裁剪、不遮挡点击，伪装/老板键/关闭特效时瞬间隐藏
+   ============================================================================ */
+html:not([data-skin]):not(.bossing)[data-site-theme="christmas"]:not([data-site-theme-fx="0"]) {
+  --st-hat-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23f24452'/%3E%3Cstop offset='100%25' stop-color='%23b21c2a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M5 23 C7 10 18 3 31 9 C27 11 26 15 28 21 Z' fill='url(%23g)'/%3E%3Crect x='3' y='20' width='26' height='7' rx='3.5' fill='%23fffdf9' stroke='%23e8dcd0' stroke-width='.9'/%3E%3Ccircle cx='31' cy='10.5' r='3.6' fill='%23ffffff' stroke='%23e8dcd0' stroke-width='.8'/%3E%3C/svg%3E");
+}
+html:not([data-skin]):not(.bossing)[data-site-theme="winter"]:not([data-site-theme-fx="0"]) {
+  --st-hat-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2388c0d0'/%3E%3Cstop offset='100%25' stop-color='%233d73a3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='18' cy='6.5' r='4.2' fill='%23ffffff' stroke='%23c6dff2' stroke-width='.9'/%3E%3Cpath d='M6 22 C6 12 11 8 18 8 C25 8 30 12 30 22 Z' fill='url(%23g)'/%3E%3Cpath d='M13 10 L11 21 M18 9 V21 M23 10 L25 21' stroke='rgba(255,255,255,.32)' stroke-width='1.3' stroke-linecap='round'/%3E%3Crect x='4' y='20' width='28' height='6.5' rx='3.2' fill='%23f4f9fe' stroke='%23b8d6ee' stroke-width='.9'/%3E%3C/svg%3E");
+}
+
+/* 帖子卡片作者头像（利用 .card-head 的 12px padding-top 空间，绝不被 .card overflow:hidden 裁切） */
+html:not([data-skin]):not(.bossing)[data-site-theme]:not([data-site-theme-fx="0"]) .card-head:has(> .avatar) {
+  position: relative;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme]:not([data-site-theme-fx="0"]) .card-head:has(> .avatar)::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 2px;
+  width: 22px;
+  height: 20px;
+  background: var(--st-hat-img) center / contain no-repeat;
+  transform: rotate(-16deg);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .20));
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 顶栏「我的」头像 */
+html:not([data-skin]):not(.bossing)[data-site-theme]:not([data-site-theme-fx="0"]) .me-link:has(> .avatar) {
+  position: relative;
+  overflow: visible;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme]:not([data-site-theme-fx="0"]) .me-link:has(> .avatar)::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: -6px;
+  width: 20px;
+  height: 18px;
+  background: var(--st-hat-img) center / contain no-repeat;
+  transform: rotate(-16deg);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .20));
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 群聊消息头像 */
+html:not([data-skin]):not(.bossing)[data-site-theme]:not([data-site-theme-fx="0"]) .cm-face:has(> .avatar) {
+  position: relative;
+  overflow: visible;
+}
+html:not([data-skin]):not(.bossing)[data-site-theme]:not([data-site-theme-fx="0"]) .cm-face:has(> .avatar)::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: -8px;
+  width: 21px;
+  height: 19px;
+  background: var(--st-hat-img) center / contain no-repeat;
+  transform: rotate(-16deg);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .20));
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* ============================================================================
+   5. 可折叠「节日氛围横幅」（Steam 冬促 / Google 圣诞村风格，仅首页图廊展示）
+      使用微软 MIT 开源 Fluent 3D 透明 WebP 素材，支持点击互动飘雪/摇树 + 一键收起
+   ============================================================================ */
+.st-hero-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  margin: 20px 0 14px;
+  border-radius: calc(var(--r, 14px) + 2px);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  transition: box-shadow .2s ease, transform .2s ease;
+}
+.st-hero-christmas {
+  margin-top: 24px;
+}
+
+/* 冬日霜镜横幅 */
+.st-hero-winter {
+  background:
+    radial-gradient(44% 120% at 8% 50%, rgba(136, 192, 208, .28), transparent 72%),
+    radial-gradient(36% 120% at 92% 30%, rgba(129, 161, 193, .22), transparent 70%),
+    linear-gradient(120deg, #e7f3fc 0%, #f6fbff 54%, #e5f1fb 100%);
+  border-color: rgba(114, 174, 214, .42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .94), 0 4px 18px rgba(45, 110, 163, .08);
+}
+[data-theme="dark"] .st-hero-winter {
+  background:
+    radial-gradient(46% 130% at 10% 45%, rgba(136, 192, 208, .24), transparent 70%),
+    radial-gradient(40% 120% at 88% 20%, rgba(143, 188, 187, .20), transparent 70%),
+    linear-gradient(120deg, #212e42 0%, #26364c 52%, #1f3142 100%);
+  border-color: rgba(136, 192, 208, .28);
+  box-shadow: inset 0 1px 0 rgba(236, 239, 244, .08), 0 6px 22px rgba(0, 0, 0, .28);
+}
+
+/* 圣诞暖夜横幅 */
+.st-hero-christmas {
+  background:
+    radial-gradient(46% 130% at 8% 50%, rgba(242, 196, 108, .30), transparent 70%),
+    radial-gradient(38% 120% at 92% 30%, rgba(184, 41, 52, .12), transparent 72%),
+    linear-gradient(120deg, #fdf3e7 0%, #fffbf6 52%, #eef6f0 100%);
+  border-color: rgba(206, 152, 74, .40);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 245, .95), 0 4px 18px rgba(155, 52, 42, .08);
+}
+[data-theme="dark"] .st-hero-christmas {
+  background:
+    radial-gradient(48% 130% at 10% 50%, rgba(242, 198, 109, .22), transparent 70%),
+    radial-gradient(42% 130% at 90% 30%, rgba(232, 89, 95, .18), transparent 72%),
+    linear-gradient(120deg, #1b3126 0%, #242923 52%, #182e24 100%);
+  border-color: rgba(242, 198, 109, .28);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 224, .08), 0 6px 22px rgba(0, 0, 0, .32);
+}
+
+/* 3D 微软 Fluent 摆件群组 */
+.st-hero-art {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+  padding: 2px 4px 0;
+  cursor: pointer;
+}
+.st-hero-art img {
+  display: block;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, .18));
+  transition: transform .28s cubic-bezier(.34, 1.56, .64, 1);
+}
+.st-hero-art .st-art-main { width: 54px; height: 54px; z-index: 2; }
+.st-hero-art .st-art-sub { width: 42px; height: 42px; margin-left: -6px; z-index: 1; }
+.st-hero-art .st-art-mini { width: 34px; height: 34px; margin-left: -4px; z-index: 3; }
+.st-hero-art:hover .st-art-main { transform: translateY(-4px) scale(1.06); }
+.st-hero-art:hover .st-art-sub { transform: translateY(-3px) rotate(-5deg); }
+.st-hero-art:hover .st-art-mini { transform: translateY(-3px) rotate(8deg); }
+
+.st-hero-banner.is-jingle .st-hero-art img {
+  animation: st-art-hop .62s cubic-bezier(.34, 1.56, .64, 1);
+}
+.st-hero-banner.is-jingle .st-hero-art .st-art-sub { animation-delay: .06s; }
+.st-hero-banner.is-jingle .st-hero-art .st-art-mini { animation-delay: .12s; }
+@keyframes st-art-hop {
+  0% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-10px) rotate(-7deg) scale(1.12); }
+  70% { transform: translateY(1px) rotate(5deg) scale(.97); }
+  100% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+
+.st-hero-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.st-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.st-hero-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: .01em;
+}
+.st-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.st-hero-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.st-hero-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--line));
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform .15s ease, background .15s ease, border-color .15s ease;
+}
+.st-hero-btn img {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+.st-hero-btn:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+  transform: translateY(-1px);
+}
+.st-hero-btn:active {
+  transform: scale(.96);
+}
+.st-hero-close {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.st-hero-close:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* ============================================================================
+   6. 底部雪坡地平线 + 左右双侧 3D 节日小场景（全站图廊 & 群聊页均可欣赏）
+      z-index: 0 处于主内容卡片下方，群聊页左右留白与底部空间完整呈现，绝不挡交互
+   ============================================================================ */
+.st-scene-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* 柔和极简雪坡地平线 + 冬日远山雪峰 + 丝绸光幕北极光 */
+.st-aurora-wrap {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.st-aurora-svg {
+  position: absolute;
+  left: -4%;
+  top: 44px;
+  width: 108%;
+  height: 460px;
+  display: block;
+  opacity: .38;
+  mix-blend-mode: normal;
+}
+[data-theme="dark"] .st-aurora-svg {
+  opacity: .96;
+  mix-blend-mode: screen;
+}
+.st-aurora-curtain-a {
+  transform-origin: 50% 25%;
+  animation: st-curtain-sway-a 20s ease-in-out infinite alternate;
+}
+.st-aurora-curtain-b {
+  transform-origin: 50% 20%;
+  animation: st-curtain-sway-b 26s ease-in-out infinite alternate;
+}
+.st-aurora-rays-a {
+  animation: st-rays-shimmer 7.5s ease-in-out infinite alternate;
+}
+.st-aurora-rays-b {
+  animation: st-rays-shimmer 10.5s ease-in-out infinite alternate-reverse;
+}
+/* 极夜星点（仅深色冬夜显现） */
+.st-polar-stars {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 60px;
+  height: 280px;
+  opacity: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 7% 22%, rgba(236, 246, 255, .85), transparent),
+    radial-gradient(1.2px 1.2px at 14% 58%, rgba(186, 232, 255, .75), transparent),
+    radial-gradient(1.8px 1.8px at 19% 16%, rgba(255, 255, 255, .9), transparent),
+    radial-gradient(1.2px 1.2px at 28% 42%, rgba(214, 240, 255, .7), transparent),
+    radial-gradient(1.3px 1.3px at 41% 24%, rgba(226, 244, 255, .75), transparent),
+    radial-gradient(1.5px 1.5px at 62% 18%, rgba(236, 246, 255, .82), transparent),
+    radial-gradient(1.4px 1.4px at 74% 32%, rgba(236, 246, 255, .8), transparent),
+    radial-gradient(1.8px 1.8px at 84% 18%, rgba(255, 255, 255, .92), transparent),
+    radial-gradient(1.2px 1.2px at 91% 46%, rgba(186, 232, 255, .78), transparent),
+    radial-gradient(1.5px 1.5px at 95% 24%, rgba(236, 246, 255, .82), transparent);
+}
+[data-theme="dark"] .st-polar-stars {
+  opacity: .76;
+  animation: st-stars-twinkle 6s ease-in-out infinite alternate;
+}
+@keyframes st-curtain-sway-a {
+  0% { transform: translateX(-18px) translateY(0) scaleY(.97); }
+  50% { transform: translateX(10px) translateY(-6px) scaleY(1.03); }
+  100% { transform: translateX(22px) translateY(3px) scaleY(.99); }
+}
+@keyframes st-curtain-sway-b {
+  0% { transform: translateX(16px) translateY(4px) scaleY(1.02); }
+  50% { transform: translateX(-8px) translateY(-5px) scaleY(.96); }
+  100% { transform: translateX(-22px) translateY(2px) scaleY(1.04); }
+}
+@keyframes st-rays-shimmer {
+  0% { opacity: .68; }
+  50% { opacity: .96; }
+  100% { opacity: .76; }
+}
+@keyframes st-stars-twinkle {
+  0% { opacity: .55; }
+  100% { opacity: .88; }
+}
+
+.st-horizon {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 170px;
+  pointer-events: none;
+}
+.st-scene-winter .st-horizon {
+  height: 185px;
+}
+.st-horizon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 左右角落 3D 摆件舞台 */
+.st-stage {
+  position: fixed;
+  bottom: 8px;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+  transform-origin: bottom;
+}
+.st-stage-left {
+  left: 18px;
+  transform-origin: left bottom;
+}
+.st-stage-right {
+  right: 84px; /* 图廊页避开右下角悬浮群聊按钮 .chat-dock */
+  transform-origin: right bottom;
+}
+body.chat-mode .st-stage-right {
+  right: 22px; /* 群聊全屏页右下角无悬浮按钮，舒展靠右呈现 */
+}
+
+/* 单个 3D 立体摆件与接地阴影 */
+.st-fig {
+  position: relative;
+  display: block;
+  flex: none;
+  margin-left: var(--ml, 0px);
+  margin-bottom: var(--mb, 0px);
+  z-index: var(--z, 1);
+}
+.st-fig::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: -2px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, var(--st-ground-shd) 0%, transparent 72%);
+  pointer-events: none;
+}
+.st-fig.st-fig-air::after {
+  display: none;
+}
+.st-fig img {
+  display: block;
+  width: var(--sz, 72px);
+  height: var(--sz, 72px);
+  object-fit: contain;
+  -webkit-user-drag: none;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .16));
+}
+[data-theme="dark"] .st-fig img {
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .42));
+}
+.st-fig.st-flip img {
+  transform: scaleX(-1);
+}
+
+/* 圣诞树背后的暖金微光晕 */
+.st-fig.st-glow-gold::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 214, 112, .26) 0%, transparent 68%);
+  pointer-events: none;
+  z-index: -1;
+}
+[data-theme="dark"] .st-fig.st-glow-gold::before {
+  background: radial-gradient(circle, rgba(255, 214, 112, .34) 0%, transparent 70%);
+}
+
+/* 轻微呼吸动效（柔和克制） */
+.st-fig-sway img {
+  transform-origin: 50% 92%;
+  animation: st-fig-sway 5.4s ease-in-out infinite;
+}
+.st-fig-bob img {
+  animation: st-fig-bob 3.8s ease-in-out infinite;
+}
+.st-fig-float {
+  position: absolute;
+  left: var(--fx, 50%);
+  bottom: var(--fy, 86px);
+  z-index: 4;
+}
+.st-fig-float img {
+  animation: st-fig-float 4.6s ease-in-out infinite;
+}
+@keyframes st-fig-sway {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(2.4deg); }
+}
+@keyframes st-fig-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes st-fig-float {
+  0%, 100% { transform: translateY(0) rotate(-5deg); opacity: .9; }
+  50% { transform: translateY(-7px) rotate(6deg); opacity: 1; }
+}
+
+/* 收起顶部横幅后的左下角轻巧唤回按钮（悬浮于左下场景上方，绝不遮挡雪人/圣诞树） */
+.st-buddy-btn {
+  position: fixed;
+  left: 18px;
+  bottom: 122px;
+  z-index: 64;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--line));
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.st-buddy-btn img {
+  width: 22px;
+  height: 22px;
+  display: block;
+  object-fit: contain;
+}
+.st-buddy-btn:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-pop);
+}
+.st-buddy-btn:active {
+  transform: scale(.96);
+}
+
+/* 独立小游戏页、弹窗锁屏、伪装模式、老板键自动隐藏 */
+html[data-skin] .st-topbar-deco,
+html.bossing .st-topbar-deco,
+html[data-skin] .st-scene-layer,
+html.bossing .st-scene-layer,
+html[data-skin] .st-hero-banner,
+html.bossing .st-hero-banner,
+html[data-skin] .st-buddy-btn,
+html.bossing .st-buddy-btn,
+html[data-skin] .st-snow-canvas,
+html.bossing .st-snow-canvas,
+html[data-site-theme-fx="0"] .st-topbar-deco,
+html[data-site-theme-fx="0"] .st-scene-layer,
+html[data-site-theme-fx="0"] .st-hero-banner,
+html[data-site-theme-fx="0"] .st-buddy-btn,
+html[data-site-theme-fx="0"] .st-snow-canvas,
+html:has(.dr-stage-root) .st-scene-layer,
+html:has(.dr-stage-root) .st-buddy-btn,
+html:has(.dr-stage-root) .st-hero-banner,
+body.chat-mode .st-buddy-btn,
+body.lock .st-buddy-btn {
+  display: none !important;
+}
+
+/* ============================================================================
+   7. 飘雪 / 圣诞金星画布
+   ============================================================================ */
+.st-snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 62;
+  display: block;
+}
+
+/* ============================================================================
+   8. 外观弹窗里的「站点主题」选择器卡片（3 列对齐，展示 3D 小图标预览）
+   ============================================================================ */
+.lk-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.lk-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color .15s, background .15s, transform .15s, box-shadow .15s;
+}
+.lk-theme-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
+  transform: translateY(-1px);
+}
+.lk-theme-card.on {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary-soft) 58%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent);
+}
+.lk-theme-swatch {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, .06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.lk-theme-swatch[data-theme-swatch="default"] {
+  background: linear-gradient(135deg, #f7f6f0 0%, #edeae0 55%, #1d5c45 55%, #143d2e 100%);
+}
+.lk-theme-swatch[data-theme-swatch="winter"] {
+  background:
+    radial-gradient(circle at 20% 24%, rgba(255, 255, 255, .94) 0 1.6px, transparent 2.2px),
+    radial-gradient(circle at 80% 28%, rgba(255, 255, 255, .88) 0 1.8px, transparent 2.4px),
+    linear-gradient(135deg, #dcecf9 0%, #8fc0df 54%, #263d58 100%);
+}
+.lk-theme-swatch[data-theme-swatch="winter"]::after {
+  content: "";
+  width: 28px;
+  height: 28px;
+  background: url("/theme-assets/snowman.webp") center / contain no-repeat;
+  filter: drop-shadow(0 2px 4px rgba(15, 36, 62, .28));
+}
+.lk-theme-swatch[data-theme-swatch="christmas"] {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 214, 102, .96) 0 2px, transparent 2.6px),
+    radial-gradient(circle at 82% 24%, rgba(255, 92, 108, .92) 0 2px, transparent 2.6px),
+    linear-gradient(135deg, #b82934 0%, #d49a3a 52%, #194f38 100%);
+}
+.lk-theme-swatch[data-theme-swatch="christmas"]::after {
+  content: "";
+  width: 28px;
+  height: 28px;
+  background: url("/theme-assets/xmas-tree.webp") center / contain no-repeat;
+  filter: drop-shadow(0 2px 4px rgba(18, 36, 26, .34));
+}
+
+.lk-theme-card strong {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.lk-theme-card small {
+  font-size: 10.5px;
+  color: var(--text-3);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.lk-fx-toggle {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+.lk-fx-toggle input[type="checkbox"] {
+  accent-color: var(--primary);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+/* ============================================================================
+   9. 响应式与低动态偏好适配
+   ============================================================================ */
+@media (max-width: 1280px) {
+  .st-stage { transform: scale(.82); }
+}
+
+@media (max-width: 900px) {
+  .st-stage,
+  .st-buddy-btn { display: none; }
+  .st-horizon { height: 76px; }
+  .st-scene-winter .st-horizon { height: 96px; }
+}
+
+@media (max-width: 640px) {
+  .st-topbar-christmas { height: 30px; }
+  .st-lightrope { padding: 0 8px; }
+  .st-lightrope li { width: 7px; height: 12px; }
+  .st-lightrope li::after { width: 40px; }
+  .st-hero-banner {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .st-hero-art .st-art-main { width: 42px; height: 42px; }
+  .st-hero-art .st-art-sub { width: 32px; height: 32px; }
+  .st-hero-art .st-art-mini { display: none; }
+  .st-hero-sub { white-space: normal; font-size: 12px; }
+  .st-hero-btn .st-btn-lbl { display: none; }
+  .st-hero-btn { padding: 0 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-lightrope li,
+  .st-frost-drops li::after,
+  .st-aurora-curtain-a,
+  .st-aurora-curtain-b,
+  .st-aurora-rays-a,
+  .st-aurora-rays-b,
+  .st-polar-stars,
+  .st-hero-art img,
+  .st-fig img,
+  html[data-site-theme] .logo::after {
+    animation: none !important;
+  }
+}
