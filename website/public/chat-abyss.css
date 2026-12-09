@@ -22,8 +22,22 @@
 .abyss-title{display:inline-flex;align-items:center;gap:5px;padding:2px 7px 2px 3px;border:1px solid #91564a;
   border-radius:20px;background:#321911;color:#ffe3cd;font-size:.78rem;max-width:100%;white-space:nowrap}
 .abyss-title img{object-fit:contain}
-.cm-head .abyss-title{flex:none;gap:3px;padding:1px 6px 1px 2px;font-size:.72rem}
+.cm-head .abyss-title{flex:0 1 auto;min-width:0;gap:3px;padding:1px 6px 1px 2px;font-size:.72rem}
 .cm-head .abyss-title img{width:16px;height:16px}
+.abyss-title img,.abyss-badge-level{flex:none}
+.abyss-badge-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.abyss-badge-level{font-variant-numeric:tabular-nums}
+.abyss-levels{padding:0 10px 8px;border:1px solid var(--line);border-radius:10px}
+.abyss-levels summary{cursor:pointer;padding:9px 0;font-weight:650}
+.abyss-levels summary span{margin-inline-start:.6em}
+.abyss-levels table{width:100%;margin:8px 0;border-collapse:collapse;font-size:.88rem;text-align:start}
+.abyss-levels :is(th,td){border-bottom:1px solid var(--line);padding:4px 6px;text-align:start}
+.chat-exile-card.ca-message{max-width:min(92%,440px)}
+.chat-exile-card .ca-message-body{min-width:0;overflow-wrap:anywhere}
+.chat-exile-details{min-width:0;padding:0 12px 10px}
+.chat-exile-details p{margin:0 0 4px}
+.chat-exile-vote-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chat-exile-vote-actions .btn{min-height:36px}
 .abyss-activity-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .abyss-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
 .abyss-activity .abyss-metrics{grid-template-columns:repeat(auto-fit,minmax(132px,1fr))}

@@ -92,6 +92,8 @@ import { scrubMedia, MediaMetaError } from '../services/media-meta'
 import { autumnImageTagged, buildMemorial, isAutumnImageTag } from '../services/autumn'
 import { autumn } from '../routes/autumn'
 import { chatPolls } from '../routes/chat-polls'
+import { chatExile } from '../routes/chat-exile'
+import { chatExileViews, exileMutedText, requireGroupSpeaking } from '../services/chat-exile'
 import { botSpaceIds, mainStreamSql } from '../services/chat-bot-space'
 import { chatBotSpace } from '../routes/chat-bot-space'
 import { chatRollcalls } from '../routes/chat-rollcalls'
@@ -117,7 +119,7 @@ import { completeSignup } from '../services/accounts'
 import { authConfiguration, authRateLimit, authRequestGuard, requireAuthOpen } from '../services/auth-gate'
 import { canManage, canManageAi, findSessionUser, isChatAdmin, isFancy, isOwner, needUser, ownerNames, rateOn } from '../services/auth'
 import { CHAT_HISTORY_FLOOR, CHAT_READ_FLOOR, CHAT_READ_SINCE, assertCurrentAccess, needHistoryReader, needMember } from '../services/chat-access'
-import { advanceAbyss, abyssRoomView, abyssStatus, abyssUploadDay, abyssVisit, checkAbyssMedia, createAbyssInvite, joinAbyss, maintainAbyss, resolveAbyssInvite } from '../services/abyss-chat'
+import { advanceAbyss, abyssIdentity, abyssRoomView, abyssStatus, abyssTodayIdentity, abyssUploadDay, abyssVisit, checkAbyssMedia, createAbyssInvite, joinAbyss, maintainAbyss, resolveAbyssInvite } from '../services/abyss-chat'
 import { activityDay, activityRequirements, markActivityToday, requireActivity, siteActivity } from '../services/site-activity'
 import { editedMessageRelevance, markAllRelevanceSeen, markRelevanceSeen, newMessageRelevance, pruneRelevance, relevanceKinds, relevanceNames, unseenRelevanceFrom } from '../services/chat-relevance'
 import { chatActivationRequired } from '../services/chat-realtime-access'
@@ -8445,6 +8447,7 @@ var intIn = (v, min, max, dflt) => {
 };
 var parseTags = (raw) => [...new Set(String(raw ?? "").split(/[,，\s#]+/).map((t) => t.trim().slice(0, 12)).filter(Boolean))].slice(0, 5);
 app.onError((err, c) => {
+	if (String(err).includes("chat_exile_muted")) return c.json({error:exileMutedText,code:"chat_exile_muted"},403,{'cache-control':'private, no-store'});
 	if (isRetiredAccountError(err)) {
 		if (c.req.path.startsWith("/auth/")) return authFail(c, "账号已合并，请重新登录。", "/", 403);
 		c.header("cache-control", "no-store");
@@ -10021,7 +10024,7 @@ app.get('/api/me/activity',async c=>{
 	const u=needUser(c),db=c.env.DB
 	await markActivityToday(db,u.id,now())
 	const [activity,visits]=await Promise.all([siteActivity(db,u.id),abyssVisit(db,u.id)])
-	return c.json({activity,requirements:activityRequirements,abyss_visits:visits?.visits??0},200,{'cache-control':'private, no-store'})
+	return c.json({activity,requirements:activityRequirements,abyss_visits:visits?.visits??0,abyss_identity:abyssTodayIdentity(visits)},200,{'cache-control':'private, no-store'})
 });
 app.get('/api/chat/abyss',async c=>c.json(await abyssStatus(c),200,{'cache-control':'private, no-store'}));
 app.post('/api/chat/abyss/invite',async c=>{
@@ -12282,7 +12285,9 @@ var CHAT_PAGE = 40;
 var CHAT_BODY_MAX = 2e3;
 var CHAT_FIELDS = `x.*, u.username, CASE WHEN x.system_kind='chat_bot' THEN COALESCE(u.nick,u.name) ELSE u.name END AS name, u.avatar, u.trust_level, u.is_admin, u.fancy, u.deco,
   (SELECT v.visits FROM abyss_chat a JOIN abyss_chat_visits v ON v.user_id=x.user_id
-    WHERE a.group_id=x.group_id AND a.day=(unixepoch()+28800)/86400) AS abyss_visits`;
+    WHERE a.group_id=x.group_id AND a.day=(unixepoch()+28800)/86400 AND v.last_day=a.day) AS abyss_visits,
+  (SELECT v.identity_slot FROM abyss_chat a JOIN abyss_chat_visits v ON v.user_id=x.user_id
+    WHERE a.group_id=x.group_id AND a.day=(unixepoch()+28800)/86400 AND v.last_day=a.day) AS abyss_identity_slot`;
 // BOT 空间的消息不进主消息流（src/services/chat-bot-space.ts）
 var CHAT_MAIN = mainStreamSql("x");
 var CHAT_SELECT = `SELECT ${CHAT_FIELDS}
@@ -12386,7 +12391,7 @@ async function decorateMsgsRaw(c, rows, shared) {
 	const hiddenPosts = new Set(postIds.length && !await seesAutumn(c) ? (await c.env.DB.prepare(`SELECT j.value AS id FROM json_each(?) j WHERE ${autumnImageTagged('j.value')}`).bind(JSON.stringify(postIds)).all()).results.map(r=>r.id) : []);
 	const ids = JSON.stringify(rows.map((r) => r.id));
 	const refs = JSON.stringify([...new Set(rows.map((r) => r.reply_to).filter(Boolean))]);
-	const [reacts, quoted, boosts, reads, replied, road, packets] = await Promise.all([
+	const [reacts, quoted, boosts, reads, replied, road, packets, exiles] = await Promise.all([
 		shared?.decorations?.reacts ?? c.env.DB.prepare(`SELECT r.message_id, r.emoji, COUNT(*) AS n, MAX(r.user_id = ?) AS mine,
          (SELECT json_group_array(json_object('username', w.username, 'name', w.name, 'avatar', w.avatar))
           FROM (SELECT r2.user_id FROM chat_reactions r2 WHERE r2.message_id = r.message_id AND r2.emoji = r.emoji
@@ -12403,7 +12408,8 @@ async function decorateMsgsRaw(c, rows, shared) {
 		shared?.reads ?? atReads(c, rows),
 		readChatReplyCounts(c.env.DB, u?.id ?? 0, rows.map(r => r.id), shared),
 		shared?.decorations?.road ?? c.env.DB.prepare("SELECT source_msg_id AS mid, id FROM road_items INDEXED BY idx_road_source_msg WHERE source_msg_id IN (SELECT value FROM json_each(?)) AND hidden = 0 AND source_hidden = 0").bind(ids).all(),
-		readChatPacketProjections(c.env.DB, u?.id ?? 0, rows, shared?.packets)
+		readChatPacketProjections(c.env.DB, u?.id ?? 0, rows, shared?.packets),
+		chatExileViews(c.env.DB,u?.id??0,rows.filter(r=>r.system_kind==='chat_exile'&&!r.deleted).map(r=>r.system_ref))
 	]);
 	const packetMap = new Map(packets.map((p) => [p.message_id, {
 		mode: p.mode,
@@ -12468,6 +12474,7 @@ async function decorateMsgsRaw(c, rows, shared) {
 			deleted: !!m.deleted,
 			system_kind: m.system_kind ?? null,
 			system_ref: m.system_ref ?? null,
+			...(exiles.has(m.system_ref) && m.system_kind==='chat_exile' && !m.deleted ? {exile:exiles.get(m.system_ref)} : {}),
 			body: m.deleted ? "" : currentDrawShare(m.body),
 			image: m.deleted || expired || !m.image_key ? null : `/img/${m.image_key}`,
 			width: m.width,
@@ -12486,7 +12493,7 @@ async function decorateMsgsRaw(c, rows, shared) {
 				is_admin: !!m.is_admin,
 				fancy: isFancy(m),
 				deco: decoOf(m.deco),
-				...(m.abyss_visits ? { abyss_visits: m.abyss_visits } : {})
+				...(m.abyss_visits ? { abyss_visits: m.abyss_visits, abyss_identity:abyssIdentity(m.abyss_identity_slot) } : {})
 			},
 			reply_to: r?.group_id === m.group_id ? refOf(r) : null,
 			reply_count: rc.get(m.id) ?? 0,
@@ -12577,7 +12584,7 @@ app.get("/api/chat/groups", async (c) => {
 			req_at: x.req_at,
 			idle: !!x.idle,
 			internal: !!x.internal,
-			...(x.id===abyss?.group_id?{abyss:abyssRoomView(abyss,abyssRecord?.visits??0)}:{}),
+			...(x.id===abyss?.group_id?{abyss:abyssRoomView(abyss,abyssRecord)}:{}),
 			...(x.name===AUTUMN_REVIEW_ROOM?{activity_required:5,apply_open:!!x.apply_open,autumn_invite:managesAutumnMembers(c,u)}:{})
 		})),
 		groups: results.map((g) => ({
@@ -12588,7 +12595,7 @@ app.get("/api/chat/groups", async (c) => {
 			internal: g.internal_open != null,
 			apply_open: !!g.internal_open,
 			owner_ctl: g.internal_open != null && isOwner(c, u),
-			...(g.id===abyss?.group_id?{abyss:abyssRoomView(abyss,abyssRecord?.visits??0)}:{}),
+			...(g.id===abyss?.group_id?{abyss:abyssRoomView(abyss,abyssRecord)}:{}),
 			...(g.name===AUTUMN_REVIEW_ROOM && managesAutumnMembers(c,u)?{autumn_invite:true}:{}),
 			members: g.members,
 			online: g.online,
@@ -12761,7 +12768,7 @@ app.get("/api/chat/groups/:id/members", async (c) => {
 	if (manage) needAdmin(c);
 	const pageSize = 50, page = intIn(c.req.query("page"), 0, 1e6, 0), q = (c.req.query("q") ?? "").trim().slice(0, 50);
 	const fields = "u.id, u.username, u.name, u.avatar, u.trust_level, u.is_admin, u.role, u.fancy, u.deco, u.bio, u.last_seen, cm.joined_at"+
-		(g.id===c.get('abyssRoom')?.group_id?",(SELECT visits FROM abyss_chat_visits v WHERE v.user_id=u.id) AS abyss_visits":"");
+		(g.is_abyss?",(SELECT visits FROM abyss_chat_visits v WHERE v.user_id=u.id AND v.last_day=(unixepoch()+28800)/86400) AS abyss_visits,(SELECT identity_slot FROM abyss_chat_visits v WHERE v.user_id=u.id AND v.last_day=(unixepoch()+28800)/86400) AS abyss_identity_slot":"");
 	const roster = "FROM chat_members cm JOIN users u ON u.id = cm.user_id WHERE cm.group_id = ?1 AND u.kind='user'";
 	const order = manage && c.req.query("sort") === "inactive" ? "last_spoke_at ASC" : "(u.last_seen > ?2) DESC";
 	const listQuery = manage ? c.env.DB.prepare(`SELECT ${fields},
@@ -12780,7 +12787,7 @@ app.get("/api/chat/groups/:id/members", async (c) => {
 	const creator = summary.created_by, rows = manage ? list.results.slice(0, pageSize) : list.results;
 	return c.json({
 		group: { id: g.id, name: g.name, is_default: !!g.is_default },
-		members: (anonGroup ? await tagMembers(c, g.id, rows) : rows).map((m) => ({ ...m, is_admin: !!m.is_admin, fancy: isFancy(m), deco: decoOf(m.deco), last_seen: m.last_seen || null,
+		members: (anonGroup ? await tagMembers(c, g.id, rows) : rows).map(({abyss_identity_slot,...m}) => ({ ...m, ...(g.is_abyss?{abyss_identity:abyssIdentity(abyss_identity_slot)}:{}), is_admin: !!m.is_admin, fancy: isFancy(m), deco: decoOf(m.deco), last_seen: m.last_seen || null,
 			creator: creator != null && m.id === creator, owner: creator == null && isOwner(c, m) })),
 		now: t,
 		total: summary.n,
@@ -13224,6 +13231,7 @@ app.post("/api/chat/groups/:id/messages", async (c) => {
 async function createChatMessage(c, u, g, command) {
 	if (u.silenced) fail(403, "你在 linux.do 处于禁言状态");
 	await needNotLimited(c, u, "chat");
+	await requireGroupSpeaking(c,g.id,u.id);
 	const db = c.env.DB;
 	const t = now();
 	const abyss = g.id===c.get('abyssRoom')?.group_id;
@@ -13521,6 +13529,7 @@ app.post("/api/chat/groups/:id/redpacks", async (c) => {
 	const { u, g } = await needMember(c, groupId(c));
 	if (u.silenced) fail(403, "你在 linux.do 处于禁言状态");
 	await needNotLimited(c, u, "chat");
+	await requireGroupSpeaking(c,g.id,u.id);
 	const b = await boundedJson(c);
 	if (!/^[a-zA-Z0-9-]{16,64}$/.test(String(b.nonce ?? ""))) fail(400, "发送标识无效，请重新打开红包面板");
 	if (isAnonGroup(g.id) && Number(b.exclusive_user_id) <= -1e12) b.exclusive_user_id = await realIdOf(c.env.DB, Number(b.exclusive_user_id)) ?? fail(400, "指定成员当前无法领取红包，请重新选择");
@@ -14047,6 +14056,7 @@ app.patch("/api/chat/messages/:id", async (c) => {
 	if (m.deleted) fail(400, "消息已撤回");
 	if (m.redpack_id || sharedPacket(m.body) || await c.env.DB.prepare("SELECT 1 FROM chat_redpacks WHERE message_id=?").bind(m.id).first()) return chatPacketMutationConflict(c, command, "红包发出后不能编辑或撤回");
 	if (u.id !== m.user_id) fail(403, "只能改自己的消息");
+	await requireGroupSpeaking(c,g.id,u.id);
 	if (m.body && await c.env.DB.prepare(`SELECT 1 FROM chat_messages m WHERE m.id=? AND ${CHAT_PHRASE_LOCK_SQL}`).bind(m.id).first()) return chatPacketMutationConflict(c, command, "复读红包口令发出后不能编辑");
 	let body = command?.value ?? await readBody();
 	if (!body && !m.image_key) fail(400, "说点什么吧");
@@ -14144,6 +14154,7 @@ app.post("/api/chat/messages/:id/boosts", async (c) => {
 	await needNotLimited(c, u, "react");
 	const text = command?.value ?? await readText();
 	if ([...text].length > BOOST_MAX) fail(400, `最多 ${BOOST_MAX} 个字`);
+	if (text) await requireGroupSpeaking(c,g.id,u.id);
 	const db = c.env.DB;
 	const t = now();
 	const change = text ? db.prepare(`INSERT INTO chat_boosts (message_id, user_id, text, created_at) VALUES (?, ?, ?, ?)
@@ -14808,6 +14819,7 @@ app.post("/api/road/:id/comments", async (c) => {
 app.route("/", novels);
 app.route("/", autumn);
 app.route("/", chatPolls);
+app.route("/", chatExile);
 app.route("/", chatRollcalls);
 app.route("/", draw);
 app.route("/", heroes);

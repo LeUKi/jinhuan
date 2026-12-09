@@ -8,13 +8,16 @@ import {activityDay,activityDayStart,baseActivity,markActivityToday,requireActiv
 
 export const abyssUploadDay = (key:string) => /^h\/(\d+)\/[a-f0-9]{24}\.[a-z0-9]{1,8}$/.exec(key)?.[1]
 type Room = {group_id:number;day:number;open_apply:number}
-type Visit = {visits:number;last_day:number}
+type Visit = {visits:number;last_day:number;identity_slot:number}
+const identities=['魅魔','夜魇','冥河摆渡人','巡狱鬼差','骨灯引路人','影魔','炼狱术士','灰烬领主','无面判官','业火守门人','梦魇收集者','血月使徒']
 const loadRoom = (db:D1Database) => db.prepare('SELECT r.group_id,r.day,p.open_apply FROM abyss_chat r JOIN chat_group_policy p USING(group_id)').first<Room>()
-export const abyssVisit = (db:D1Database,uid:number) => db.prepare('SELECT visits,last_day FROM abyss_chat_visits WHERE user_id=?').bind(uid).first<Visit>()
+export const abyssVisit = (db:D1Database,uid:number) => db.prepare('SELECT visits,last_day,identity_slot FROM abyss_chat_visits WHERE user_id=?').bind(uid).first<Visit>()
+export const abyssIdentity = (slot:number|null|undefined) => identities[(slot??0)-1]??null
+export const abyssTodayIdentity = (record:Visit|null,day=activityDay(now())) => record?.last_day===day ? abyssIdentity(record.identity_slot):null
 const protectedRoom = `SELECT group_id FROM abyss_chat WHERE day<?1`
 
-export function abyssRoomView(room:Room,visits:number) {
-  return {id:room.group_id,day:room.day,resets_at:activityDayStart(room.day+1),visits}
+export function abyssRoomView(room:Room,record:Visit|null) {
+  return {id:room.group_id,day:room.day,resets_at:activityDayStart(room.day+1),visits:record?.visits??0,identity:abyssTodayIdentity(record,room.day)}
 }
 
 export async function advanceAbyss(db:D1Database,time=now()) {
@@ -54,7 +57,7 @@ export async function abyssStatus(c:C,group?:number) {
     baseActivity(db,u.id),abyssVisit(db,u.id),
     db.prepare('SELECT 1 FROM chat_members WHERE group_id=? AND user_id=?').bind(room.group_id,u.id).first(),
   ])
-  return {...abyssRoomView(room,record?.visits??0),...progress,joined:!!membership,open:!!room.open_apply}
+  return {...abyssRoomView(room,record),...progress,joined:!!membership,open:!!room.open_apply}
 }
 
 export async function joinAbyss(c:C,gid:number,body:{adult_content_ack?:unknown}) {
@@ -76,7 +79,7 @@ export async function joinAbyss(c:C,gid:number,body:{adult_content_ack?:unknown}
     throw e
   }
   const record=await abyssVisit(db,u.id)
-  return {ok:true,joined:true,visits:record?.visits??0}
+  return {ok:true,joined:true,visits:record?.visits??0,identity:abyssTodayIdentity(record,room.day)}
 }
 
 export async function createAbyssInvite(c:C) {

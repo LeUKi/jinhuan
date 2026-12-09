@@ -59,7 +59,7 @@ try {
     const send=db.prepare("INSERT INTO chat_messages(group_id,user_id,body,created_at,updated_at) VALUES(?,?,'backfill',?,?)")
     for(let i=0;i<126;i++) send.run(gid,member,now-(1+i%14)*86400,now)
   }
-  applyChatRealtimeTestMigrations(db,261)
+  applyChatRealtimeTestMigrations(db,263)
   assert.equal(db.prepare('SELECT messages FROM site_activity_chat_totals WHERE user_id=?').get(member).messages,252)
   assert.equal(db.prepare('SELECT count(*) n FROM site_activity_login_days WHERE user_id=?').get(member).n,15)
   qualify(below,251);qualify(other,252);qualify(exceptional,252)
@@ -105,10 +105,15 @@ try {
   await post('/api/chat/abyss/invite',member,403)
   const joined=await Promise.all(Array.from({length:5},()=>post(joinPath,member,200,{adult_content_ack:true})))
   assert.ok(joined.every(x=>x.body.visits===1&&x.body.joined))
+  const firstIdentity=joined[0].body.identity
+  assert.ok(firstIdentity&&joined.every(x=>x.body.identity===firstIdentity))
   assert.equal(db.prepare('SELECT count(*) n FROM chat_members WHERE group_id=?').get(group).n,1)
   const sent=await post(root+'/messages',member,200,{body:'message to clear at midnight'})
   const mid=sent.body.message.id
   assert.equal(sent.body.message.user.abyss_visits,1)
+  assert.equal(sent.body.message.user.abyss_identity,firstIdentity)
+  assert.equal((await api(root+'/members',member,200)).body.members.find(m=>m.id===member).abyss_identity,firstIdentity)
+  await post(root+'/exile',owner,403,{message_id:mid})
   const image=new FormData()
   image.set('for','abyss')
   image.set('file',new Blob([readFileSync(join(site,'public/chat-abyss/badge.webp'))],{type:'image/webp'}),'test.webp')
@@ -127,6 +132,7 @@ try {
   const share=await post('/api/chat/groups/8/messages',member,200,{body:address+invitation.url})
   assert.match(share.body.message.body,/abyss=/)
   assert.equal(share.body.message.user.abyss_visits,undefined)
+  assert.equal(share.body.message.user.abyss_identity,undefined)
   await api(invitePath,below,200)
   await post(joinPath,below,403,{adult_content_ack:true})
   await post(joinPath,other,200,{adult_content_ack:true})
@@ -150,19 +156,74 @@ try {
   assert.equal(db.prepare('SELECT count(*) n FROM chat_messages WHERE group_id=8 AND id=?').get(share.body.message.id).n,1)
   await api(invitePath,member,404)
   await api(upload.url,member,404)
-  assert.equal((await post(joinPath,member,200,{adult_content_ack:true})).body.visits,2)
+  assert.equal((await api('/api/me/activity',member,200)).body.abyss_identity,null)
+  const next=(await post(joinPath,member,200,{adult_content_ack:true})).body
+  assert.equal(next.visits,2)
+  assert.ok(next.identity&&next.identity!==firstIdentity)
   assert.equal((await api('/api/me/activity',member,200)).body.activity.messages,255)
   const later=(await post(root+'/messages',member,200,{body:'每日称号验收'})).body.message
   assert.equal(later.user.abyss_visits,2)
   assert.equal((await api(root+'/messages/'+later.id,member,200)).body.message.user.abyss_visits,2)
+  assert.equal(later.user.abyss_identity,next.identity)
+
+  // Duplicate votes and a negative vote do not meet the threshold.
+  for(const uid of [below,admin,owner]) {
+    for(const gid of [1,8]) db.prepare('INSERT INTO chat_members(group_id,user_id,joined_at) VALUES(?,?,?)').run(gid,uid,now-30*86400)
+  }
+  const ordinary='/api/chat/groups/8',exile=ordinary+'/exile'
+  const targetMid=(await post(ordinary+'/messages',member,200,{body:'moderation fixture'})).body.message.id
+  await post(exile,other,403,{message_id:targetMid})
+  await post('/api/chat/groups/1/exile',admin,404,{message_id:targetMid})
+  await post(exile,admin,200,{message_id:targetMid})
+  await post(exile,owner,409,{message_id:targetMid})
+  const notice=db.prepare("SELECT id FROM chat_messages WHERE group_id=8 AND system_kind='chat_exile'").get().id
+  const vote=exile+'/'+notice+'/vote'
+  await post(vote,exceptional,403,{agree:true})
+  await post(vote,other,200,{agree:false})
+  await post(vote,other,409,{agree:true})
+  await Promise.all([post(vote,admin,200,{agree:true}),post(vote,admin,200,{agree:true}),post(vote,owner,200,{agree:true}),post(vote,below,200,{agree:true})])
+  const active=(await api(ordinary+'/messages/'+notice,member,200)).body.message.exile
+  assert.deepEqual([active.state,active.yes,active.no,active.my_vote],['open',3,1,null])
+  assert.equal(db.prepare('SELECT count(*) n FROM chat_exile_mutes').get().n,0)
+  await post(ordinary+'/messages',member,200,{body:'allowed with three yes votes'})
+  const [passing]=await Promise.all([post(vote,member,200,{agree:true}),post(vote,member,200,{agree:true})])
+  assert.deepEqual([passing.body.state,passing.body.yes],['approved',4])
+  const results=db.prepare("SELECT body FROM chat_messages WHERE group_id=8 AND system_kind='chat_exile_result'").all()
+  assert.deepEqual(results.map(r=>r.body),['abyss-fixture-91已被驱逐进入地狱修罗，无法继续在本群发言'])
+  const expires=db.prepare('SELECT until_at-unixepoch() seconds FROM chat_exile_mutes WHERE group_id=8 AND user_id=?').get(member).seconds
+  assert.ok(expires>=598&&expires<=600)
+  assert.equal((await post(ordinary+'/messages',member,403,{body:'blocked',command_id:randomUUID()})).body.code,'chat_exile_muted')
+  await post(ordinary+'/redpacks',member,403,{})
+  await post(ordinary+'/polls',member,403,{})
+  await api('/api/chat/messages/'+targetMid,member,403,{method:'PATCH',body:{body:'blocked edit'}})
+  await api(ordinary+'/messages',member,200)
+  await post('/api/chat/groups/1/messages',member,200,{body:'allowed in other group'})
+  db.prepare('UPDATE chat_exile_mutes SET until_at=unixepoch() WHERE group_id=8 AND user_id=?').run(member)
+  await post(ordinary+'/messages',member,200,{body:'allowed after auto-unmute'})
+
+  // An owner uses the public snapshot even when their own view contains the real name.
+  db.prepare('INSERT INTO anon_members(group_id,user_id,anon,changed_at) VALUES(1,?,1,?)').run(member,now-10)
+  const anon='/api/chat/groups/1'
+  const anonymous=(await post(anon+'/messages',member,200,{body:'anonymous target'})).body.message.id
+  const masked=(await api(anon+'/messages/'+anonymous,other,200)).body.message.user
+  assert.ok(masked.anon)
+  await post(anon+'/exile',owner,200,{message_id:anonymous})
+  const anonNotice=db.prepare("SELECT id FROM chat_messages WHERE group_id=1 AND system_kind='chat_exile'").get().id
+  const publicNotice=(await api(anon+'/messages/'+anonNotice,other,200)).body.message
+  assert.equal(publicNotice.body,'是否同意将'+masked.name+'驱逐至地狱？')
+  assert.ok(!JSON.stringify(publicNotice).includes('abyss-fixture-91'))
+  assert.ok(!JSON.stringify(publicNotice).includes('abyss-fixture-95'))
+  db.prepare('UPDATE chat_exile_proposals SET expires_at=unixepoch() WHERE group_id=1').run()
+  await post(anon+'/exile/'+anonNotice+'/vote',other,409,{agree:true})
+
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[])
-  console.log('Passed: cross-group backfill, levels 2/3/5, member-only media, scoped favorites, concurrent join and reset, daily titles, invitation eligibility, and Autumn L5/admin bypass.')
+  console.log('Passed: activity and Autumn gates, daily identity and cumulative level, invite and media scopes, anonymous vote display, four distinct approvals, group-only mute and automatic expiry.')
   if(process.env.ABYSS_BROWSER_SCRIPT){
     db.prepare('UPDATE abyss_chat_visits SET visits=4 WHERE user_id=?').run(other)
     db.prepare('UPDATE users SET deco=? WHERE id=?').run(JSON.stringify({pt:'owner-52b'}),member)
     db.exec('UPDATE chat_members SET last_read=(SELECT MAX(id) FROM chat_messages WHERE group_id=8) WHERE group_id=8')
     const browser=spawn(process.env.ABYSS_BROWSER_PYTHON,[process.env.ABYSS_BROWSER_SCRIPT],{stdio:'inherit',
-      env:{...process.env,ABYSS_ORIGIN:address,ABYSS_ID:String(group),ABYSS_SID:tickets.get(member),ABYSS_OTHER:tickets.get(other)}})
+      env:{...process.env,ABYSS_ORIGIN:address,ABYSS_ID:String(group),ABYSS_SID:tickets.get(member),ABYSS_OTHER:tickets.get(other),ABYSS_ADMIN:tickets.get(admin),ABYSS_EXILE_TARGET:String(targetMid)}})
     assert.equal((await once(browser,'exit'))[0],0)
   }
 } catch(e) {
