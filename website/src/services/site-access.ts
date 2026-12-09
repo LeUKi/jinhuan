@@ -34,14 +34,21 @@ function keepPrivate(c:Parameters<MiddlewareHandler<Ctx>>[0]) {
 
 export const siteAccess:MiddlewareHandler<Ctx>=async(c,next)=>{
   const path=c.req.path,read=c.req.method==='GET'||c.req.method==='HEAD'
+  const bareDomain=path==='/'&&read
   c.set('user',null)
-  if(path==='/'&&read) return siteUnavailable(c)
   if(read&&publicAssets.test(path)) return next()
   const sid=getCookie(c,'sid')
   if(sid){
     const sessionId=await sha256(sid)
     const u=await findSessionUser(c.env.DB,sessionId)
     if(u){
+      if(bareDomain){
+        const member=await c.env.DB.prepare(`SELECT 1 FROM chat_members m JOIN chat_groups g ON g.id=m.group_id
+          WHERE m.group_id=8 AND m.user_id=?
+            AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=m.group_id AND b.user_id=m.user_id)`).bind(u.id).first()
+        if(member) return c.body(null,302,{...noCache,location:'/gallery'})
+        return siteUnavailable(c)
+      }
       c.set('user',u)
       c.set('sessionId',sessionId)
       const time=now(), updates=[]
@@ -54,6 +61,7 @@ export const siteAccess:MiddlewareHandler<Ctx>=async(c,next)=>{
       return
     }
   }
+  if(bareDomain) return siteUnavailable(c)
   if(path==='/api/me'&&read) return c.json({user:null},200,noCache)
   if(path==='/api/me/login-password'&&read) return c.json({error:'请先登录'},401,noCache)
   if(authApi.has(path)||read&&(authPages.has(path)||invitePage.test(path)||inviteCheck.test(path))||
