@@ -1,11 +1,12 @@
 import {fail} from '../lib/http'
 import {hex,randHex,sha256} from '../lib/crypto'
+import {activityDay} from './site-activity'
 
 const RECOVER_SECONDS=23*3600
 const CLEANUP_SECONDS=24*3600
 const LEASE_SECONDS=300
 type UploadOperation={user_id:number;nonce:string;key:string;fingerprint:string;mime:string;size:number;state:'pending'|'ready'|'deleting';lease_token:string;lease_until:number;created_at:number}
-type UploadInput={uid:number;nonce:unknown;mime:string;ext:string;purpose:'chat'|'meme'|'dm'|'avatar'|'leap'|'xp';asFile:boolean;limited:boolean;t:number}&({bytes:Uint8Array;source?:never}|{source:R2ObjectBody;bytes?:never})
+type UploadInput={uid:number;nonce:unknown;mime:string;ext:string;purpose:'chat'|'meme'|'dm'|'avatar'|'leap'|'xp'|'abyss';asFile:boolean;limited:boolean;t:number}&({bytes:Uint8Array;source?:never}|{source:R2ObjectBody;bytes?:never})
 
 export function uploadNonce(raw:unknown):string{
   if(raw===null||raw===undefined||raw==='')return randHex(24) // 兼容旧客户端，仍登记清理依据。
@@ -25,11 +26,14 @@ export async function storeUpload(db:D1Database,bucket:R2Bucket,input:UploadInpu
   const size=input.source?input.source.size:input.bytes.byteLength
   // 服务端已有对象直接流式传递；etag/size绑定同一对象版本，不整文件读入Worker内存。
   const digest=input.source?`r2:${input.source.etag}:${size}`:hex(await crypto.subtle.digest('SHA-256',input.bytes as Uint8Array<ArrayBuffer>))
-  const fingerprint=await sha256(JSON.stringify([digest,mime,ext,purpose,asFile]))
+  const fingerprint=await sha256(JSON.stringify([digest,mime,ext,purpose,asFile,...(purpose==='abyss'?[activityDay(t)]:[])]))
   const get=()=>db.prepare('SELECT * FROM upload_operations WHERE user_id=? AND nonce=?').bind(uid,nonce).first<UploadOperation>()
   let op=await get()
   if(!op){
-    const d=new Date(t*1000),key=`${purpose==='avatar'?'a':purpose==='dm'?'d':purpose==='leap'?'q':purpose==='xp'?'x':purpose==='chat'?'c':'m'}/${d.getUTCFullYear()}/${String(d.getUTCMonth()+1).padStart(2,'0')}/${randHex(12)}.${ext}`
+    const d=new Date(t*1000)
+    const dir=purpose==='abyss'?`h/${activityDay(t)}`:
+      `${purpose==='avatar'?'a':purpose==='dm'?'d':purpose==='leap'?'q':purpose==='xp'?'x':purpose==='chat'?'c':'m'}/${d.getUTCFullYear()}/${String(d.getUTCMonth()+1).padStart(2,'0')}`
+    const key=`${dir}/${randHex(12)}.${ext}`
     // 原有300次/小时门槛包含未完成操作；重试已有回执不占一个新名额。
     await db.prepare(`INSERT INTO upload_operations(user_id,nonce,key,fingerprint,mime,size,state,created_at,cleanup_after)
       SELECT ?,?,?,?,?,?,'pending',?,? WHERE ?=0 OR
