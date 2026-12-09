@@ -29,14 +29,14 @@ function fixture(uid,isAdmin=0) {
     .run(createHash('sha256').update(sid).digest('hex'),uid,now+1800,now,now)
 }
 
-async function api(path,uid,status,{method='GET',body}={}) {
+async function api(path,uid,status,{method='GET',body,redirect='follow'}={}) {
   const headers={origin:address,cookie:tickets.get(uid)||''}
   let payload=body
   if(body && !(body instanceof FormData)){
     headers['content-type']='application/json'
     payload=JSON.stringify(body)
   }
-  const res=await fetch(address+path,{method,headers,body:payload})
+  const res=await fetch(address+path,{method,headers,body:payload,redirect})
   const bytes=Buffer.from(await res.arrayBuffer())
   assert.equal(res.status,status,method+' '+path+' '+bytes.toString().slice(0,180))
   return {body:res.headers.get('content-type')?.includes('application/json')?JSON.parse(bytes):bytes,headers:res.headers}
@@ -95,7 +95,18 @@ try {
     assert.match(blocked.body.toString(),/503 Service Temporarily Unavailable/)
     assert.match(blocked.headers.get('cache-control'),/no-store/)
   }
+  const direct=await api('/',member,302,{redirect:'manual'})
+  assert.equal(direct.headers.get('location'),'/gallery')
+  assert.match(direct.headers.get('cache-control'),/no-store/)
+  assert.equal((await api('/',member,302,{method:'HEAD',redirect:'manual'})).headers.get('location'),'/gallery')
+  await api('/',below,503)
+  await api('/',owner,503)
+  db.prepare("INSERT INTO chat_bans(group_id,user_id,kind,created_at) VALUES(8,?,'left',?)").run(other,now)
+  await api('/',other,503)
+  db.prepare('DELETE FROM chat_bans WHERE group_id=8 AND user_id=?').run(other)
+  db.prepare('UPDATE users SET disabled=1 WHERE id=?').run(member)
   await api('/',member,503)
+  db.prepare('UPDATE users SET disabled=0 WHERE id=?').run(member)
   await api('/gallery',member,200)
   assert.deepEqual((await api('/api/me',null,200)).body,{user:null})
   assert.equal((await api('/api/auth/config',null,200)).body.register_mode,'invite')
