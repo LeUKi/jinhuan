@@ -116,6 +116,9 @@ import { cleanupAccounts } from '../services/account-cleanup'
 import { isRetiredAccountError } from '../services/account-ids'
 import { MERGE_RELATION_POLICY, assetsTables } from '../services/account-merge-eligibility'
 import { completeSignup } from '../services/accounts'
+import { siteAccess, siteUnavailable } from '../services/site-access'
+import { postLoginNext } from '../shared/navigation'
+import { chatOneReason, reviewChatOneRequest, submitChatOneRequest } from '../services/chat-one-review'
 import { authConfiguration, authRateLimit, authRequestGuard, requireAuthOpen } from '../services/auth-gate'
 import { canManage, canManageAi, findSessionUser, isChatAdmin, isFancy, isOwner, needUser, ownerNames, rateOn } from '../services/auth'
 import { CHAT_HISTORY_FLOOR, CHAT_READ_FLOOR, CHAT_READ_SINCE, assertCurrentAccess, needHistoryReader, needMember } from '../services/chat-access'
@@ -1505,7 +1508,7 @@ var communityRelease = (() => {
     const row = await c.env.DB.prepare(`SELECT u.name,u.username FROM invite_codes i JOIN users u ON u.id=i.owner_id
     WHERE i.code=? AND i.used_by IS NULL AND i.revoked=0 AND i.expires_at>? AND u.disabled=0 AND u.kind='user'`).bind(code, now()).first();
     c.header("cache-control", "no-store");
-    return c.json({ valid: !!row, inviter: row ? row.name || row.username : null });
+    return c.json({ valid: !!row, inviter: row && c.get('user') ? row.name || row.username : null });
   });
   invites.get("/api/me/invites", async (c) => {
     const user = needUser(c), t = now();
@@ -1682,6 +1685,7 @@ var huancaiDailyRelease = (() => {
 })();
 
 var app = new Hono();
+app.use("*",siteAccess);
 var communitySkinRelease = (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -8870,7 +8874,7 @@ var valleyMiniBridge = (() => {
         let user = await findUser(db, subject);
         if (user) return user;
         const existing = await db.prepare("SELECT user_id FROM identities WHERE provider='linuxdo' AND subject=?").bind(subject).first();
-        if (existing) return null;
+        if (existing || channel === "production" && env.REGISTER_MODE !== "open") return null;
         const name = "linuxdo-" + subject, t = Math.floor(Date.now() / 1e3);
         const own = channel === "production" && /^[1-9][0-9]{0,8}$/.test(subject) && Number(subject) < 999e6;
         await db.batch([
@@ -9971,21 +9975,6 @@ app.all('/dou/*', c => c.text('「斗」已下线。', 410));
 app.all('/api/dou/*', c => c.json({code:'module_retired',error:'「斗」已下线。'}, 410));
 app.route("/", gameHub);
 app.use("*", async (c, next) => {
-	c.set("user", null);
-	const sid = (c.req.method === "GET" || c.req.method === "HEAD") && ((c.req.path.startsWith("/img/") && !c.req.path.startsWith("/img/h/")) || c.req.path === "/ext") ? void 0 : getCookie(c, "sid");
-	if (sid) {
-		const sessionId = await sha256(sid);
-		const u = await findSessionUser(c.env.DB, sessionId);
-		if (u) {
-			c.set("user", u);
-			c.set("sessionId", sessionId);
-			const t = now();
-			const updates = [];
-			if (t - (u.last_seen ?? 0) > 120) updates.push(c.env.DB.prepare("UPDATE users SET last_seen=? WHERE id=?").bind(t, u.id));
-			if (t - u.session_seen_at > 120) updates.push(c.env.DB.prepare("UPDATE sessions SET seen_at=? WHERE id=?").bind(t, sessionId));
-			if (updates.length) c.executionCtx.waitUntil(c.env.DB.batch(updates).catch(() => {}));
-		}
-	}
 	if (![
 		"GET",
 		"HEAD",
@@ -11861,7 +11850,10 @@ var NOTIF_PARTS = {
     WHERE p.user_id = ?1 AND p.is_host = 0 AND r.user_id != ?1 AND r.deleted = 0 AND r.hidden = 0 AND b.deleted = 0 AND b.hidden = 0 AND r.created_at > ?2`,
 	join_req: `SELECT 'join_req' AS kind, 0 AS meme_id, r.group_id AS gid, r.user_id, COALESCE(b.kind,'new') AS val, r.created_at AS at FROM chat_join_reqs r
     LEFT JOIN chat_bans b ON b.group_id = r.group_id AND b.user_id = r.user_id
-    WHERE r.status = 0 AND r.created_at > ?2 AND (SELECT is_admin = 1 OR role = 'gadmin' FROM users WHERE id = ?1) AND (COALESCE((SELECT trust_level FROM users WHERE id = r.user_id),0) < 4 OR (SELECT is_admin FROM users WHERE id = ?1) = 1) AND (r.group_id NOT IN (SELECT group_id FROM chat_group_policy) OR (SELECT is_admin FROM users WHERE id = ?1) = 1)`,
+    WHERE r.status = 0 AND r.created_at > ?2 AND (SELECT is_admin = 1 OR role = 'gadmin' FROM users WHERE id = ?1)
+      AND (r.group_id=1 AND r.review_key IS NOT NULL OR r.group_id<>1
+        AND (COALESCE((SELECT trust_level FROM users WHERE id = r.user_id),0) < 4 OR (SELECT is_admin FROM users WHERE id = ?1) = 1)
+        AND (r.group_id NOT IN (SELECT group_id FROM chat_group_policy) OR (SELECT is_admin FROM users WHERE id = ?1) = 1))`,
 	chat_idle: `SELECT 'chat_idle' AS kind, n.at AS meme_id, n.group_id AS gid, 0 AS user_id, n.reason AS val, n.at FROM chat_kick_notes n
     WHERE n.user_id = ?1 AND n.at > ?2`,
 	badge: `SELECT 'badge' AS kind, l.rowid AS meme_id, -1 AS gid, l.user_id, l.badge AS val, l.at FROM badge_log l
@@ -12524,10 +12516,10 @@ app.get("/api/chat/groups", async (c) => {
 	const abyss=c.get('abyssRoom');
 	const abyssRecord=abyss ? await abyssVisit(c.env.DB,u.id) : null;
 	const gone = await c.env.DB.prepare(`SELECT g.id, g.name, g.is_default, b.kind, r.status AS req, EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id) AS internal, (SELECT open_apply FROM chat_group_policy p WHERE p.group_id=g.id) AS apply_open, r.created_at AS req_at, EXISTS(SELECT 1 FROM chat_kick_notes n WHERE n.group_id=g.id AND n.user_id=?1 AND n.at>=b.created_at) AS idle FROM chat_groups g LEFT JOIN chat_bans b ON b.group_id=g.id AND b.user_id=?1
-     LEFT JOIN chat_join_reqs r ON r.group_id=g.id AND r.user_id=?1
+     LEFT JOIN chat_join_reqs r ON r.group_id=g.id AND r.user_id=?1 AND (g.id<>1 OR r.status<>0 OR r.review_key IS NOT NULL)
      WHERE (g.is_default=1 OR (g.name=?3 AND ?4=1) OR (b.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id)) OR ((b.user_id IS NULL OR (g.id=?2 AND b.kind='left')) AND EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id AND p.open_apply=1))) AND NOT EXISTS (SELECT 1 FROM chat_members m WHERE m.group_id=g.id AND m.user_id=?1)
      ORDER BY g.is_default DESC, b.created_at DESC`).bind(u.id,abyss?.group_id??0,AUTUMN_REVIEW_ROOM,managesAutumnMembers(c,u)?1:0).all();
-	const pend = isChatAdmin(u) ? await c.env.DB.prepare(`SELECT group_id AS gid, COUNT(*) AS n FROM chat_join_reqs r WHERE status = 0 ${isOwner(c, u) ? "" : "AND COALESCE((SELECT trust_level FROM users WHERE id = r.user_id),0) < 4 AND r.group_id NOT IN (SELECT group_id FROM chat_group_policy)"} GROUP BY group_id`).all() : null;
+	const pend = isChatAdmin(u)||isOwner(c,u) ? await c.env.DB.prepare(`SELECT group_id AS gid, COUNT(*) AS n FROM chat_join_reqs r WHERE status = 0 AND (r.group_id<>1 OR r.review_key IS NOT NULL) ${isOwner(c, u) ? "" : "AND (r.group_id=1 OR COALESCE((SELECT trust_level FROM users WHERE id = r.user_id),0) < 4 AND r.group_id NOT IN (SELECT group_id FROM chat_group_policy))"} GROUP BY group_id`).all() : null;
 	const pm = new Map((pend?.results ?? []).map((x) => [x.gid, x.n]));
 	// 「和我有关」：未看过的 @我 / 回复我，按提醒设置里的两个开关过滤；latest_rel 给其他页面的应用内横幅用。
 	const kinds = relevanceKinds(u);
@@ -12621,6 +12613,7 @@ app.get("/api/chat/groups", async (c) => {
 	});
 });
 async function addMembers(c, gid, names) {
+	if (gid===1) fail(403,'1 群需要成员本人填写理由并申请，由管理员审核')
 	if (gid===c.get('abyssRoom')?.group_id) fail(403,'地狱修罗需要成员本人申请')
 	const list = JSON.stringify([...new Set(names.map((s) => String(s).trim().replace(/^@/, "")).filter(Boolean))].slice(0, 200));
 	const [found, , , ins] = await c.env.DB.batch([
@@ -12644,6 +12637,7 @@ async function needMembershipAdmin(c,gid) {
 	const u=needUser(c);
 	const group=await c.env.DB.prepare('SELECT name FROM chat_groups WHERE id=?').bind(gid).first();
 	if (!group) fail(404,'群不存在');
+	if (gid===1 && isOwner(c,u)) return u;
 	if (group.name===AUTUMN_REVIEW_ROOM && managesAutumnMembers(c,u)) return u;
 	needAdmin(c);
 	if (await b33Internal(c.env.DB,gid) && !isOwner(c,u)) fail(403,'只有站长能管理这个群');
@@ -12835,7 +12829,9 @@ app.post("/api/chat/groups/:id/join-req", async (c) => {
 		ok: true,
 		joined: true
 	});
-	if ((await boundedJson(c, 1e3)).adult_content_ack !== true) fail(400, "请先确认已成年，并了解群内可能包含没品、变态、地狱笑话及18禁内容");
+	const body=await boundedJson(c,gid===1?4000:1000);
+	if (body.adult_content_ack !== true) fail(400, "请先确认已成年，并了解群内可能包含没品、变态、地狱笑话及18禁内容");
+	if (gid===1) return c.json(await submitChatOneRequest(c.env.DB,u.id,chatOneReason(body.reason)));
 	if (group.name===AUTUMN_REVIEW_ROOM) {
 		await markActivityToday(c.env.DB,u.id,now());
 		await requireActivity(c.env.DB,u.id,5);
@@ -12869,10 +12865,11 @@ app.get("/api/chat/groups/:id/outside", async (c) => {
 		const kind = c.req.query("kind") || "";
 		if (["req", "new", "left", "kick"].includes(kind)) {
 			const live = "u.kind='user' AND u.disabled=0 AND NOT EXISTS(SELECT 1 FROM chat_members m WHERE m.group_id=?1 AND m.user_id=u.id) AND NOT EXISTS(SELECT 1 FROM account_retirements a WHERE a.source_id=u.id)";
-			const cols = "u.id,u.username,u.name,u.avatar,u.created_at,COALESCE(b.kind,'new') AS kind,b.created_at AS gone_at,r.status AS req,r.created_at AS req_at";
+			const cols = "u.id,u.username,u.name,u.avatar,u.created_at,COALESCE(b.kind,'new') AS kind,b.created_at AS gone_at,r.status AS req,r.created_at AS req_at,r.reason,r.review_key";
 			let rows, next = null;
 			if (kind === "req") rows = (await c.env.DB.prepare(`SELECT ${cols} FROM chat_join_reqs r JOIN users u ON u.id=r.user_id LEFT JOIN chat_bans b ON b.user_id=u.id AND b.group_id=?1
-        WHERE r.group_id=?1 AND r.status=0 AND ${live} ${isOwner(c, c.get("user")) ? "" : "AND COALESCE(u.trust_level,0)<4"} ORDER BY r.created_at DESC LIMIT 500`).bind(gid).all()).results;
+        WHERE r.group_id=?1 AND r.status=0 AND (r.group_id<>1 OR r.review_key IS NOT NULL)
+        AND ${live} ${isOwner(c, c.get("user")) ? "" : "AND (?1=1 OR COALESCE(u.trust_level,0)<4)"} ORDER BY r.created_at DESC LIMIT 500`).bind(gid).all()).results;
 			else if (kind === "new") {
 				rows = group.is_default ? (await c.env.DB.prepare(`SELECT ${cols} FROM users u LEFT JOIN chat_bans b ON b.user_id=u.id AND b.group_id=?1 LEFT JOIN chat_join_reqs r ON r.user_id=u.id AND r.group_id=?1
         WHERE u.id<?2 AND b.user_id IS NULL AND (r.user_id IS NULL OR r.status<>0) AND ${live} ORDER BY u.id DESC LIMIT 201`).bind(gid, before).all()).results
@@ -12884,7 +12881,7 @@ app.get("/api/chat/groups/:id/outside", async (c) => {
         WHERE b.group_id=?1 AND b.kind=?3 AND u.id<?2 AND ${live} ORDER BY u.id DESC LIMIT 201`).bind(gid, before, kind).all()).results;
 				if (rows.length > 200) { next = rows[199].id; rows = rows.slice(0, 200); }
 			}
-			const counts = await c.env.DB.prepare("SELECT (SELECT COUNT(*) FROM chat_join_reqs r WHERE r.group_id=?1 AND r.status=0 AND NOT EXISTS(SELECT 1 FROM chat_members m WHERE m.group_id=?1 AND m.user_id=r.user_id)) req,(SELECT COUNT(*) FROM chat_bans WHERE group_id=?1 AND kind='left') left_n,(SELECT COUNT(*) FROM chat_bans WHERE group_id=?1 AND kind='kick') kick_n").bind(gid).first();
+			const counts = await c.env.DB.prepare("SELECT (SELECT COUNT(*) FROM chat_join_reqs r WHERE r.group_id=?1 AND r.status=0 AND (r.group_id<>1 OR r.review_key IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM chat_members m WHERE m.group_id=?1 AND m.user_id=r.user_id)) req,(SELECT COUNT(*) FROM chat_bans WHERE group_id=?1 AND kind='left') left_n,(SELECT COUNT(*) FROM chat_bans WHERE group_id=?1 AND kind='kick') kick_n").bind(gid).first();
 			return c.json({ now: now(), kind, users: rows, next_before: next, counts: { req: counts?.req ?? 0, left: counts?.left_n ?? 0, kick: counts?.kick_n ?? 0 } });
 		}
 		const { results } = await c.env.DB.prepare(`SELECT u.id,u.username,u.name,u.avatar,u.created_at,
@@ -12916,8 +12913,13 @@ app.get("/api/chat/groups/:id/outside", async (c) => {
 app.post("/api/chat/groups/:id/join-req/:uid", async (c) => {
 	const gid = groupId(c);
 	const manager=await needMembershipAdmin(c,gid);
+	const body=await boundedJson(c,1000);
+	if (gid===1) {
+		if (typeof body.ok!=='boolean') fail(400,'请选择同意或拒绝');
+		return c.json(await reviewChatOneRequest(c,c.req.param('uid'),body.ok));
+	}
 	const uid = intIn(c.req.param("uid"), -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 0);
-	const ok = !!(await jsonBody(c)).ok;
+	const ok = !!body.ok;
 	const t = await c.env.DB.prepare("SELECT username, trust_level FROM users WHERE id = ?").bind(uid).first();
 	if (!t) fail(404, "没有这个用户");
 	const autumn=(await c.env.DB.prepare("SELECT name FROM chat_groups WHERE id=?").bind(gid).first())?.name===AUTUMN_REVIEW_ROOM;
@@ -28891,7 +28893,7 @@ authExtra.post('/api/auth/password-login', async (c) => {
         fail(401, '登录名或密码不对');
     }
     if (user.disabled || user.kind !== 'user')
-        fail(403, '账号已停用，请联系管理员');
+        fail(503, '服务暂时不可用', 'site_unavailable');
     const sid = randHex(), sidHash = await sha256(sid);
     const r = await db.batch([
         db.prepare(`INSERT INTO sessions(id,user_id,expires_at,created_at,seen_at,method,ua) SELECT ?,?,?,?,?,'password',?
@@ -28903,7 +28905,7 @@ authExtra.post('/api/auth/password-login', async (c) => {
     if (!r[0].meta.changes)
         fail(409, '账号状态已变化，请重新登录');
     axSession(c, sid);
-    return c.json({ ok: true, next: safeNext(typeof body.next === 'string' ? body.next : '/') });
+    return c.json({ ok: true, next: postLoginNext(body.next) });
 });
 async function axGithubReady(c) { await requireAuthOpen(c); if (!(await authConfiguration(c)).github)
     fail(503, 'GitHub 登录尚未配置'); }
@@ -29009,6 +29011,8 @@ authExtra.get('/auth/github/callback', async (c) => {
     }
     const sid = randHex(), sidHash = await sha256(sid), ua = (c.req.header('user-agent') ?? '').slice(0, 120);
     if (mapped) {
+        const account=await db.prepare("SELECT disabled,kind FROM users WHERE id=?").bind(mapped.user_id).first();
+        if (!account || account.disabled || account.kind!=='user') return siteUnavailable(c);
         const r = await db.batch([
             db.prepare(`UPDATE auth_tokens SET used_at=?,claim_id=? WHERE token_hash=? AND kind='oauth_github' AND used_at IS NULL AND expires_at>?
         AND EXISTS(SELECT 1 FROM identities i JOIN users u ON u.id=i.user_id WHERE i.provider='github' AND i.subject=? AND u.disabled=0 AND u.kind='user')`).bind(t, claim, tokenHash, t, p.sub),
@@ -29018,7 +29022,7 @@ authExtra.get('/auth/github/callback', async (c) => {
         if (r[0].meta.changes !== 1)
             return axRejected(c, '账号已停用或授权状态已变化，请重新登录。', false, 403);
         axSession(c, sid);
-        return c.redirect(safeNext(intent.next));
+        return c.redirect(postLoginNext(intent.next));
     }
     // 新的 GitHub：建一个新账号（和 Google 首次登录走同一个 completeSignup）
     const used = await db.prepare("UPDATE auth_tokens SET used_at=?,claim_id=? WHERE token_hash=? AND kind='oauth_github' AND used_at IS NULL AND expires_at>?").bind(t, claim, tokenHash, t).run();

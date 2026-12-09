@@ -14,7 +14,7 @@ export const NEWBIE_SECONDS = 30 * 86400
 export const TRUSTED_GROUP_IDS = new Set([8])
 export const inTrustedGroup = async (db: { prepare(q: string): any }, uid: number) => !!(await db.prepare('SELECT 1 FROM chat_members WHERE user_id=? AND group_id IN (SELECT value FROM json_each(?)) LIMIT 1').bind(uid, JSON.stringify([...TRUSTED_GROUP_IDS])).first())
 // 新用户能用的页面 / 接口前缀（其余模块对新用户关闭）
-export const NEWBIE_PAGES = ['/', '/chat', '/pets', '/valley', '/m/', '/me', '/login', '/register', '/welcome', '/activate']
+export const NEWBIE_PAGES = ['/gallery', '/chat', '/pets', '/valley', '/m/', '/me', '/login', '/register', '/welcome', '/activate']
 
 type Viewer = { id: number; created_at?: number | null; is_admin?: number | boolean | null; role?: string | null } | null | undefined
 type Env = { ADMIN_USER_IDS?: string; PASSWORD_PEPPER?: string }
@@ -133,7 +133,7 @@ export async function identityMaskMiddleware(c: Ctx, next: () => Promise<void>) 
   const newbie = isNewbie(c.env, viewer) && !(await inTrustedGroup(c.env.DB, viewer.id))
   const own = viewer && path === '/api/users/' + viewer.id // 自己的资料卡照常可看
   if (newbie && !own && NEWBIE_BLOCKED_API.some((p) => path.startsWith(p))) return c.json({ error: '注册满 30 天后开放', code: 'newbie_locked' }, 403)
-  if (newbie && c.req.method === 'GET' && NEWBIE_BLOCKED_PAGE.test(path)) return c.redirect('/', 302)
+  if (newbie && c.req.method === 'GET' && NEWBIE_BLOCKED_PAGE.test(path)) return c.redirect('/gallery', 302)
   // 未登录访客：不能按作者筛图、不能看用户卡片（2026-11-24 站长要求访客看不到上传者和用户信息）
   const guestGet = !viewer && c.req.method === 'GET' && path.startsWith('/api/')
   if (guestGet && (path.startsWith('/api/users/') || (path === '/api/memes' && new URL(c.req.url).searchParams.get('author')))) return c.json({ error: '登录后才能查看用户信息', code: 'login_required' }, 401)

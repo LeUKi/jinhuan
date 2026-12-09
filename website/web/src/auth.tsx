@@ -4,7 +4,7 @@ import {useMutation,useQuery} from '@tanstack/react-query'
 import {useLocation,useParams} from 'react-router'
 import {api} from './api'
 import {HandleEditor} from './account-handle'
-import {safeNext} from '../../src/shared/navigation'
+import {postLoginNext} from '../../src/shared/navigation'
 import {passwordInput} from '../../src/shared/schemas'
 type AuthConfig={open:boolean;email:boolean;google:boolean;github?:boolean;password_login?:boolean;register_mode:'open'|'invite';turnstile_site_key:string|null}
 type TurnstileAPI={render:(element:HTMLElement,options:Record<string,unknown>)=>string;remove:(id:string)=>void}
@@ -25,20 +25,21 @@ export function Challenge({sitekey,action,onToken}:{sitekey:string;action:string
 }
 export function Shell({title,children}:{title:string;children:ReactNode}){
  useEffect(()=>{document.title=title+' · 尽欢'},[title])
- return <div className="page"><header><a className="brand" href="/"><img src="/logo.svg" alt=""/>尽欢</a><a href="/">返回图廊</a></header><main className="auth-page"><h1>{title}</h1>{children}</main></div>
+ return <div className="page"><header><a className="brand" href="/"><img src="/logo.svg" alt=""/>尽欢</a></header><main className="auth-page"><h1>{title}</h1>{children}</main></div>
 }
 export const useConfig=()=>useQuery({queryKey:['auth','config'],queryFn:()=>api<AuthConfig>('/api/auth/config'),retry:false})
 export function AuthForm(){
  const path=useLocation().pathname,mode=path==='/register'?'register':path==='/reset'?'reset':'login',config=useConfig()
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[handle,setHandle]=useState(''),[nick,setNick]=useState(''),[invite,setInvite]=useState(new URLSearchParams(location.search).get('invite')??''),[turnstile,setTurnstile]=useState(''),[attempt,setAttempt]=useState(0)
- const next=safeNext(new URLSearchParams(location.search).get('next'))
+ const next=postLoginNext(new URLSearchParams(location.search).get('next'))
  const [validation,setValidation]=useState('')
- const submit=useMutation({mutationFn:()=>api('/api/auth/'+(mode==='reset'?'reset/request':mode),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password,handle,nick,invite,turnstile})}),onSuccess:()=>{setPassword('');if(mode==='login')location.assign(next)},onError:()=>{setTurnstile('');setAttempt(x=>x+1)}})
+ const submit=useMutation({mutationFn:()=>api('/api/auth/'+(mode==='reset'?'reset/request':mode),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password,handle,nick,invite,turnstile})}),onSuccess:()=>{setPassword('');if(mode==='login')location.assign(next)},onError:error=>{if('code' in error&&error.code==='site_unavailable'){location.replace('/');return}setTurnstile('');setAttempt(x=>x+1)}})
  const title=mode==='register'?'加入尽欢':mode==='reset'?'找回密码':'欢迎回来'
  if(config.isPending)return <Shell title={title}><p role="status">正在读取登录方式…</p></Shell>
  if(config.error)return <Shell title={title}><p role="alert">{config.error.message}</p><button onClick={()=>config.refetch()}>重试</button></Shell>
  const available=config.data!.email
  return <Shell title={title}>
+  {mode!=='reset'&&<p className="hint">{mode==='register'?'新账号仅限持有效邀请码注册。':'请先登录，再访问站内内容。'}</p>}
   {mode!=='reset'&&<a className="oauth-button" href={'/auth/login?next='+encodeURIComponent(next)+(invite?'&invite='+encodeURIComponent(invite):'')}>使用 Linux.DO 登录（仅限已关联账号）</a>}
   {mode!=='reset'&&config.data!.google&&<a className="oauth-button" href={'/auth/google/start?next='+encodeURIComponent(next)+(invite?'&invite='+encodeURIComponent(invite):'')}>使用 Google 登录</a>}
   {mode!=='reset'&&config.data!.github&&<a className="oauth-button" href={'/auth/github/start?next='+encodeURIComponent(next)+(invite?'&invite='+encodeURIComponent(invite):'')}>使用 GitHub 登录</a>}
@@ -70,13 +71,13 @@ export function EmailConfirm(){
 export function ResetPage(){return new URLSearchParams(location.search).has('t')?<EmailConfirm/>:<AuthForm/>}
 export function Invitation(){
  const code=useParams().code??'',query=useQuery({queryKey:['invite',code],queryFn:()=>api<{valid:boolean;inviter:string|null}>('/api/invites/'+encodeURIComponent(code)),retry:false})
- return <Shell title="朋友邀你来尽欢">{query.isPending?<p role="status">正在检查邀请码…</p>:query.error?<><p role="alert">{query.error.message}</p><button onClick={()=>query.refetch()}>重试</button></>:query.data?.valid?<><p>{query.data.inviter} 邀请你一起看图、聊天、摸鱼。</p><p className="invite-code">{code.toUpperCase()}</p><a className="oauth-button" href={'/register?invite='+encodeURIComponent(code)}>使用邀请码注册</a><a href="/login">已有账号，直接登录</a></>:<><p>这个邀请码已使用、过期或撤销。</p><a href="/login">前往登录</a></>}</Shell>
+ return <Shell title="朋友邀你来尽欢">{query.isPending?<p role="status">正在检查邀请码…</p>:query.error?<><p role="alert">{query.error.message}</p><button onClick={()=>query.refetch()}>重试</button></>:query.data?.valid?<><p>{query.data.inviter?query.data.inviter+' 邀请你加入尽欢。':'此邀请码可用于注册新账号。'}</p><p className="invite-code">{code.toUpperCase()}</p><a className="oauth-button" href={'/register?invite='+encodeURIComponent(code)}>使用邀请码注册</a><a href="/login">已有账号，直接登录</a></>:<><p>这个邀请码已使用、过期或撤销。</p><a href="/login">前往登录</a></>}</Shell>
 }
 export function GoogleComplete(){
  const config=useConfig(),[invite,setInvite]=useState('')
  const pending=useQuery({queryKey:['auth','google','pending'],queryFn:()=>api<{valid:boolean;name:string;email:string|null;invite:string;required:boolean}>('/api/auth/google/pending'),enabled:!!config.data?.google,retry:false})
  useEffect(()=>{if(pending.data)setInvite(pending.data.invite)},[pending.data])
- const submit=useMutation({mutationFn:()=>api<{next:string}>('/api/auth/google/complete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({invite})}),onSuccess:result=>location.assign(safeNext(result.next))})
+ const submit=useMutation({mutationFn:()=>api<{next:string}>('/api/auth/google/complete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({invite})}),onSuccess:result=>location.assign(postLoginNext(result.next)),onError:error=>{if('code' in error&&error.code==='site_unavailable')location.replace('/')}})
  return <Shell title="填写邀请码加入尽欢">{config.isPending||pending.isFetching?<p role="status">正在检查授权…</p>:config.error?<><p role="alert">{config.error.message}</p><button onClick={()=>config.refetch()}>重试</button></>:!config.data?.google?<p>Google 登录暂未开放。<a href="/login">返回登录</a></p>:pending.error?<><p role="alert">{pending.error.message}</p><a className="oauth-button" href="/auth/google/start">重新用 Google 登录</a></>:pending.data&&<form onSubmit={event=>{event.preventDefault();submit.mutate()}}><p>Google 已授权：{pending.data.name||pending.data.email||'你的账号'}</p><label htmlFor="google-invite">邀请码{pending.data.required?'':'（选填）'}</label><input id="google-invite" autoComplete="off" maxLength={8} pattern="[A-HJ-NP-Z2-9]{8}" required={pending.data.required} value={invite} onChange={event=>setInvite(event.target.value.toUpperCase())} disabled={submit.isPending}/><button className="primary" disabled={submit.isPending}>{submit.isPending?'正在加入…':'完成注册'}</button>{submit.error&&<p role="alert">{submit.error.message}</p>}</form>}</Shell>
 }
-export function Welcome(){const next=safeNext(new URLSearchParams(location.search).get('next'));return <Shell title="欢迎来到尽欢"><p>账号已创建。去看看今天的图，或完善你的个人资料。</p><HandleEditor welcome/><nav className="auth-links">{next!=='/'&&<a href={next}>继续访问</a>}<a href="/">逛图廊</a><a href="/chat">去群聊</a><a href="/me">个人中心</a></nav></Shell>}
+export function Welcome(){const next=postLoginNext(new URLSearchParams(location.search).get('next'));return <Shell title="欢迎来到尽欢"><p>账号已创建。去看看今天的图，或完善你的个人资料。</p><HandleEditor welcome/><nav className="auth-links">{next!=='/gallery'&&<a href={next}>继续访问</a>}<a href="/gallery">逛图廊</a><a href="/chat">去群聊</a><a href="/me">个人中心</a></nav></Shell>}

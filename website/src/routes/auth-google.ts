@@ -9,6 +9,8 @@ import {authConfiguration,authRateLimit,authRequestGuard,requireAuthOpen} from '
 import {invitationInput} from '../shared/schemas'
 import {mergeAccountSnapshot,issueMergeConfirmation} from '../services/account-merge-token'
 import {pkceChallenge,profileFromGoogleToken,completeGoogleIdentity,completeGoogleSignup,googleHandle,parseGooglePending,type GoogleIntent,type GooglePending} from '../services/google'
+import {siteUnavailable} from '../services/site-access'
+import {postLoginNext} from '../shared/navigation'
 
 export const authGoogle=new Hono<Ctx>()
 for(const path of ['/auth/google/*','/api/auth/google/*','/api/me/bind/google'])authGoogle.use(path,async(c,next)=>{c.header('cache-control','no-store');c.header('referrer-policy','no-referrer');await next()})
@@ -49,7 +51,7 @@ async function complete(c:C,raw:string,invite?:string){
   const result=await completeGoogleSignup(c.env.DB,{tokenHash:await sha256(raw),invite,required:c.env.REGISTER_MODE!=='open',t:now(),sessionHash:await sha256(sid),ua:c.req.header('user-agent')??'',owners:ownerNames(c.env)})
   if(result.status==='ok'||result.status==='created'){
     session(c,sid);deleteCookie(c,'g_pend',{path:'/'});deleteCookie(c,'inv',{path:'/'})
-    return {status:'ok' as const,next:result.created?welcome(result.next):safeNext(result.next)}
+    return {status:'ok' as const,next:result.created?welcome(result.next):postLoginNext(result.next)}
   }
   return result
 }
@@ -73,7 +75,7 @@ authGoogle.get('/auth/google/callback',async c=>{
     const result=await completeGoogleIdentity(c.env.DB,{tokenHash,kind:'oauth_google',intent,profile,t,sessionHash:await sha256(sid),ua:c.req.header('user-agent')??''})
     if(result.status==='ok'){
       if(bind)return c.redirect('/me/account?bound=google')
-      session(c,sid);deleteCookie(c,'g_pend',{path:'/'});return c.redirect(safeNext(intent.next))
+      session(c,sid);deleteCookie(c,'g_pend',{path:'/'});return c.redirect(postLoginNext(intent.next))
     }
     if(result.status==='identity-in-use'&&intent.intent==='bind'){
       const merge=await issueMergeConfirmation(c.env.DB,{targetId:intent.userId,sessionHash:intent.sessionHash,
@@ -81,6 +83,7 @@ authGoogle.get('/auth/google/callback',async c=>{
         ownerIds:(c.env.ADMIN_USER_IDS??'').split(',').filter(s=>/^-?\d+$/.test(s.trim())).map(Number)})
       if(merge)return c.redirect('/me/account?merge='+merge)
     }
+    if(result.status==='disabled')return siteUnavailable(c)
     if(result.status!=='new')return rejected(c,messages[result.status],bind,403)
     if(bind)return rejected(c,'请重新发起账号绑定。',true,403)
     const pending=randHex(),pendingHash=await sha256(pending),claim=crypto.randomUUID()
@@ -116,6 +119,6 @@ authGoogle.post('/api/auth/google/complete',async c=>{
   const result=await complete(c,pendingCookie(c),invite)
   if(result.status==='ok')return c.json({ok:true,next:result.next})
   if(result.status==='invalid-token'||result.status==='invalid-state'){deleteCookie(c,'g_pend',{path:'/'});fail(400,messages[result.status])}
-  if(result.status==='disabled')fail(403,messages.disabled)
+  if(result.status==='disabled')fail(503,'服务暂时不可用','site_unavailable')
   fail(409,messages[result.status])
 })

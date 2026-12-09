@@ -201,6 +201,7 @@ const icon = (name, cls = 'i') => h('span', { class: cls, html: ICON[name], 'ari
 
 function apiResult(status, data, ray) {
   if (status >= 200 && status < 300) return data
+  if(data?.code==='site_unavailable') location.replace('/')
   const err = new Error(data?.error || `请求失败（${status}）`)
   err.status = status
   err.code = data?.code
@@ -3083,7 +3084,7 @@ function notifRow(n) {
   if (n.kind === 'chat_idle') return h('a', { class: 'notif-row' + (n.unread ? ' unread' : ''), href: `/chat/${n.gid}`, onclick: (e) => { e.preventDefault(); readNotif(n); closePop(); navigate(`/chat/${n.gid}`) } },
     h('i', { class: 'notif-dot', 'aria-hidden': 'true' }), icon('bell'),
     h('div', { class: 'notif-main' }, h('strong', null, '你已被移出「' + (n.group_name || '群聊') + '」'),
-      h('div', { class: 'notif-val muted' }, '原因：超过 10 天没有登录网站，系统自动清理。点这里回到群聊，勾选确认即可直接重新加入，不用审核。'),
+      h('div', { class: 'notif-val muted' }, n.gid===1?'超过 10 天未登录后已自动移出。重新加入 1 群需要填写理由，等待管理员审核。':'超过 10 天未登录后已自动移出，点击查看群聊的重新加入方式。'),
       h('time', { class: 'muted' }, fmtTime(n.at))))
   if (n.kind === 'join_req') {
     return h('a', { class: 'notif-row' + (n.unread ? ' unread' : ''), href: `/chat/${n.gid}`, onclick: (e) => { e.preventDefault(); readNotif(n); closePop(); groupPanel({ id: n.gid, name: n.group_name || '群聊' }, { outside: true }) } },
@@ -3209,7 +3210,7 @@ function notifSettings(list, back) {
 
 function navSection(p) {
   if (p === '/heroes' || p.startsWith('/heroes/')) return 'heroes'
-  return p === '/' || p.startsWith('/t/') || p.startsWith('/u/') ? 'wall'
+  return p === '/gallery' || p === '/' || p.startsWith('/t/') || p.startsWith('/u/') ? 'wall'
     : p.startsWith('/series') || p.startsWith('/s/') ? 'series'
       : p.startsWith('/huancai') ? 'huancai' : p.startsWith('/novels') ? 'novels' : p.startsWith('/nsfw') ? 'nsfw' : p.startsWith('/chat') || p.startsWith('/dm') ? 'chat' : p.startsWith('/road') ? 'road' : p.startsWith('/bottles') ? 'bottles' : p.startsWith('/autumn') ? 'autumn' : p.startsWith('/draw') ? 'draw' : p.startsWith('/farm') ? 'farm' : p.startsWith('/pets') ? 'pets' : p.startsWith('/manor') ? 'manor' : p.startsWith('/me') ? 'me' : ''
 }
@@ -3348,7 +3349,7 @@ function emptyState(title, desc, ...acts) {
   return h('div', { class: 'empty' }, h('div', { class: 'empty-title' }, title), desc && h('p', null, desc),
     acts.length > 0 && h('div', { class: 'empty-acts' }, acts))
 }
-const goHomeBtn = (label = '去图廊逛逛') => h('a', { class: 'btn btn-primary sm', href: '/', 'data-link': '' }, label)
+const goHomeBtn = (label = '去图廊逛逛') => h('a', { class: 'btn btn-primary sm', href: '/gallery', 'data-link': '' }, label)
 
 function pageHead(title, sub, extra) {
   return h('section', { class: 'page-head' }, h('div', { class: 'ph-text' }, h('h1', null, title), sub && h('p', null, sub)), extra)
@@ -3540,7 +3541,7 @@ async function renderWall(base) {
     head = pageHead(st.series, h('span', null, h('a', { href: '/series', 'data-link': '' }, '← 全部图集'), ' · 同一期原帖里的图'))
   } else if (st.q) {
     st.qCount = h('span', null, '搜索中…')
-    head = pageHead(`搜索“${st.q}”`, st.qCount, h('a', { class: 'btn btn-ghost sm', href: '/', 'data-link': '' }, icon('close', 'i tiny'), '清除搜索'))
+    head = pageHead(`搜索“${st.q}”`, st.qCount, h('a', { class: 'btn btn-ghost sm', href: '/gallery', 'data-link': '' }, icon('close', 'i tiny'), '清除搜索'))
   } else {
     head = h('section', { class: 'slogan' }, h('h1', { class: 'sr-only' }, st.tag ? `#${st.tag} 的梗图` : '尽欢 · 梗图图廊'), h('p', null, SLOGAN))
   }
@@ -3760,9 +3761,9 @@ async function renderWall(base) {
 // 按天：先拿日期目录，再一天一天往下接；每天先露 DAY_FIRST 张，其余折叠在「这天还有 N 张」里
 // 空结果：说清楚是搜不到、筛完了，还是本来就没有；给出下一步
 function wallEmpty(st) {
-  const clear = h('a', { class: 'btn btn-ghost sm', href: '/', 'data-link': '' }, '清除筛选')
+  const clear = h('a', { class: 'btn btn-ghost sm', href: '/gallery', 'data-link': '' }, '清除筛选')
   const box = (title, desc, ...acts) => h('div', { class: 'empty' }, h('div', { class: 'empty-title' }, title), desc && h('p', null, desc), acts.length > 0 && h('div', { class: 'empty-acts' }, acts))
-  if (st.unseen) return box('全都看过了', '摸鱼摸到头了。', h('a', { class: 'btn btn-ghost sm', href: '/?sort=hot', 'data-link': '' }, '去热门逛逛'), clear)
+  if (st.unseen) return box('全都看过了', '摸鱼摸到头了。', h('a', { class: 'btn btn-ghost sm', href: '/gallery?sort=hot', 'data-link': '' }, '去热门逛逛'), clear)
   if (st.q) {
     return box(`没搜到“${st.q}”`, '标题、配文、标签都能搜，换个短一点的词更容易命中。',
       h('button', { class: 'btn btn-ghost sm', onclick: () => { const i = document.querySelector('#search input'); i.select(); i.focus() } }, '换个词'), clear)
@@ -4140,7 +4141,7 @@ function anchorsMenu(anchor) {
       : h('div', { class: 'anchor-list' }, list.map((a) => {
         const lb = dayLabel(a.day)
         return h('div', { class: 'anchor-row' },
-          h('a', { class: 'anchor-go', href: `/?from=${a.day}&focus=${a.id}`, 'data-link': '', onclick: closePop },
+          h('a', { class: 'anchor-go', href: `/gallery?from=${a.day}&focus=${a.id}`, 'data-link': '', onclick: closePop },
             h('span', thumbBlur('anchor-thumb', a.spoiler, a.autumn_mask), memeImg(a.thumb, { loading: 'lazy', viewOnly: !!a.autumn_mask })),
             h('span', { class: 'anchor-text' }, h('strong', null, a.note || a.title || '没写备注'), h('span', { class: 'muted' }, `${lb.main} ${lb.sub} 的图`))),
           h('button', { class: 'btn-icon ghost sm', title: '删除锚点', 'aria-label': '删除锚点', onclick: async () => { await removeAnchor(a.id); closePop(); anchorsMenu(anchor) } }, icon('close')))
@@ -8258,16 +8259,19 @@ function goneView(x, { onBack } = {}) {
   if(x.abyss) return abyssApplication(h,api,x.abyss,{onBack,token:new URLSearchParams(location.search).get('abyss'),
     onJoin:async()=>{await loadGroups();openGroup(x.id)}})
   const box = h('div', { class: 'chat-gone' })
+  const reviewRequired=x.id===1
   const draw = () => {
     const left = x.kind === 'left', fresh=x.kind==='new'
     const applicationClosed=x.activity_required===5&&!x.apply_open
     const acknowledge=h('input',{type:'checkbox','aria-label':'已成年并了解群聊内容提示'})
+    const reason=reviewRequired&&h('textarea',{class:'input',rows:4,maxlength:500,placeholder:'说说你想加入 1 群的原因'})
     box.replaceChildren(...nodes(
       h('div', { class: 'cg-mark' + (left ? ' left' : '') }, icon(left ? 'logout' : 'lock')),
       h('h2', null, x.activity_required===5?x.name:fresh ? x.name+(x.internal?'':' · 全站群聊') : left ? '你已退出群聊' : x.idle ? '你因 10 天未登录被移出群聊' : '群聊已临时关闭'),
-      h('p', { class: 'muted' }, applicationClosed ? '尚未开放自主申请。站长和站点管理员可直接拉人。' : x.activity_required===5?'自主申请需要特殊 5 级。提交后由管理人员审核。':
+      h('p', { class: 'muted' }, reviewRequired?'申请加入 1 群需要管理员审核，通过后可进入群聊。':applicationClosed ? '尚未开放自主申请。站长和站点管理员可直接拉人。' : x.activity_required===5?'自主申请需要特殊 5 级。提交后由管理人员审核。':
         x.internal?'这是内部群聊，提交申请后由站长审核，通过后才能看到群消息。':(x.idle?'你超过 10 天没有登录网站，系统已自动把你移出。勾选下面的确认就能直接回来，不用等审核。\n':'')+'群聊为自愿加入。群内可能包含没品、变态、地狱笑话及 18 禁内容，请按自身接受程度选择。勾选确认后直接入群，不用等审核。超过 10 天未登录网站的普通成员会被自动移出并收到提醒，回来后可直接重新加入；站长、管理员和群管不受此规则影响。'),
       !applicationClosed&&x.req!==0&&!findGroup(x.id)&&h('label',{class:'set-check'},acknowledge,x.internal?'我已成年，自愿申请加入':'我已成年，已了解内容提示及10天未登录自动移出规则，自愿加入'),
+      reviewRequired&&x.req!==0&&!findGroup(x.id)&&h('label',{class:'chat-join-reason'},'入群理由（至少 31 字，空格和标点不计）',reason),
       applicationClosed ? null : findGroup(x.id) ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openGroup(x.id) }, '你已经回到群里，进去看看')
         : x.req === 0 ? h('button', { class: 'btn btn-ghost', type: 'button', disabled: true }, '已申请，等管理员处理')
           : h('button', { class: 'btn btn-primary', type: 'button', onclick: async (e) => {
@@ -8275,18 +8279,19 @@ function goneView(x, { onBack } = {}) {
             b.disabled = true
             try {
               if(!acknowledge.checked)throw Error('请先勾选成年及内容知悉确认')
-              const joined = await api(`/chat/groups/${x.id}/join-req`, { method: 'POST',body:{adult_content_ack:true} })
+              if(reviewRequired&&(reason.value.match(/[\p{L}\p{N}]/gu)?.length??0)<=30)throw Error('请填写超过 30 字的入群理由，空格和标点不计')
+              const joined = await api(`/chat/groups/${x.id}/join-req`, { method: 'POST',body:{adult_content_ack:true,...(reviewRequired?{reason:reason.value}:{})} })
               if (joined?.joined) { toast('已加入群聊', 'ok'); await loadGroups(); openGroup(x.id); return }
               x.req = 0
               toast('已申请，管理员会收到提醒', 'ok')
               draw()
             } catch (err) { b.disabled = false; toast(err.message, 'err') }
-          } }, x.internal || x.kind === 'kick' && !x.idle ? '申请加入群聊' : '加入群聊'),
+          } }, reviewRequired||x.internal || x.kind === 'kick' && !x.idle ? '申请加入群聊' : '加入群聊'),
       x.req === 2 && !findGroup(x.id) && h('p', { class: 'muted sm' }, '上次申请没通过，过一会儿可以再申请'),
       h('div', { class: 'cg-acts' },
         x.autumn_invite && h('button',{type:'button',class:'btn btn-ghost',onclick:()=>openAutumnInvite(x.id)},'拉人进群'),
         onBack && h('button', { class: 'btn-text', type: 'button', onclick: onBack }, '返回'),
-        h('a', { class: 'btn-text', href: '/', 'data-link': '' }, '去看图'))))
+        h('a', { class: 'btn-text', href: '/gallery', 'data-link': '' }, '去看图'))))
   }
   draw()
   // 管理员同意了：群列表刷新后按钮变成「进去看看」
@@ -12658,7 +12663,7 @@ function chatGalleryDock(workspace) {
   panel.append(
     h('div', { class: 'gf-top' }, icon('image'), h('strong', null, '图廊'), freshBtn, h('span', { class: 'grow' }), optsBtn, closeBtn),
     tabs, tagRow, viewBar, undoBar, list,
-    h('div', { class: 'gf-foot' }, h('a', { href: '/', 'data-link': '' }, '去图廊'), hiddenLink, h('span', { class: 'grow' }), allRead))
+    h('div', { class: 'gf-foot' }, h('a', { href: '/gallery', 'data-link': '' }, '去图廊'), hiddenLink, h('span', { class: 'grow' }), allRead))
   function optsPanel() {
     const row = (label, kids) => h('div', { class: 'gf-opt' }, h('span', null, label), h('div', { class: 'gf-seg' }, kids))
     const seg = (key, val, text, now) => h('button', { type: 'button', class: now === val ? 'on' : '', 'aria-pressed': String(now === val), onclick: () => { gfSetPref(key, val); closePop(); apply(key) } }, text)
@@ -13449,7 +13454,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
   const current = () => S.modal?.groupView === viewToken && S.modal?.kind === 'group'
   const close = () => closeModal(false)
   panel.replaceChildren(h('div', { class: 'modal-loading' }, h('div', { class: 'spinner' })))
-  const admin = S.me?.chat_admin ?? CHAT.canManage
+  const admin = (g.id===1&&S.me?.owner)||(S.me?.chat_admin ?? CHAT.canManage)
   let d, mq = '', memberPage = 0, memberRequest = 0, memberSearchTimer
   let membersLoading = false, membersError = ''
   const load = (page) => {
@@ -13536,7 +13541,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
     const act = (u, ok, label, cls) => h('button', { class: `btn-text sm ${cls || ''}`, type: 'button', onclick: async e => {
       const button = e.currentTarget; button.disabled = true
       try {
-        await api(`/chat/groups/${g.id}/join-req/${u.id}`, { method: 'POST', body: { ok } })
+        await api(`/chat/groups/${g.id}/join-req/${g.id===1?u.review_key:u.id}`, { method: 'POST', body: { ok } })
         toast(ok ? `${u.username} 已加入群聊` : '已拒绝', 'ok')
         outs = {}
         await changed(); await loadOut()
@@ -13546,8 +13551,9 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
         h('button', { class: 'gp-face', type: 'button', 'data-pop': 'u' + u.username, onclick: (e) => userCard(u.username, e.currentTarget) }, framedAvatar(u, 32)),
         h('span', { class: 'gp-who' }, h('strong', null, u.name || u.username),
           h('span', { class: 'muted' }, '@' + u.username, u.kind === 'new' ? ` · ${fmtTime(u.created_at)}注册` : u.gone_at ? ` · ${fmtTime(u.gone_at)}` : ''),
-          u.req === 0 && h('span', { class: 'gp-req' }, `${u.kind === 'new' ? '首次申请' : '申请重新加入'} · ${fmtTime(u.req_at)}`)),
-        u.req === 0 ? [act(u, true, '同意'), act(u, false, '拒绝', 'danger')] : u.kind === 'new' ? h('span', { class: 'muted sm' }, u.req === 2 ? '申请已拒绝' : '尚未申请') : act(u, true, '拉回'))
+          u.req === 0 && h('span', { class: 'gp-req' }, `${u.kind === 'new' ? '首次申请' : '申请重新加入'} · ${fmtTime(u.req_at)}`),
+          u.reason&&h('span',{class:'gp-join-reason'},u.reason)),
+        u.req === 0 && (g.id!==1||u.review_key) ? [act(u, true, '同意'), act(u, false, '拒绝', 'danger')] : u.kind === 'new'||g.id===1 ? h('span', { class: 'muted sm' }, u.req === 2 ? '申请已拒绝' : '尚未申请') : act(u, true, '拉回'))
     const tabs = h('div', { class: 'gp-out-tabs', role: 'tablist', 'aria-label': '群外人员分组' }, OUT_KINDS.map(([k, label]) => {
       const n = k === 'req' ? reqN : outCounts?.[k]
       return h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === outKind), class: k === outKind ? 'on' : '', onclick: () => { outKind = k; outMoreError = ''; draw() } },
@@ -13699,7 +13705,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
       catch(err){toast(err.message,'err')}finally{button.disabled=false}
     }},'保存群名')))
     const avatarSec=admin&&groupAvatarField(g,()=>{if(current())draw()})
-    const add=!g.abyss&&(admin||g.autumn_invite)&&field('拉人进群',h('div',{class:'gp-inline'},picker.el,h('button',{class:'btn btn-primary sm',type:'button',onclick:async e=>{
+    const add=g.id!==1&&!g.abyss&&(admin||g.autumn_invite)&&field('拉人进群',h('div',{class:'gp-inline'},picker.el,h('button',{class:'btn btn-primary sm',type:'button',onclick:async e=>{
       const names=picker.value();if(!names.length)return toast('先搜索并选几个人')
       const button=e.currentTarget;button.disabled=true
       try{const r=await api(`/chat/groups/${g.id}/members`,{method:'POST',body:{usernames:names}});toast(`拉进 ${r.added} 人${r.missing.length?`，没找到：${r.missing.join('、')}`:''}`,r.added?'ok':'');await changed()}
@@ -14780,7 +14786,7 @@ function ldHeader() {
   LD.header.replaceChildren(
     h('div', { class: 'ld-h-in' },
       b('menu', '侧边栏', () => document.documentElement.classList.toggle('ld-side-open'), { class: 'ld-hb ld-burger' }),
-      h('a', { class: 'ld-logo', href: '/', onclick: (e) => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }) } },
+      h('a', { class: 'ld-logo', href: '/gallery', onclick: (e) => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }) } },
         h('span', { class: 'ld-logo-mark', html: LD_MARK }), h('span', { class: 'ld-logo-text' }, 'LINUX DO')),
       h('div', { class: 'ld-h-topic' }, h('strong', null, LD_TOPIC.title),
         h('span', { class: 'ld-cat sm' }, h('i', { style: { background: LD_TOPIC.color } }), LD_TOPIC.cat)),
@@ -15096,7 +15102,7 @@ const ROUTES = [
   [/^\/manor$/, () => renderManorRoute()],
   [/^\/novels(?:\/[-a-zA-Z0-9]+){0,2}$/, () => renderNovelRoute()],
   [/^\/nsfw(?:\/(?:new|settings|\d+))?$/, () => renderNsfw()],
-  [/^\/$/, () => renderWall({})],
+  [/^\/(?:gallery)?$/, () => renderWall({})],
   [/^\/series$/, () => renderSeries()],
   [/^\/s\/(.+)$/, (m) => renderWall({ series: decodeURIComponent(m[1]) })],
   [/^\/(puzzles|tools)$/, () => navigate('/', { replace: true })],
@@ -15114,6 +15120,7 @@ const ROUTES = [
 ]
 
 function navigate(path, { replace = false, state } = {}) {
+  path=path.replace(/^\/(?=$|[?#])/,'/gallery')
   // 点当前页面的链接（如「回到最新」、再点一次「图廊」）：重新从头显示
   if (!replace && path === location.pathname + location.search) { S.wallFresh = true; S.bgKey = null }
   history[replace ? 'replaceState' : 'pushState']({ ...state, inApp: true }, '', path)
@@ -15146,12 +15153,12 @@ function route() {
   const path = location.pathname
   const memeMatch = path.match(/^\/m\/(\d+)$/)
   if (memeMatch) {
-    if (!S.bgKey) renderPage('/', '')
+    if (!S.bgKey) renderPage('/gallery', '')
     if (S.modal?.memeId !== Number(memeMatch[1]) || S.modal?.kind !== 'meme') openMeme(Number(memeMatch[1]))
     return
   }
   closeModal(false)
-  if ((path === '/' || path === '/series') && !location.search) {
+  if ((path === '/gallery' || path === '/series') && !location.search) {
     const qs = new URLSearchParams(Object.entries(wallPrefs()).filter(([k, v]) => v && !(k === 'sort' && v === 'new'))).toString()
     if (qs) history.replaceState(history.state, '', path + '?' + qs)
   }
@@ -16241,12 +16248,12 @@ function nsfwHint(tries = 0) {
 
 // ---------- 启动 ----------
 
-// 表情、贴纸、图片走 Service Worker 缓存（Cache Storage），第二次起直接从本地读
+// Service Worker 负责推送，站内图片随请求校验登录。
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) navigator.serviceWorker.register('/sw.js').catch(() => {})
 // 只有首页的普通日期目录可在 /me 尚未返回时安全地并行取：请求自身仍带同一登录 Cookie。
 // 未看筛选、游客本地已看快照和热门列表有额外前置条件，继续走原路径。
 let START_DAYS = null
-if (location.pathname === '/' && !S.skin && !SEEN.local.size) {
+if (location.pathname === '/gallery' && !S.skin && !SEEN.local.size) {
   const p = new URLSearchParams(location.search)
   if (!location.search) for (const [k, v] of Object.entries(wallPrefs())) if (v && !(k === 'sort' && v === 'new')) p.set(k, v)
   if (p.get('unseen') !== '1' && p.get('sort') !== 'hot') {
@@ -16264,6 +16271,7 @@ async function bootApplication() {
     const me = await api('/me',{signal:AbortSignal.timeout(12000)})
     if(me.main_activation_required){location.replace('/activate');return}
     S.me = me.user
+    if(!S.me){location.replace('/');return}
     chatRealtime.syncUser()
     S.communityHubSync = me.community_hub_sync === true
     // 注册不满 30 天：只显示图廊、群聊、鱼鱼谷（服务端同样限制）
