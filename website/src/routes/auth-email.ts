@@ -88,7 +88,7 @@ authEmail.post('/api/auth/login',async c=>{
   }
   fail(401,'邮箱或密码不对')
  }
- if(user!.disabled||user!.kind!=='user')fail(403,'账号已停用，请联系管理员')
+ if(user!.disabled||user!.kind!=='user')fail(503,'服务暂时不可用','site_unavailable')
  const sid=randHex(),sidHash=await sha256(sid)
  const ok=await startEmailSession(c.env.DB,{id:user!.id,email,passwordHash:user!.hash!,sessionHash:sidHash,t,ua:c.req.header('user-agent')??'',ipHash:ip.slice(0,16)})
  if(!ok)fail(409,'账号状态已变更，请重新登录')

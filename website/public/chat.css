@@ -2506,6 +2506,9 @@ html[data-page-hidden="true"] :is(.gf-rail.gf-new,.gf-handle.gf-new) { animation
 .ca-list button{min-width:0;white-space:normal;text-align:left;overflow-wrap:anywhere}.ca-list small{font-size:11px;flex:none}.ca-rollcall-list li{justify-content:flex-start;align-items:flex-start}.ca-rollcall-list li b{color:var(--primary);font-variant-numeric:tabular-nums}.ca-rollcall-list li small{display:block;color:var(--text-2)}.ca-rollcall-list .mine{border-color:var(--primary)}
 .ca-result{padding:8px;border:1px solid var(--gr-line);border-radius:9px;background:var(--surface)}.ca-result>div{display:flex;justify-content:space-between;gap:8px}.ca-result progress{width:100%;height:7px;accent-color:var(--primary)}
 .ca-message{width:fit-content;max-width:min(420px,92%);margin:8px auto;display:grid;overflow:hidden;justify-items:stretch;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.ca-message-body{display:flex;gap:8px;padding:9px 12px;align-items:center;min-width:0}.ca-message-body small,.ca-message-body strong{display:block;overflow-wrap:anywhere}.ca-message-body small{color:var(--text-3)}.ca-message>button{border-radius:0;border-top:1px solid var(--line)}
+.chat-join-reason{display:grid;gap:6px;width:min(100%,420px);text-align:start}
+.chat-join-reason textarea{width:100%;resize:vertical}
+.gp-join-reason{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 .ca-gap{cursor:default}.ca-new-entry{animation:ca-join-in .32s ease-out}@keyframes ca-join-in{from{opacity:.7;transform:translateY(4px)}}
 @media(prefers-reduced-motion:reduce){.ca-new-entry{animation:none}}
 @media(max-width:760px){.cm-guess-bar>.cm-activity-open{flex:0 0 auto;gap:4px;padding-inline:6px!important}.cm-guess-bar>.cm-activity-open>span:not(.i){display:inline!important}}

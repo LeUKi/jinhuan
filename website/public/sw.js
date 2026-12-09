@@ -1,8 +1,3 @@
-// 只缓存图片类静态资源：表情、贴纸、壁纸、伪装图标。用户图片每次走服务端鉴权。
-// 页面、脚本、接口一律不碰，照常走网络，免得发版后用到旧代码
-const STATIC = 'jh-static-v1' // 表情 / 贴纸 / 壁纸：数量有限，全留着
-const STATIC_RE = /^\/(stickers|emoji|wallpapers|disguise)\/.+\.(png|jpe?g|gif|webp|svg|avif)$/i // packs.json 之类不缓存
-
 // 推送只带种类、计数和跳转地址，不含消息正文和发送者。和我有关的按群、私信按会话各占一条（同一条会被新的替换），
 // 普通群消息全站共用一条。图标角标用推送带来的数（没看过的 @我 / 回复我 + 私信未读）。
 const KINDS=new Set(['relevant','dm','group'])
@@ -73,28 +68,7 @@ self.addEventListener('pushsubscriptionchange',e=>{
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    const keep = new Set([STATIC])
-    for (const k of await caches.keys()) if (k.startsWith('jh-') && !keep.has(k)) await caches.delete(k)
+    for (const k of await caches.keys()) if (k.startsWith('jh-')) await caches.delete(k)
     await self.clients.claim()
-  })())
-})
-
-self.addEventListener('fetch', (e) => {
-  const req = e.request
-  if (req.method !== 'GET' || req.headers.has('range')) return // 视频拖进度条走网络
-  const url = new URL(req.url)
-  if (url.origin !== location.origin) return
-  if (!STATIC_RE.test(url.pathname)) return
-  e.respondWith((async () => {
-    const c = await caches.open(STATIC)
-    const hit = await c.match(req, { ignoreVary: true })
-    if (hit) return hit
-    const res = await fetch(req)
-    const type = res.headers.get('content-type') || ''
-    // 只存完整的图片（视频太大不存）
-    if (res.ok && res.status === 200 && type.startsWith('image/')) {
-      e.waitUntil(c.put(req, res.clone()).catch(() => {}))
-    }
-    return res
   })())
 })

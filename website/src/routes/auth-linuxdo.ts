@@ -8,6 +8,8 @@ import {needUser} from '../services/auth'
 import {authRequestGuard,requireAuthOpen,linuxdoBindingConfigured} from '../services/auth-gate'
 import {completeLinuxdo,type LinuxdoIntent,type LinuxdoProfile} from '../services/linuxdo'
 import {mergeAccountSnapshot,issueMergeConfirmation} from '../services/account-merge-token'
+import {siteUnavailable} from '../services/site-access'
+import {postLoginNext} from '../shared/navigation'
 
 const CONNECT='https://connect.linux.do'
 export const authLinuxdo=new Hono<Ctx>()
@@ -90,6 +92,7 @@ authLinuxdo.get('/auth/callback',async c=>{
   const sid=randHex(32)
   const result=await completeLinuxdo(c.env.DB,{tokenHash,intent,profile,now:now(),sessionHash:await sha256(sid),userAgent:c.req.header('user-agent')??'',ownerIds:(c.env.ADMIN_USER_IDS??'').split(',').filter(s=>/^-?\d+$/.test(s.trim())).map(Number)})
   if(result.status!=='ok'){
+    if(result.status==='disabled')return siteUnavailable(c)
     if(result.status==='identity-in-use'&&intent.intent==='bind'&&!profile.silenced){
       const merge=await issueMergeConfirmation(c.env.DB,{targetId:intent.userId,sessionHash:intent.sessionHash,
         provider:'linuxdo',subject:String(profile.id),oauthHash:tokenHash,now:now(),
@@ -102,7 +105,7 @@ authLinuxdo.get('/auth/callback',async c=>{
   if(bind)return c.redirect('/me/account?bound=linuxdo')
   deleteCookie(c,'inv',{path:'/'})
   setCookie(c,'sid',sid,{httpOnly:true,secure:c.req.url.startsWith('https:'),sameSite:'Lax',path:'/',maxAge:2592000})
-  return c.redirect(safeNext(intent.next))
+  return c.redirect(postLoginNext(intent.next))
   } catch {
     // 绑定失败回到账号页，避免错误恢复被转换成另一个账号的普通登录。
     console.warn('linuxdo_callback_unavailable')

@@ -59,7 +59,7 @@ try {
     const send=db.prepare("INSERT INTO chat_messages(group_id,user_id,body,created_at,updated_at) VALUES(?,?,'backfill',?,?)")
     for(let i=0;i<126;i++) send.run(gid,member,now-(1+i%14)*86400,now)
   }
-  applyChatRealtimeTestMigrations(db,263)
+  applyChatRealtimeTestMigrations(db,264)
   assert.equal(db.prepare('SELECT messages FROM site_activity_chat_totals WHERE user_id=?').get(member).messages,252)
   assert.equal(db.prepare('SELECT count(*) n FROM site_activity_login_days WHERE user_id=?').get(member).n,15)
   qualify(below,251);qualify(other,252);qualify(exceptional,252)
@@ -90,6 +90,19 @@ try {
     await delay(60)
   }
   const progress=(await api('/api/me/activity',member,200)).body.activity
+  for (const path of ['/','/gallery','/chat/1','/m/123','/img/example.webp','/touhou/sanae/index.html']) {
+    const blocked=await api(path,null,503)
+    assert.match(blocked.body.toString(),/503 Service Temporarily Unavailable/)
+    assert.match(blocked.headers.get('cache-control'),/no-store/)
+  }
+  await api('/',member,503)
+  await api('/gallery',member,200)
+  assert.deepEqual((await api('/api/me',null,200)).body,{user:null})
+  assert.equal((await api('/api/auth/config',null,200)).body.register_mode,'invite')
+  assert.equal((await api('/api/memes',null,503)).body.code,'site_unavailable')
+  assert.equal((await api('/api/internal/session-check',member,204)).body.length,0)
+  await api('/api/internal/session-check',null,401)
+  assert.match((await api('/login',null,200)).body.toString(),/\/assets\/app-[\w-]+\.js/)
   assert.deepEqual([progress.level,progress.login_days,progress.messages],[3,15,252])
   assert.equal((await api('/api/me/activity',below,200)).body.activity.level,2)
   const special=(await api('/api/me/activity',exceptional,200)).body.activity
@@ -98,7 +111,7 @@ try {
   assert.equal(groups.gone.find(g=>g.id===group).name,'地狱修罗')
   assert.equal(groups.gone.find(g=>g.id===100).activity_required,5)
   await api(root+'/messages',member,403)
-  await post(joinPath,null,401,{adult_content_ack:true})
+  await post(joinPath,null,503,{adult_content_ack:true})
   await post(joinPath,member,400,{})
   await post(joinPath,below,403,{adult_content_ack:true})
   await post(root+'/members',admin,403,{usernames:['abyss-fixture-'+below]})
@@ -119,7 +132,7 @@ try {
   image.set('file',new Blob([readFileSync(join(site,'public/chat-abyss/badge.webp'))],{type:'image/webp'}),'test.webp')
   const upload=(await post('/api/uploads',member,200,image)).body
   await post(root+'/messages',member,200,{body:'image',media:[{key:upload.key,w:144,h:129}]})
-  await api(upload.url,null,404)
+  await api(upload.url,null,503)
   await api(upload.url,other,404)
   assert.match((await api(upload.url,member,200)).headers.get('cache-control'),/no-store/)
   await post('/api/chat/messages/'+mid+'/favorite',member,403)
@@ -146,6 +159,27 @@ try {
   await post('/api/chat/groups/100/join-req',exceptional,404,{adult_content_ack:true})
   await post('/api/chat/groups/100/members',admin,200,{usernames:['abyss-fixture-'+member]})
 
+  const firstGroup='/api/chat/groups/1'
+  const requestPath=firstGroup+'/join-req'
+  db.prepare('INSERT INTO chat_join_reqs(group_id,user_id,status,created_at) VALUES(1,?,0,?)').run(below,now-60)
+  await post(firstGroup+'/members',admin,403,{usernames:['abyss-fixture-'+below]})
+  await post(requestPath,below,400,{adult_content_ack:true,reason:'字'.repeat(30)+' ，。'})
+  await post(requestPath,below,200,{adult_content_ack:true,reason:'字'.repeat(31)})
+  await api(firstGroup+'/messages',below,403)
+  const review=(await api(firstGroup+'/outside?view=membership&kind=req',admin,200)).body.users[0]
+  assert.equal(review.reason,'字'.repeat(31))
+  assert.match(review.review_key,/^[a-f\d]{32}$/)
+  assert.notEqual(review.id,below)
+  await post(requestPath+'/'+review.review_key,other,403,{ok:true})
+  const reviews=await Promise.all([200,409].map(async()=>fetch(address+requestPath+'/'+review.review_key,{method:'POST',
+    headers:{origin:address,cookie:tickets.get(admin),'content-type':'application/json'},body:JSON.stringify({ok:true})})))
+  assert.deepEqual(reviews.map(r=>r.status).sort(),[200,409])
+  await api(firstGroup+'/messages',below,200)
+  assert.equal(db.prepare('SELECT reason FROM chat_join_reqs WHERE group_id=1 AND user_id=?').get(below).reason,'字'.repeat(31))
+  db.prepare('UPDATE users SET disabled=1 WHERE id=?').run(exceptional)
+  await api('/gallery',exceptional,503)
+  db.prepare('UPDATE users SET disabled=0 WHERE id=?').run(exceptional)
+
   // Move the fixture room to the previous calendar slot and let normal HTTP clients race the reset.
   db.prepare('UPDATE abyss_chat SET day=?').run(day-1)
   db.prepare('UPDATE abyss_chat_visits SET last_day=?').run(day-1)
@@ -168,7 +202,7 @@ try {
 
   // Duplicate votes and a negative vote do not meet the threshold.
   for(const uid of [below,admin,owner]) {
-    for(const gid of [1,8]) db.prepare('INSERT INTO chat_members(group_id,user_id,joined_at) VALUES(?,?,?)').run(gid,uid,now-30*86400)
+    for(const gid of [1,8]) db.prepare('INSERT OR IGNORE INTO chat_members(group_id,user_id,joined_at) VALUES(?,?,?)').run(gid,uid,now-30*86400)
   }
   const ordinary='/api/chat/groups/8',exile=ordinary+'/exile'
   const targetMid=(await post(ordinary+'/messages',member,200,{body:'moderation fixture'})).body.message.id
