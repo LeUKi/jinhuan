@@ -12280,7 +12280,9 @@ app.delete("/api/comments/:id", async (c) => {
 });
 var CHAT_PAGE = 40;
 var CHAT_BODY_MAX = 2e3;
-var CHAT_FIELDS = `x.*, u.username, CASE WHEN x.system_kind='chat_bot' THEN COALESCE(u.nick,u.name) ELSE u.name END AS name, u.avatar, u.trust_level, u.is_admin, u.fancy, u.deco`;
+var CHAT_FIELDS = `x.*, u.username, CASE WHEN x.system_kind='chat_bot' THEN COALESCE(u.nick,u.name) ELSE u.name END AS name, u.avatar, u.trust_level, u.is_admin, u.fancy, u.deco,
+  (SELECT v.visits FROM abyss_chat a JOIN abyss_chat_visits v ON v.user_id=x.user_id
+    WHERE a.group_id=x.group_id AND a.day=(unixepoch()+28800)/86400) AS abyss_visits`;
 // BOT 空间的消息不进主消息流（src/services/chat-bot-space.ts）
 var CHAT_MAIN = mainStreamSql("x");
 var CHAT_SELECT = `SELECT ${CHAT_FIELDS}
@@ -12483,7 +12485,8 @@ async function decorateMsgsRaw(c, rows, shared) {
 				trust_level: m.trust_level ?? 0,
 				is_admin: !!m.is_admin,
 				fancy: isFancy(m),
-				deco: decoOf(m.deco)
+				deco: decoOf(m.deco),
+				...(m.abyss_visits ? { abyss_visits: m.abyss_visits } : {})
 			},
 			reply_to: r?.group_id === m.group_id ? refOf(r) : null,
 			reply_count: rc.get(m.id) ?? 0,

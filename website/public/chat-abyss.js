@@ -44,13 +44,12 @@ export function abyssApplication(h,api,room,{onBack,onJoin,token}) {
   const status=h('p',{class:'abyss-app-status',role:'status'},'正在检查入群资格…')
   const submit=h('button',{type:'button',class:'btn abyss-primary',disabled:true},'申请加入')
   const gate=h('dl',{class:'abyss-metrics'})
-  const stamp=abyssTitle(h,room.visits)
   const invite=h('p',{class:'abyss-invitation-status',role:'status',hidden:!token},'正在核对邀请…')
   let eligible=false
   const update=()=>{submit.disabled=!(eligible&&check.checked)}
   check.addEventListener('change',update)
   const root=h('div',{class:'abyss-apply'},
-    h('div',{class:'abyss-apply-banner'},h('h2',null,roomName),stamp),
+    h('div',{class:'abyss-apply-banner'},h('h2',null,roomName)),
     h('p',null,abyssJoinCopy),
     h('p',{class:'abyss-note'},'北京时间每天 00:00 清空。每人每天首次成功加入计一次。'),
     invite,gate,status,

@@ -6,7 +6,6 @@ import {now} from '../lib/time'
 import {needUser} from './auth'
 import {activityDay,activityDayStart,baseActivity,markActivityToday,requireActivity} from './site-activity'
 
-const ILLUSTRATIONS=['gate','river','temple'] as const
 export const abyssUploadDay = (key:string) => /^h\/(\d+)\/[a-f0-9]{24}\.[a-z0-9]{1,8}$/.exec(key)?.[1]
 type Room = {group_id:number;day:number;open_apply:number}
 type Visit = {visits:number;last_day:number}
@@ -15,8 +14,7 @@ export const abyssVisit = (db:D1Database,uid:number) => db.prepare('SELECT visit
 const protectedRoom = `SELECT group_id FROM abyss_chat WHERE day<?1`
 
 export function abyssRoomView(room:Room,visits:number) {
-  return {id:room.group_id,day:room.day,resets_at:activityDayStart(room.day+1),
-    background:ILLUSTRATIONS[room.day % ILLUSTRATIONS.length],visits}
+  return {id:room.group_id,day:room.day,resets_at:activityDayStart(room.day+1),visits}
 }
 
 export async function advanceAbyss(db:D1Database,time=now()) {

@@ -11070,7 +11070,9 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     if (!restoring && !keepReplyPosition) closeHist()
     const job = { commandId: chatCommandId(), body, reply: st.reply, tray: !only && att.items.length ? att : null, done: false, tries: 0 }
     const anonMe = findGroup(g.id)?.anon, role = anonMe?.active && !S.me.owner ? anonMe.identity || { name: '鱼友', avatar: null, anon: { name: '鱼友', generic: true } } : null
-    const fake = { id: 0, user: role ? { id: S.me.id, username: role.name, name: role.name, avatar: role.avatar, anon: { ...role.anon, self: true } } : { id: S.me.id, username: S.me.username, name: S.me.name, avatar: S.me.avatar, is_admin: S.me.is_admin, fancy: S.me.fancy },
+    const fake = { id: 0, user: role ? { id: S.me.id, username: role.name, name: role.name, avatar: role.avatar, anon: { ...role.anon, self: true } } : {
+      id: S.me.id, username: S.me.username, name: S.me.name, avatar: S.me.avatar, is_admin: S.me.is_admin, fancy: S.me.fancy,
+      ...(g.abyss ? { abyss_visits: g.abyss.visits } : {}) },
       body, media: job.tray ? att.local() : null, created_at: Date.now() / 1000, reactions: [], mine: true,
       reply_to: job.reply ? { id: job.reply.id, username: job.reply.user.username, name: job.reply.user.name, avatar: job.reply.user.avatar,
         anon: job.reply.user.anon, deco: job.reply.user.deco, me: job.reply.mine,
@@ -11219,8 +11221,8 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
           closePop();att.add([new File([blob],`表情-${item.message_id}-${item.index}.${blob.type.split('/')[1]}`,{type:blob.type})]);ta.focus({preventScroll:true})
         }}), { key, cls: 'pop-stk', up: true }), { 'data-pop': key }),
         tb('image', '发图片 / 视频', () => att.pick()),
-        tb('bookmark', '消息收藏', e => favoriteBoard(e.currentTarget.closest('.cm-compose')||e.currentTarget).catch(e=>toast(e.message,'err'))),
-        tb('redpack', '发红包', (e) => redpackDialog(e.currentTarget.getClientRects().length ? e.currentTarget : compose.querySelector('.cm-mobile-more'), { group: g, actionTicket, onSent: (saved, ticket) => {
+        !g.abyss && tb('bookmark', '消息收藏', e => favoriteBoard(e.currentTarget.closest('.cm-compose')||e.currentTarget).catch(e=>toast(e.message,'err'))),
+        !g.abyss && tb('redpack', '发红包', (e) => redpackDialog(e.currentTarget.getClientRects().length ? e.currentTarget : compose.querySelector('.cm-mobile-more'), { group: g, actionTicket, onSent: (saved, ticket) => {
           if (!active() || (ticket && ticket.listRevision !== listRevision)) return
           const message = latestMessage(saved, null, ticket?.deliveryRevision)
           const follow = st.stick && !st.followPaused && nearBottom() && !histEl, fromHistory=!!histEl||!!st.after
@@ -11244,10 +11246,9 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
     const extras = [...bar.querySelectorAll('button')].filter(b => ['发红包', '群红包袋', '称号抽奖', '发文件（20MB 以内）'].includes(b.title))
     extras.forEach(b => b.classList.add('cm-secondary'))
     bar.querySelector('[data-pop="cmrange"]')?.classList.add('desktop-only')
-    const more = tb('more', '更多聊天操作', e => openPop(e.currentTarget,
+    if (extras.length) bar.insertBefore(tb('more', '更多聊天操作', e => openPop(e.currentTarget,
       h('div', { class: 'menu-list' }, extras.map(b => h('button', { class: 'menu-item', type: 'button', onclick: () => { closePop(); b.click() } }, b.title))),
-      { key: 'cm-more' + g.id, up: true }), { class: 'cm-ibtn cm-mobile-more' })
-    bar.insertBefore(more, sendBtn)
+      { key: 'cm-more' + g.id, up: true }), { class: 'cm-ibtn cm-mobile-more' }), sendBtn)
   }
 
   function quoteMsg(m) {
@@ -11992,7 +11993,8 @@ function chatMsg(m, { cont, pane, pending } = {}) {
   h('div', { class: 'cm-side' }, cont ? h('time', null, clock(m.created_at)) : face),
   h('div', { class: 'cm-main' },
     !cont && h('div', { class: 'cm-head' },
-      compactIdentity(m.user, 'chat', uName('button', m.user, { class: 'cm-name', type: 'button', title: canAt ? `@${pubName(m.user)}` : who, 'data-pop': 'u' + m.user.username, onclick: at }, who, 'chat')[0]),
+      compactIdentity(m.user, 'chat', uName('button', m.user, { class: 'cm-name', type: 'button', title: canAt ? `@${pubName(m.user)}` : who, 'data-pop': 'u' + m.user.username, onclick: at }, who, 'chat')[0],
+        abyssTitle(h,m.user.abyss_visits)),
       botMessage && h('span', { class: 'role-tag' }, '机器人'),
       m.user.anon?.owner && h('span', { class: 'role-tag anon-tag', title: '群友看到的身份：' + m.user.anon.series_name }, m.user.anon.name),
       m.anon_at && m.user.anon === null && !botMessage && m.user.id > -1e12 && h('span', { class: 'role-tag anon-tag real', title: '没开匿名' }, '实名'),
@@ -13094,8 +13096,6 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
   onPageLeave(pane.destroy)
   body.replaceChildren(chatHead(g, { back: () => navigate('/chat?list=1'), pane }), pane.el)
   if(g.abyss){
-    pane.el.classList.add('abyss-chat-pane')
-    pane.el.dataset.abyssBackground=g.abyss.background
     let resetTimer
     const checkDay=()=>{
       clearTimeout(resetTimer)
@@ -13244,21 +13244,21 @@ const dmNotifyControl = (cls = 'btn-icon ghost') => ({ toggle }) => {
   return btn
 }
 function chatHead(g, { back, pane } = {}) {
-  return h('header', { class: 'chat-head'+(g.abyss?' chat-head--abyss':'') },
+  return h('header', { class: 'chat-head' },
     back && h('button', { class: 'btn-icon ghost chat-back', 'aria-label': '返回', onclick: back }, icon('chevL')),
     groupAvatarOf(g, 34),
     h('span', { class: 'chat-head-title' },
       h('span', { class: 'chat-head-name' }, h('strong', { title:g.name }, g.name),
-        !g.abyss && memberCount(g, (x) => Number.isFinite(x.online) ? `${x.online} 人在线` : '', 'chat-inline-online')),
-      g.abyss ? abyssTitle(h,g.abyss.visits) : memberCount(g, (x) => h('span', null, `${x.members} 人`,
+        memberCount(g, (x) => Number.isFinite(x.online) ? `${x.online} 人在线` : '', 'chat-inline-online')),
+      memberCount(g, (x) => h('span', null, `${x.members} 人`,
         h('span', { class: 'chat-members-extra' }, `${x.online ? ` · ${x.online} 人在线` : ''}${x.is_default && innerWidth>640 ? ' · 自愿加入' : ''}`)))),
     pane && h('button', { class: 'btn-icon ghost', title: '搜索聊天记录', 'aria-label': '搜索聊天记录', onclick: () => pane.search() }, icon('search')),
     h('a', { class: 'btn-icon ghost chat-dm-shortcut', href: '/dm', 'data-link': true, title: '私信', 'aria-label': '私信', 'data-conversation-kind':'dm' }, icon('chat'),dmBadge()),
     pane && !g.abyss && h('button', { class: 'btn-icon ghost', title: '弹出小窗', 'aria-label': '弹出小窗', onclick: () => chatPopout(g) }, icon('popout')),
-    g.abyss && h('button',{class:'btn btn-ghost sm chat-abyss-invite',type:'button','aria-label':'邀请进入地狱修罗',onclick:()=>{
+    g.abyss && h('button',{class:'btn-icon ghost',type:'button',title:'邀请进入地狱修罗','aria-label':'邀请进入地狱修罗',onclick:()=>{
       const panel=abyssModal('邀请进入地狱修罗','abyss-share-modal')
       abyssShareDialog(panel,{h,api,groups:CHAT.groups,gid:g.id,toast,close:()=>closeModal()})
-    }},icon('link','i tiny'),h('span',{class:'lbl'},'邀请')),
+    }},icon('link')),
     groupNotifyButton(g),
     h('button', { class: 'btn btn-ghost sm chat-members', 'aria-label':CHAT.canManage ? '群管理' : '群设置',title:CHAT.canManage ? '群管理：成员、群资料、移出名单、偏好' : '群设置：成员、提醒、图片大小',onclick: () => groupPanel(g) }, icon('gear', 'i tiny'), h('span',{class:'lbl'},CHAT.canManage ? '群管理' : '群设置'),
       CHAT.canManage && findGroup(g.id)?.reqs > 0 && h('i', { class: 'chat-badge', title: '有人申请加入群聊' }, findGroup(g.id).reqs)))
