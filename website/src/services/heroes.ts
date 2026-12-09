@@ -5,7 +5,7 @@ import { EDITIONS, EDITION_LABEL, visiblePortrait, type Edition } from './draw-p
 
 // 先按英雄殿公布的概率确定版位。新增套卡不会改变各版位的出现概率。
 export const HERO_RATES: Record<Edition,number> = {n:43,r:28,sr:16,ssr:8,ur:4,special:1}
-const UNIT_COST=2
+const UNIT_COST=1000
 const THRESHOLDS={sr:10,ur:20,special:50}
 const unspent = "NOT EXISTS(SELECT 1 FROM heroes_spent_cards spent WHERE spent.card_id=h.id)"
 const uniformRoll=()=>crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000
@@ -188,11 +188,11 @@ async function transact(db:D1Database,statements:D1PreparedStatement[]) {
     throw e
   }
 }
-export async function drawHero(db:D1Database,uid:number,requestId:string,time:number,set:string|null,count:1|10,confirmed:unknown,random=uniformRoll) {
+export async function drawHero(db:D1Database,uid:number,requestId:string,time:number,set:string|null,count:1|10,shownCost:unknown,random=uniformRoll) {
   const fingerprint=JSON.stringify(['draw',count,set]),cost=UNIT_COST*count
   const prior=await receipt(db,uid,requestId)
   if(prior) return presentReceipt(db,uid,prior,fingerprint,true)
-  if(confirmed!==cost) return fail(409,`请确认本次召唤支付 ${cost} D币`,'hero_price_confirmation')
+  if(shownCost!==cost) return fail(409,`当前召唤价格为 ${cost} D币，请按页面新价格重新召唤`,'hero_price_confirmation')
   await farmWallet(db,uid,time)
   for(let retry=0;retry<12;retry++) {
     const state=await heroEconomy(db,uid),action=crypto.randomUUID()

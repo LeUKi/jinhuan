@@ -1,6 +1,7 @@
 const PITY = [['sr','史诗'],['ur','炫彩'],['special','神圣']]
 const SESSION = 'heroes.summon.pending.'
 const strength = ['n','r','sr','ssr','ur','special']
+const formatCoins = new Intl.NumberFormat('zh-CN')
 
 function readPending(uid) {
   try {
@@ -35,7 +36,6 @@ export function mountHeroSummon({h,api,get,user,sets,home,content,button,selectF
   let busy=false, result=null, room=null, bonus=[]
   const labels=Object.fromEntries(tiers)
   const options=[['','全部故事'],...sets.map(s=>[s.set_key,s.name+' · '+s.label])]
-  const optionsText=()=>options.find(([key])=>key===chosen)?.[1] || '已收起的故事'
   const getRoom=()=>get('/heroes/room').then(roomProgress).catch(()=>null)
   const initialRoom=getRoom().then(value=>{room=value;return value})
   let revision=0
@@ -43,7 +43,6 @@ export function mountHeroSummon({h,api,get,user,sets,home,content,button,selectF
   const unitCost=()=>home.economy.unit_cost
   const expense=()=>wish?.cost ?? unitCost()*count
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
-  const dismiss=(dialog)=>{if(dialog.open)dialog.close()}
 
   function progress(){
     const economy=home.economy
@@ -78,15 +77,15 @@ export function mountHeroSummon({h,api,get,user,sets,home,content,button,selectF
     selector.querySelector('select').disabled=busy||!!wish
     const counts=h('div',{class:'hs-quantities',role:'group','aria-label':'召唤数量'},[1,10].map(n=>h('button',{
       type:'button','aria-pressed':String(n===count),disabled:busy||!!wish,onclick:()=>{count=n;render()}},
-      h('b',null,n===1?'单抽':'十连'),h('small',null,(unitCost()*n)+' D币'))))
+      h('b',null,n===1?'单抽':'十连'),h('small',null,formatCoins.format(unitCost()*n)+' D币'))))
     const price=expense(),low=econ.balance<price
-    let caption=busy?'正在开封…':legacy()?'查询上次免费召唤':wish?'重试本次召唤':'召唤'+(count===1?'一张':'十张')+' · '+price+' D币'
-    const summon=button(caption,()=>wish?draw():confirmPayment(),'hh-primary hh-summon-button')
+    const caption=busy?'正在开封…':legacy()?'查询上次免费召唤':wish?'重试本次召唤':'召唤'+(count===1?'一张':'十张')+' · '+formatCoins.format(price)+' D币'
+    const summon=button(caption,startDraw,'hh-primary hh-summon-button')
     summon.disabled=busy||(!wish&&(low||!sets.length))
-    text.append(selector,counts,h('p',{class:'hs-wallet'},'我的余额 ',h('strong',null,econ.balance+' D币')),
+    text.append(selector,counts,h('p',{class:'hs-wallet'},'我的余额 ',h('strong',null,formatCoins.format(econ.balance)+' D币')),
       h('div',{class:'hh-summon-actions'},summon,result&&button('查看本次结果',()=>reveal(result,true))))
     if(message)text.append(h('p',{class:'hh-note',role:'alert'},message))
-    else if(!wish&&low)text.append(h('p',{class:'hh-note',role:'status'},'余额不足，还差 '+(price-econ.balance)+' D币。'))
+    else if(!wish&&low)text.append(h('p',{class:'hh-note',role:'status'},'余额不足，还差 '+formatCoins.format(price-econ.balance)+' D币。'))
     else if(!sets.length)text.append(h('p',{class:'hh-note',role:'status'},'当前暂无开放的英雄故事。'))
     else if(legacy())text.append(h('p',{class:'hh-note'},'本次只查询旧记录，不会扣费。'))
     const rules=h('details',{class:'hh-rules'},h('summary',null,'召唤规则与概率'),
@@ -98,21 +97,15 @@ export function mountHeroSummon({h,api,get,user,sets,home,content,button,selectF
     const roomReward=reward();if(roomReward)content.append(roomReward)
   }
 
-  function confirmPayment(){
-    if(busy||wish)return
+  function startDraw(){
+    if(busy)return
+    if(wish){void draw();return}
     const price=expense()
-    const d=makeDialog('确认召唤','hs-confirm')
-    const pay=button('确认支付 '+price+' D币',async()=>{
-      if(busy||wish)return
-      // Keep the same request and exact price if the response is lost or this tab reloads.
-      wish={id:newRequestId(),set:chosen,count,cost:price,room:null}
-      storePending(user.id,wish)
-      dismiss(d);void draw(true)
-    },'hh-primary')
-    d.append(h('div',{class:'hs-dialog-body'},h('h2',null,'确认召唤'),h('p',null,optionsText()+' · '+(count===1?'单抽':'十连')),
-      h('dl',{class:'hs-cost'},h('div',null,h('dt',null,'本次支付'),h('dd',null,price+' D币')),
-        h('div',null,h('dt',null,'余额变化'),h('dd',null,home.economy.balance+' → '+(home.economy.balance-price)+' D币'))),
-      h('div',{class:'hh-reader-actions'},button('取消',()=>dismiss(d)),pay)))
+    if(home.economy.balance<price||!sets.length)return
+    // Keep the displayed price and request ID together across retries.
+    wish={id:newRequestId(),set:chosen,count,cost:price,room:null}
+    storePending(user.id,wish)
+    void draw(true)
   }
 
   async function draw(confirmed=false){
@@ -163,7 +156,7 @@ export function mountHeroSummon({h,api,get,user,sets,home,content,button,selectF
     const body=h('div',{class:'hs-receipt-body'});d.append(body)
     let index=0,all=overview||(cards.length>1&&reduced()),sealed=!all&&!reduced()
     const title=card=>card.pity_floor ? labels[card.pity_floor]+'保底'+(card.pity_upgraded?' · 升阶':'') : ''
-    const summary=()=>h('p',{class:'hs-receipt-summary'},(receipt.replayed?'已确认原记录 · ':'')+'本次 '+receipt.cost+' D币 · 余额 '+receipt.balance+' D币'+(receipt.unavailable?' · '+receipt.unavailable+' 张已收起':''))
+    const summary=()=>h('p',{class:'hs-receipt-summary'},(receipt.replayed?'已确认原记录 · ':'')+'本次 '+formatCoins.format(receipt.cost)+' D币 · 余额 '+formatCoins.format(receipt.balance)+' D币'+(receipt.unavailable?' · '+receipt.unavailable+' 张已收起':''))
     const previous=()=>{index=Math.max(0,index-1);sealed=false;paint()}
     const next=()=>{index++;sealed=false;paint()}
     function paint(){

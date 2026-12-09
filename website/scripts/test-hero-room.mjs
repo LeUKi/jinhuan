@@ -54,7 +54,7 @@ try {
   seedCard(original,uid);seedCard(foreign,other)
   for(const f of files.filter(f=>f>='0254'))db.exec(migrations(f))
   db.exec(migrations('0254_hero_rooms.sql'))
-  db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,200,0)').run(uid)
+  db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,10000,0)').run(uid)
   const listener=createServer().listen(0,'127.0.0.1')
   await once(listener,'listening');const port=listener.address().port;await new Promise(done=>listener.close(done))
   origin='http://127.0.0.1:'+port
@@ -85,7 +85,7 @@ try {
   assert.equal(pick(await frame(original)).card.id,original)
   await furniture('frame',null,409)
   await api('recycle',409,{method:'POST',body:{request_id:randomUUID(),card_ids:[original]}})
-  const drawReq={request_id:randomUUID(),count:10,confirmed_cost:20}
+  const drawReq={request_id:randomUUID(),count:10,confirmed_cost:10000}
   await api('draw',200,{method:'POST',body:drawReq})
   await api('draw',200,{method:'POST',body:drawReq})
   const upgraded=await api('room',200)

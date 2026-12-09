@@ -69,7 +69,8 @@ async function api(path,uid,expected,{method='GET',body,from=origin}={}) {
   }
   return res.json()
 }
-const summon=(uid,request_id,set_key,expected=200)=>api('draw',uid,expected,{method:'POST',body:{request_id,set_key,count:1,confirmed_cost:2}})
+const unit=1000
+const summon=(uid,request_id,set_key,expected=200)=>api('draw',uid,expected,{method:'POST',body:{request_id,set_key,count:1,confirmed_cost:unit}})
 
 try {
   db.exec(readFileSync(join(site,'schema.sql'),'utf8'))
@@ -85,7 +86,7 @@ try {
   }
   db.exec(upgrade)
   db.exec(upgrade)
-  for(const uid of [owner,other,second]) db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,500,0)').run(uid)
+  for(const uid of [owner,other,second]) db.prepare('INSERT INTO coin52_wallets(user_id,balance,updated_at) VALUES(?,?,0)').run(uid,50*unit)
   const oldHolders=db.prepare('SELECT * FROM heroes_cards ORDER BY id').all()
   const oldWallets=db.prepare('SELECT * FROM coin52_wallets ORDER BY user_id').all()
   for(const f of readdirSync(join(site,'migrations')).filter(f=>f>='0253').sort()) db.exec(migration(f))
@@ -127,7 +128,7 @@ try {
   assert.deepEqual(cycle.cast,['river','stone'])
   assert.equal(cycle.scenes[0].counterpoint,'Second view')
   assert.deepEqual(home,{owned_count:1,favorite_count:1,set_count:2,edition_count:12,rates,
-    economy:{unit_cost:2,balance:500,total_draws:0,pity:{sr:0,ur:0,special:0},thresholds:{sr:10,ur:20,special:50}}})
+    economy:{unit_cost:unit,balance:50*unit,total_draws:0,pity:{sr:0,ur:0,special:0},thresholds:{sr:10,ur:20,special:50}}})
   const catalog=(await api('catalog',owner,200)).sets
   assert.deepEqual(catalog[0].editions.map(e=>e.edition),editions)
   assert.equal(catalog[0].editions.at(-1).best_card_id,oldId)
@@ -168,10 +169,10 @@ try {
   assert.deepEqual([0,.429999,.43,.709999,.71,.869999,.87,.949999,.95,.989999,.99,.999999].map(r=>svc.heroEdition(()=>r)),
     ['n','n','r','r','sr','sr','ssr','ssr','ur','ur','special','special'])
   d1=new D1Database(dbPath)
-  const reserve=await svc.drawHero(d1,second,randomUUID(),12345,'stone',1,2,()=>0)
-  const missing=await svc.drawHero(d1,second,randomUUID(),12345,null,1,2,()=>0)
+  const reserve=await svc.drawHero(d1,second,randomUUID(),12345,'stone',1,unit,()=>0)
+  const missing=await svc.drawHero(d1,second,randomUUID(),12345,null,1,unit,()=>0)
   assert.deepEqual([reserve.card.set_key,missing.card.set_key],['stone','river'])
-  assert.ok(['river','stone'].includes((await svc.drawHero(d1,second,randomUUID(),12345,null,1,2,()=>0)).card.set_key))
+  assert.ok(['river','stone'].includes((await svc.drawHero(d1,second,randomUUID(),12345,null,1,unit,()=>0)).card.set_key))
   assert.equal(oldSnapshot(),unchanged,'hero traffic changed previous game data')
   await testHeroEconomy({db,d1,api,svc,owner,other,subject,second,seedUser})
 
