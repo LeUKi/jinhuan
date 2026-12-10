@@ -15261,6 +15261,9 @@ function navigate(path, { replace = false, state } = {}) {
 }
 
 function route() {
+  // 登录状态还没读回来（bootApplication 还在等 /me）：先不渲染。这时渲染会按没登录来画，比如群聊页是一张「前往登录」的卡片，
+  // 等登录状态回来，地址没变也不会重画。启动完成时会按当前地址渲染一次，中途的前进后退、点导航只改了地址，不会丢。
+  if (!S.booted) return
   window.dispatchEvent(new Event('jh:route'))
   // 推送和提醒里的消息直达：/chat/群号?m=消息号，首屏加载完跳到那条
   const pushMsg = location.pathname.match(/^\/chat\/(\d+)$/) && Number(new URLSearchParams(location.search).get('m'))
@@ -16445,6 +16448,7 @@ async function bootApplication() {
   applyLook()
   applySiteTheme()
   renderActions()
+  S.booted = true
   route()
   loadNotices()
   if (fishPrefs().open && FISH_OK() && !S.skin) fishResume()
