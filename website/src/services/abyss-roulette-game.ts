@@ -42,8 +42,8 @@ function refill(b: Board, rng: Random) {
   b.round++
   const life=maxHp(b.round)
   const live=b.round*3
-  b.hp=[life,life]
-  // 实弹增长快于血量，避免双方分摊伤害后每轮满血、永远无人出局。
+  b.hp=b.round===1?[3,3]:[Math.min(life,b.hp[0]+1),Math.min(life,b.hp[1]+1)]
+  // 后续实弹逐轮增加，保留此前伤势，每名玩家只回复一点生命。
   b.deck = [...Array<boolean>(live).fill(true),...Array<boolean>(life).fill(false)]
   for (let i = b.deck.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1))
@@ -57,7 +57,7 @@ function refill(b: Board, rng: Random) {
       hand.push(cards[Math.floor(rng() * cards.length)])
     }
   }
-  record(b, null, '第 ' + b.round + ' 轮开始，双方恢复至 '+life+' 点生命，'+live+' 枚咒印、'+life+' 枚空印。')
+  record(b, null, '第 ' + b.round + ' 轮开始，'+(b.round===1?'双方各 3 点生命':'双方各回复 1 点生命，上限 '+life+' 点')+'，'+live+' 枚咒印、'+life+' 枚空印。')
 }
 
 export function startBoard(rng: Random = random): Board {

@@ -39,7 +39,7 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
   chat.append(h('h3',null,'观战席'),messages,composer)
   const controls=h('fieldset',{class:'roulette-controls'},navigation,content,chat)
   const rules=h('details',{class:'roulette-rules'},h('summary',null,'玩法与道具'),
-    h('p',null,'第一轮双方各有 3 点生命，三枚咒印、三枚空印。弹舱用完后开启新一轮，双方血量重置并增加 1 点。后续每轮增加三枚咒印和一枚空印：第二轮 4 点血、六实四空，第三轮 5 点血、九实五空，之后依次递增。印记顺序随机。咒印扣目标 1 点生命；选自己遇到空印能继续行动。'),
+    h('p',null,'第一轮双方各有 3 点生命，三枚咒印、三枚空印。弹舱用完后开启新一轮，在各自剩余血量上回复 1 点，血量上限也增加 1 点，不会自动回满。例如第一轮剩 1 血，第二轮为 2/4 血。后续每轮增加三枚咒印和一枚空印：第二轮六实四空，第三轮九实五空，之后依次递增。印记顺序随机。咒印扣目标 1 点生命；选自己遇到空印能继续行动。'),
     h('p',null,'同一回合使用道具不限次数，开局发三张，换盘补两张，最多持有四张。封印与契约仍按各自规则限制行动。每人只能暗置一张陷阱，有效期为对手的两个回合。'),
     h('dl',null,Object.values(cards).map(([name,help])=>h('div',null,h('dt',null,name),h('dd',null,help)))),
     h('p',null,'封印生效后、第一次出手前，可以交出两张窥镜抵消自己的连击义务。'),

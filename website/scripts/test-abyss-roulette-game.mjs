@@ -177,7 +177,7 @@ for(const redeem of [false,true]) {
     b.hp=[1,2];b.deck=[false]
     act(b,0,'self')
     assert.equal(b.round,round)
-    assert.deepEqual(b.hp,[round+2,round+2],'new round restores both players to the new limit')
+    assert.deepEqual(b.hp,[2,3],'new round adds one health to each remaining total, preserving injuries')
     assert.equal(b.deck.filter(Boolean).length,round*3)
     assert.equal(b.deck.filter(x=>!x).length,round+2)
     assert.equal(boardView(b,null).maxHp,round+2)
@@ -190,10 +190,19 @@ for(const redeem of [false,true]) {
   assert.equal(play(b,0,'heal'),false,'healing uses the current round limit')
 }
 {
+  const b=fixture([],[])
+  b.hp=[1,3];b.deck=[false]
+  act(b,0,'self')
+  assert.deepEqual(b.hp,[2,4])
+  b.deck=[false]
+  act(b,0,'self')
+  assert.deepEqual(b.hp,[3,5],'unhurt next round also adds only one, never erasing the existing gap')
+}
+{
   const b=fixture(['double','eject'],[])
   b.hp=[1,2];b.deck=[false]
   act(b,0,'double');act(b,0,'eject')
-  assert.deepEqual(b.hp,[4,4])
+  assert.deepEqual(b.hp,[2,3],'ejecting the last shell only restores one health')
   assert.equal(b.deck.length,10)
   assert.deepEqual(b.doubleDamage,[true,false])
   assert.deepEqual(b.skipTurns,[1,0],'reloading cannot erase a boost penalty')
@@ -278,7 +287,7 @@ for(const action of ['seal','steal']) {
   act(b,0,'steal');assert.deepEqual(b.hands[0],[]);assert.equal(b.hands[1].length,4)
 }
 console.log('Passed seven-card mechanics, no private-card leaks, hand and health costs, no reward recursion, public wagers, traps, damage reduction and debt contracts.')
-console.log('Passed private readings, public traps, contracts, unlimited items, double damage/skips, legacy boards, increasing full-health rounds, balanced larger chambers and dynamic healing caps.')
+console.log('Passed private readings, public traps, contracts, unlimited items, double damage/skips, legacy boards, one-health recovery per round, larger chambers and dynamic healing caps.')
 
 // Swap seats for each seed. The deal, simulated hidden worlds, and opponent decisions use separate streams.
 function benchmark(label, opponent, pairs) {
