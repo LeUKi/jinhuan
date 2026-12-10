@@ -21,7 +21,7 @@ const busySQL = 'EXISTS(SELECT 1 FROM abyss_roulette_seats WHERE user_id=?2)'
 type Match = {
   id:string; group_id:number; mode:'pc'|'pvp'; status:'playing'|'waiting'|'finished'|'closed'
   host:number; guest:number|null; host_name:string; guest_name:string|null
-  board:string|null; version:number; winner:Seat|null; created_at:number; finished_at:number|null; expires_at:number
+  turn_deadline:number; board:string|null; version:number; winner:Seat|null; created_at:number; finished_at:number|null; expires_at:number
 }
 type Entry = {origin:number|null}
 type Room = {gid:number; user:User; db:D1Database; hell:boolean; abyssId:number; entry:Entry|null; since:number; manager:boolean}
@@ -76,7 +76,7 @@ async function match(r:Room,id:string) {
 
 function summary(m:Match,uid:number) {
   return {id:m.id,mode:m.mode,status:m.status,names:[m.host_name,m.guest_name],seat:seat(m,uid),
-    winner:m.winner,expires_at:m.expires_at}
+    winner:m.winner,expires_at:m.expires_at,turn_deadline:m.turn_deadline}
 }
 
 function reward(r:Pick<Room,'user'|'db'>) {
@@ -200,7 +200,9 @@ roulette.post(base+'/tables',async c=>{
     WHERE (${openSQL}) AND ${eligibleSQL} AND NOT ${busySQL}`)
     .bind(r.gid,r.user.id,id,b.mode,name,origin,board?'地狱守门人':null,board?JSON.stringify(board):null,b.accept_retry===true?1:0)
   const [created]=await r.db.batch(board?[insert,r.db.prepare(`UPDATE abyss_roulette_matches SET status='playing'
-    WHERE id=? AND group_id=? AND host=? AND mode='pc' AND status='waiting'`).bind(id,r.gid,r.user.id)]:[insert])
+    WHERE id=? AND group_id=? AND host=? AND mode='pc' AND status='waiting'`).bind(id,r.gid,r.user.id),
+    r.db.prepare(`UPDATE abyss_roulette_matches SET status='finished',winner=json_extract(board,'$.winner'),finished_at=unixepoch()
+      WHERE id=? AND host=? AND status='playing' AND json_extract(board,'$.winner') IS NOT NULL`).bind(id,r.user.id)]:[insert])
   if (!created.meta.changes) {
     const replay=await r.db.prepare(`SELECT 1 FROM abyss_roulette_matches WHERE id=? AND group_id=? AND host=? AND mode=? AND day=${daySQL}`)
       .bind(id,r.gid,r.user.id,b.mode).first()
@@ -271,9 +273,10 @@ roulette.post(base+'/tables/:id/move',async c=>{
   if (m.mode==='pc') finishComputerTurn(board)
   const final=board.winner!==null
   const res=await r.db.prepare(`UPDATE abyss_roulette_matches SET board=?1,version=version+1,status=?2,
-    winner=?3,finished_at=CASE WHEN ?4 THEN unixepoch() END,expires_at=unixepoch()+600
+    winner=?3,finished_at=CASE WHEN ?4 THEN unixepoch() END,expires_at=unixepoch()+600,
+    turn_deadline=CASE WHEN COALESCE(json_extract(board,'$.turnSerial'),0)<>?7 THEN unixepoch()+60 ELSE turn_deadline END
     WHERE id=?5 AND version=?6 AND id IN (SELECT id FROM abyss_roulette_live WHERE id=?5 AND status='playing')`)
-    .bind(JSON.stringify(board),final?'finished':'playing',board.winner,final?1:0,id,version).run()
+    .bind(JSON.stringify(board),final?'finished':'playing',board.winner,final?1:0,id,version,board.turnSerial??0).run()
   if (!res.meta.changes) return fail(409,'盘面已经变化，请看最新回合')
   if(final) {
     await settleRouletteProbation(r.db,m.host)

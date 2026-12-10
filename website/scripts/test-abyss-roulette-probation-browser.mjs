@@ -33,7 +33,7 @@ export async function probationBrowser({db,address,tickets,alice,bob,duel,unprot
     await button(table,'认输').waitFor()
     const match=db.prepare("SELECT id,version,board FROM abyss_roulette_matches WHERE host=? AND status='playing' AND mode='pc'").get(alice)
     const board=JSON.parse(match.board)
-    Object.assign(board,{turn:0,hp:[3,1],contract:0,deck:[true,false],reading:[null,null],distorted:[false,false]})
+    Object.assign(board,{turn:0,hp:[3,1],traps:[null,null],contract:0,deck:[true,false],reading:[null,null],distorted:[false,false]})
     const updated=player.waitForResponse(async r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/roulette/tables/'+match.id)&&(await r.json()).version===match.version+1)
     db.prepare('UPDATE abyss_roulette_matches SET board=?,version=version+1 WHERE id=?').run(JSON.stringify(board),match.id)
     await updated

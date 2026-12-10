@@ -80,6 +80,28 @@ export async function testRouletteProbation({db,fixture,qualify,api,post,address
   await send(root+'/messages',alice,{body:'期限已到，无法发言'},403)
   assert.equal((await get('/api/chat/groups/'+group+'/roulette',alice)).origin,8)
   await testProbationClock(db,alice)
+  for(const uid of [1051,1052]) {fixture(uid);db.prepare('INSERT INTO chat_members(group_id,user_id,joined_at) VALUES(8,?,?)').run(uid,now()-86400)}
+  const timed=await open(8,1051,'pvp'),timedId=timed.split('/').at(-1)
+  await send(timed+'/join',1052,{accept_risk:true})
+  const raw=one('SELECT * FROM abyss_roulette_matches WHERE id=?',timedId)
+  assert.ok(raw.turn_deadline>=now()+59)
+  const timedBoard=JSON.parse(raw.board)
+  Object.assign(timedBoard,{turn:0,hands:[['lens','swap'],[]],deck:[true,false,true,false],hp:[3,3]})
+  run('UPDATE abyss_roulette_matches SET board=?,turn_deadline=unixepoch()+20 WHERE id=?',JSON.stringify(timedBoard),timedId)
+  const original=one('SELECT turn_deadline FROM abyss_roulette_matches WHERE id=?',timedId).turn_deadline
+  await move(timed,1051,'lens');await move(timed,1051,'swap')
+  assert.equal(one('SELECT turn_deadline FROM abyss_roulette_matches WHERE id=?',timedId).turn_deadline,original,'items cannot keep a turn alive')
+  await move(timed,1051,'opponent')
+  assert.ok(one('SELECT turn_deadline FROM abyss_roulette_matches WHERE id=?',timedId).turn_deadline>=now()+59)
+  run('UPDATE abyss_roulette_matches SET turn_deadline=unixepoch()-1 WHERE id=?',timedId)
+  const versions=await Promise.all([get(timed,1051),get(timed,1052)])
+  assert.ok(versions.every(v=>v.status==='finished'&&v.winner===0))
+  assert.match(versions[0].board.log.at(-1).text,/出牌超时/)
+  assert.equal(one("SELECT count(*) AS n FROM chat_messages WHERE system_kind='roulette_result' AND system_ref=?",timedId).n,1)
+  assert.equal(one('SELECT losses FROM abyss_roulette_scores WHERE group_id=8 AND user_id=1052').losses,1)
+  assert.ok(pending(1052))
+  const freed=await open(8,1051,'pvp');await send(freed+'/cancel',1051)
+  console.log('Passed turn timeout HTTP: new 60s clock, no item refresh, fresh clock on handoff, concurrent timeout settlement, one score/announcement and released seats.')
   console.log('Passed probation HTTP: three-minute speaking window and personal status, keeper redemption, fresh loser sentence, explicit retry consent, +5 minutes only on start, cancelled/replayed invitations, actual exile announcement and concurrent idempotence.')
 }
 
@@ -92,6 +114,7 @@ async function testProbationClock(db,uid) {
   const pending=()=>q('SELECT * FROM abyss_roulette_probation WHERE group_id=8 AND user_id=?',uid)
   function statement(sql,args=[]) {
     return {bind(...values){return statement(sql,values)},async all(){return {results:db.prepare(sql).all(...args)}},async first(){return db.prepare(sql).get(...args)||null},
+      async run(){return {meta:db.prepare(sql).run(...args)}},
       execute(){return db.prepare(sql).run(...args)}}
   }
   const d1={prepare:statement,async batch(statements){
@@ -157,6 +180,21 @@ async function testProbationClock(db,uid) {
     clock=cross
     await settleRouletteProbation(d1,uid)
     assert.equal(q('SELECT until_at FROM chat_exile_mutes WHERE group_id=8 AND user_id=?',uid).until_at,cross+600)
+    clock+=1000
+    run('UPDATE chat_exile_mutes SET until_at=unixepoch() WHERE user_id=?',uid)
+    const timeout=begin()
+    run('UPDATE abyss_roulette_matches SET board=? WHERE id=?',JSON.stringify({turn:0,winner:null,log:[]}),timeout)
+    const turnEnd=q('SELECT turn_deadline FROM abyss_roulette_matches WHERE id=?',timeout).turn_deadline
+    clock=turnEnd-1
+    await settleRouletteProbation(d1,uid)
+    assert.equal(q('SELECT status FROM abyss_roulette_matches WHERE id=?',timeout).status,'playing')
+    clock=turnEnd
+    await settleRouletteProbation(d1,uid)
+    await settleRouletteProbation(d1,uid)
+    assert.equal(q('SELECT winner FROM abyss_roulette_matches WHERE id=?',timeout).winner,1)
+    assert.equal(pending().deadline,turnEnd+180)
+    assert.equal(q("SELECT count(*) AS n FROM chat_messages WHERE system_kind='roulette_result' AND system_ref=?",timeout).n,1)
+    console.log('Passed turn clock: 59 seconds remains active; exactly 60 seconds forfeits once and starts the usual probation.')
     console.log('Passed probation clock: 179/180 seconds, SQL speaking guard, paused keeper challenge, cancellation, offline scheduler, cross-midnight and once-only original-group announcements.')
   } finally {
     db.exec('ROLLBACK TO probation_clock; RELEASE probation_clock')
