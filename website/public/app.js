@@ -11407,7 +11407,7 @@ function chatPane(g, { onHead, targetDocument = document, topBarsToggle } = {}) 
     searchEl = h('div', { class: 'cm-search' },
       h('div', { class: 'cms-head' }, icon('search', 'i tiny'), input,
         h('label', { class: 'cms-img' }, onlyImg, '只看图'),
-        h('button', { class: 'cm-x', type: 'button', 'aria-label': '关闭搜索', onclick: close }, icon('close', 'i tiny'))),
+        h('button', { class: 'cm-x', type: 'button', 'aria-label': '关闭搜索', 'data-embed-close': '', onclick: close }, icon('close', 'i tiny'))),
       out)
     el.append(searchEl)
     input.focus()
@@ -13339,7 +13339,7 @@ function openNotifyMenu(anchor, key, fill) {
   anchor.setAttribute('aria-expanded', 'true')
   POP.cleanup = () => { anchor.classList.remove('open'); anchor.setAttribute('aria-expanded', 'false') }
 }
-const notifyTrigger = (cls, key, fill) => h('button', { class: cls + ' notify-trigger', type: 'button', 'data-pop': key, 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+const notifyTrigger = (cls, key, fill) => h('button', { class: cls + ' notify-trigger', type: 'button', 'data-pop': key, 'data-embed-action': 'notify', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
   onclick: (e) => openNotifyMenu(e.currentTarget, key, fill) })
 const notifyOption = ({ on, busy, iconName, label, hint, onpick }) => h('button', { class: 'notify-opt' + (on ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), disabled: busy, onclick: onpick },
   icon(iconName), h('span', { class: 'notify-opt-text' }, h('b', null, label), h('small', { class: 'muted' }, hint)), on && icon('check', 'i notify-check'))
@@ -13411,7 +13411,7 @@ function chatHead(g, { back, pane } = {}) {
         memberCount(g, (x) => Number.isFinite(x.online) ? `${x.online} 人在线` : '', 'chat-inline-online')),
       memberCount(g, (x) => h('span', null, `${x.members} 人`,
         h('span', { class: 'chat-members-extra' }, `${x.online ? ` · ${x.online} 人在线` : ''}${x.is_default && innerWidth>640 ? ' · 自愿加入' : ''}`)))),
-    pane && h('button', { class: 'btn-icon ghost', title: '搜索聊天记录', 'aria-label': '搜索聊天记录', onclick: () => pane.search() }, icon('search')),
+    pane && h('button', { class: 'btn-icon ghost', title: '搜索聊天记录', 'aria-label': '搜索聊天记录', 'data-embed-action': 'search', onclick: () => pane.search() }, icon('search')),
     h('a', { class: 'btn-icon ghost chat-dm-shortcut', href: '/dm', 'data-link': true, title: '私信', 'aria-label': '私信', 'data-conversation-kind':'dm' }, icon('chat'),dmBadge()),
     pane && !g.abyss && h('button', { class: 'btn-icon ghost', title: '弹出小窗', 'aria-label': '弹出小窗', onclick: () => chatPopout(g) }, icon('popout')),
     g.abyss && h('button',{class:'btn-icon ghost chat-abyss-invite',type:'button',title:'邀请进入地狱修罗','aria-label':'邀请进入地狱修罗',onclick:()=>{
@@ -13419,7 +13419,7 @@ function chatHead(g, { back, pane } = {}) {
       abyssShareDialog(panel,{h,api,groups:CHAT.groups,gid:g.id,toast,close:()=>closeModal()})
     }},icon('link')),
     groupNotifyButton(g),
-    h('button', { class: 'btn btn-ghost sm chat-members', 'aria-label':CHAT.canManage ? '群管理' : '群设置',title:CHAT.canManage ? '群管理：成员、群资料、移出名单、偏好' : '群设置：成员、提醒、图片大小',onclick: () => groupPanel(g) }, icon('gear', 'i tiny'), h('span',{class:'lbl'},CHAT.canManage ? '群管理' : '群设置'),
+    h('button', { class: 'btn btn-ghost sm chat-members', 'data-embed-action': 'members', 'aria-label':CHAT.canManage ? '群管理' : '群设置',title:CHAT.canManage ? '群管理：成员、群资料、移出名单、偏好' : '群设置：成员、提醒、图片大小',onclick: () => groupPanel(g) }, icon('gear', 'i tiny'), h('span',{class:'lbl'},CHAT.canManage ? '群管理' : '群设置'),
       CHAT.canManage && findGroup(g.id)?.reqs > 0 && h('i', { class: 'chat-badge', title: '有人申请加入群聊' }, findGroup(g.id).reqs)))
 }
 
@@ -15258,6 +15258,36 @@ function navigate(path, { replace = false, state } = {}) {
   if (!replace && path === location.pathname + location.search) { S.wallFresh = true; S.bgKey = null }
   history[replace ? 'replaceState' : 'pushState']({ ...state, inApp: true }, '', path)
   route()
+}
+
+// ── 应用内嵌 ──
+// 第三方安卓客户端把本站放进 WebView：标题栏和会话列表是它的原生界面，网页只留消息流和输入区（样式见 chat.css 的 data-jh-embed）。
+// 这里给它几个不依赖类名的入口。只有在它的 WebView 里才有这个对象，浏览器里没有任何变化。约定见 docs/app-embed.md。
+if (window.ReactNativeWebView && /\bJinhuanApp\//.test(navigator.userAgent)) {
+  window.JinhuanEmbed = {
+    version: 1,
+    // 页面内跳到站内地址，不新增历史记录
+    open(path) {
+      if (typeof path !== 'string' || !/^\/(?!\/)/.test(path)) return false
+      navigate(path, { replace: true })
+      return true
+    },
+    // 代点当前会话标题栏上的按钮：search / notify / members
+    act(name) {
+      const el = document.querySelector(`.chat-body [data-embed-action="${CSS.escape(String(name))}"]`)
+      el?.click()
+      return !!el
+    },
+    // 返回键：关掉最上面一层（看图、弹层、弹窗、搜索条）；没有可关的返回 false，由客户端自己处理
+    dismiss() {
+      if (S.viewer) { S.viewer.close(); return true }
+      if (POP) { closePop(); return true }
+      if (S.modal) { closeModal(true); return true }
+      const x = document.querySelector('.chat-body [data-embed-close]')
+      if (x) { x.click(); return true }
+      return false
+    },
+  }
 }
 
 function route() {

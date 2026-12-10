@@ -2657,3 +2657,14 @@ button.notify-trigger { display: inline-flex; align-items: center; justify-conte
  /* 收起的「公告」排在「工具」左边 */
  .cm-pane:not(.gr-open,.gp-open) .cm-notice-mini { right:calc(10px + var(--cm-tools-w) + 6px); }
 }
+
+/* 应用内嵌（第三方安卓客户端的 WebView，约定见 docs/app-embed.md）。
+   room 模式下标题栏、导航和会话列表由客户端的原生界面提供，网页只留消息流和输入区。
+   data-jh-embed 由客户端设置，浏览器里不会出现这个属性。 */
+html[data-jh-embed="room"] body.chat-mode :is(
+  .topbar, .site-notice, .mobile-nav, .chat-bars-toggle,
+  .chat-page :is(.chat-side, .chat-side-resizer),
+  .chat-body :is(.chat-head, .dm-pane-head)
+) { display: none !important; }
+html[data-jh-embed="room"] .chat-page { height: 100dvh; margin-top: 0; border: 0; border-radius: 0; }
+html[data-jh-embed="room"] body.chat-mode #main { padding-top: 0; padding-bottom: 0; }
