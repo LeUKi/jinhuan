@@ -57,6 +57,9 @@ export const MERGE_RELATION_POLICY={
   users:{id:'retire',invited_by:'invitation'},view_days:{user_id:'clear'},views:{user_id:'clear'},daily_post_views:{user_id:'clear'},
   site_activity_login_days:{user_id:'clear'},site_activity_chat_totals:{user_id:'block'},
   abyss_chat_visits:{user_id:'block'},abyss_chat_invites:{user_id:'clear'},
+  abyss_roulette_matches:{host:'block',guest:'block'},abyss_roulette_chat:{user_id:'block'},abyss_roulette_scores:{user_id:'block'},
+  abyss_roulette_rewards:{user_id:'block'},abyss_roulette_opponents:{user_id:'block'},abyss_roulette_grants:{user_id:'block'},
+  abyss_roulette_exiles:{actor_id:'block',target_id:'preserve'},abyss_roulette_crowns:{user_id:'clear'},
   chat_exile_proposals:{creator_id:'block',target_id:'preserve'},chat_exile_votes:{user_id:'block'},chat_exile_mutes:{user_id:'preserve'},
   chat_rollcalls:{creator_id:'block'},chat_rollcall_entries:{user_id:'block'},chat_polls:{creator_id:'block'},chat_poll_recipients:{user_id:'clear'},chat_poll_votes:{user_id:'block'},autumn_tags:{creator_id:'block'},
   leap_posts:{user_id:'block'},leap_comments:{user_id:'block'},leap_likes:{user_id:'block'},
@@ -96,6 +99,7 @@ for(const t of ['leap_posts','leap_comments','leap_likes'])contentTables[t]='use
 contentTables.chat_rollcalls='creator_id';contentTables.chat_rollcall_entries='user_id'
 contentTables.chat_polls='creator_id';contentTables.chat_poll_votes='user_id';contentTables.autumn_tags='creator_id'
 contentTables.chat_exile_proposals='creator_id';contentTables.chat_exile_votes='user_id'
+contentTables.abyss_roulette_matches='host';contentTables.abyss_roulette_chat='user_id';assetsTables.abyss_roulette_scores='user_id'
 contentTables.autumn_reports='reporter_id';contentTables.autumn_gifts='sender_id';assetsTables.autumn_gifts='recipient_id'
 assetsTables.instant_card_fingers='user_id';assetsTables.instant_card_receipts='user_id';assetsTables.instant_card_pools='owner_id';assetsTables.title_awards='user_id'
 assetsTables.coin52_packets='owner_id';assetsTables.coin52_packet_slots='recipient_id'
@@ -136,6 +140,7 @@ export function mergeEligibilityQuery(input:MergeEligibilityInput):{sql:string;a
       OR EXISTS(SELECT 1 FROM passwords WHERE user_id=u.id AND (hash='' OR updated_at>x.t))
     )) THEN 'credentials'
     WHEN ${existsAny(contentTables)}
+      OR EXISTS(SELECT 1 FROM abyss_roulette_matches WHERE guest=b.id)
       OR EXISTS(SELECT 1 FROM dm_threads WHERE user_low=b.id OR user_high=b.id)
       OR EXISTS(SELECT 1 FROM invite_codes WHERE owner_id=b.id AND used_by IS NOT NULL)
       OR EXISTS(SELECT 1 FROM users WHERE invited_by=b.id)

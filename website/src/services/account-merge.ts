@@ -58,7 +58,7 @@ export async function completeAccountMerge(db:D1Database,input:MergeInput){
  for(const table of ['chat_members','chat_join_reqs','chat_poll_recipients','anchors','fav_folders','views','view_days','daily_post_views','badge_log','user_badges','login_fails'])
   add(`DELETE FROM ${table} WHERE user_id=? AND ${gate}`,[b])
  add(`INSERT OR IGNORE INTO site_activity_login_days(user_id,day) SELECT ?,day FROM site_activity_login_days WHERE user_id=? AND ${gate}`,[a,b])
- for(const table of ['site_activity_login_days','abyss_chat_invites'])
+ for(const table of ['site_activity_login_days','abyss_chat_invites','abyss_roulette_crowns'])
   add(`DELETE FROM ${table} WHERE user_id=? AND ${gate}`,[b])
  add(`DELETE FROM notif_reads WHERE (user_id=? OR actor_id=?) AND ${gate}`,[b,b])
  add(`DELETE FROM farm_guest_visits WHERE (owner_id=? OR actor_id=?) AND ${gate}`,[b,b])

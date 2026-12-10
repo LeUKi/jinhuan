@@ -339,13 +339,14 @@ async function legacyRoles(db: Db, gid: number, pairs: { uid: number; week: stri
 // 这些系统消息正文里没有人名，可以原样给群友看；其余一律改写
 const PLAIN_SYSTEM = new Set(['join', 'sleep_reminder', 'release_notice', 'title_raffle', 'title_raffle_open', 'redpack_due', 'chat_bot', 'ldc_question', 'ldc_game', 'ldc_cancel', 'ldc_expired'])
 // 正文或归属会暴露是谁的播报：连发送者也不显示
-const FACELESS_SYSTEM = new Set(['chat_poll', 'chat_rollcall', 'chat_exile', 'chat_exile_result', 'rank_award', 'guess_level', 'luck_level', 'huancai_draw', 'redpack_draw'])
+const ROULETTE_SYSTEM = ['roulette_open','roulette_join','roulette_result','roulette_leave_3','roulette_leave_5','roulette_leave_10','roulette_exile']
+const FACELESS_SYSTEM = new Set(['chat_poll', 'chat_rollcall', 'chat_exile', 'chat_exile_result', ...ROULETTE_SYSTEM, 'rank_award', 'guess_level', 'luck_level', 'huancai_draw', 'redpack_draw'])
 // 升级播报的内部去重键包含真实用户编号，客户端不需要该编号。
 const PRIVATE_SYSTEM_REF = new Set(['guess_level', 'luck_level'])
 // 搜索正文时排除含真名的播报，否则能用真名试出对应的角色
 export const SEARCHABLE_SQL = `(x.system_kind IS NULL OR x.system_kind IN (${[...PLAIN_SYSTEM].map((k) => `'${k}'`).join(',')}))`
 export function redactSystemBody(kind: string | null | undefined, body: string) {
-  if (!kind || kind === 'chat_poll' || kind === 'chat_rollcall' || kind === 'chat_exile' || kind === 'chat_exile_result' || PLAIN_SYSTEM.has(kind)) return body
+  if (!kind || kind === 'chat_poll' || kind === 'chat_rollcall' || kind === 'chat_exile' || kind === 'chat_exile_result' || ROULETTE_SYSTEM.includes(kind) || PLAIN_SYSTEM.has(kind)) return body
   if (kind === 'ldc_winner') {
     if (/ 首先猜中！/.test(body)) return body.replace(/^[\s\S]* 首先猜中！/, '有群友首先猜中！')
     return /^猜词已猜中 /.test(body) ? body.replace(/^(\d+)\. .* · (?=奖励核定中|[\d.]+ )/gm, '$1. 鱼友 · ') : '本轮猜词已有人猜中'
@@ -446,6 +447,17 @@ export async function exileAuthorLabel(db:Db,gid:number,row:Omit<MessageAuthor,'
   const legacy=await legacyRoles(db,gid,legacyPairs(snap,row.created_at))
   const role=snapRole(snap,legacy,row.created_at)
   return role?tagOf(role).name:OLD_ALIAS.name
+}
+
+export async function publicChatName(db:Db,gid:number,user:{id:number;name?:string|null;username:string}):Promise<string> {
+  if (isAnonGroup(gid) && await anonEnabled(db,gid,user.id)) {
+    const since=await joinedAt(db,gid,user.id)
+    if (!since || since+JOIN_WAIT<=now()) {
+      const role=(await identitiesOf(db,gid,[user.id])).get(user.id)
+      return role?charName(role):OLD_ALIAS.name
+    }
+  }
+  return user.name||user.username
 }
 
 export async function messagePeople(c: Ctx, rows: MessageAuthor[], gid = 1) {

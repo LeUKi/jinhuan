@@ -55,7 +55,7 @@ export function renderActivity(host,{h,api,filter}={}) {
   void load()
 }
 
-export function abyssApplication(h,api,room,{onBack,onJoin,token}) {
+export function abyssApplication(h,api,room,{onBack,onJoin,onRoulette,token}) {
   const check=h('input',{type:'checkbox'})
   const status=h('p',{class:'abyss-app-status',role:'status'},'正在检查入群资格…')
   const submit=h('button',{type:'button',class:'btn abyss-primary',disabled:true},'申请加入')
@@ -71,7 +71,7 @@ export function abyssApplication(h,api,room,{onBack,onJoin,token}) {
     abyssLevelTable(h,room.abyss?.visits,room.abyss?.identity),
     invite,gate,status,
     h('label',{class:'abyss-ack'},check,'我已成年，了解清空规则，自愿加入'),
-    h('div',{class:'abyss-actions'},submit,onBack&&h('button',{type:'button',class:'btn btn-ghost',onclick:onBack},'返回群聊')))
+    h('div',{class:'abyss-actions'},submit,onRoulette&&h('button',{type:'button',class:'btn btn-ghost',onclick:onRoulette},'进入地狱赌桌'),onBack&&h('button',{type:'button',class:'btn btn-ghost',onclick:onBack},'返回群聊')))
   async function load() {
     try {
       const info=await api('/chat/abyss')

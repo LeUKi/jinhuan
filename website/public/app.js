@@ -52,6 +52,8 @@ import {parseNovelExcerpt,novelExcerptCard} from '/novel-excerpt.js?v=472f7fbf'
 import {parseDrawCard,drawChatCard,drawSharePreview} from '/draw-card-embed.js?v=hall1'
 import {abyssApplication,abyssBadge,abyssInviteCard,abyssLevelTable,abyssShareDialog,parseAbyssInvite,renderActivity} from '/chat-abyss.js?v=1'
 import {exileVoteCard} from '/chat-exile.js?v=1'
+import {mountRoulette} from '/abyss-roulette.js?v=1'
+import {presentRouletteCrowns} from '/abyss-roulette-crown.js?v=1'
 import {shiguangNameplate,shiguangSticker,animateShiguangMessage} from '/shiguang-host.js?v=472f7fbf'
 import {createSkinStatusAlerts} from '/skin-status-alerts.js?v=472f7fbf'
 import {communityClass,communityName,communityEntries,loadCommunitySkins,observeCommunitySkinDocument} from '/community-skins.js?v=20261126'
@@ -6641,6 +6643,17 @@ function abyssModal(label,className) {
   return host
 }
 
+function openRoulette(groupId,tableId) {
+  const host=abyssModal('恶魔轮盘','roulette')
+  mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups:()=>CHAT.groups,onLeave:async result=>{
+    closeModal()
+    await loadGroups()
+    if(result.origin&&findGroup(result.origin)) openGroup(result.origin)
+    else navigate('/chat')
+    toast(result.tier===10?'已出狱。十分钟内可在原群成员列表或头像菜单直接放逐。':'已离开地狱','ok')
+  }})
+}
+
 function closeModal(viaUser) {
   if (!S.modal) return
   const { root, kind, releaseFocus } = S.modal
@@ -8304,7 +8317,7 @@ const CHAT_POS = {
 }
 // 被移出 / 自己退了的群：不给看历史，只有一张卡片 + 申请回来。被移出的不说被移出，只说群聊临时关闭
 function goneView(x, { onBack } = {}) {
-  if(x.abyss) return abyssApplication(h,api,x.abyss,{onBack,token:new URLSearchParams(location.search).get('abyss'),
+  if(x.abyss) return abyssApplication(h,api,x.abyss,{onBack,onRoulette:()=>openRoulette(x.id),token:new URLSearchParams(location.search).get('abyss'),
     onJoin:async()=>{await loadGroups();openGroup(x.id)}})
   const box = h('div', { class: 'chat-gone' })
   const reviewRequired=x.id===1
@@ -8401,6 +8414,7 @@ function applyGroups(d, userId, deliveryRevision) {
   }
   groupsAppliedUser = userId
   noteInbox(d, userId)
+  presentRouletteCrowns(d.roulette_crowns,userId,()=>S.me?.id===userId)
   Object.assign(CHAT, { groups: d.groups, dmUnread: Math.max(0, Number(d.dm_unread)||0), dmLatest: d.dm_latest || null, gone: d.gone || [], canManage: d.can_manage, canCreate: !!d.can_create, loaded: true, at: Date.now() })
 }
 // 登录后订阅群列表推送；推送连着就不再定时拉 /chat/groups。服务端生成快照时不知道本地收到了哪些消息，
@@ -11484,7 +11498,8 @@ function chatPane(g, { onHead, targetDocument = document, topBarsToggle } = {}) 
   // 手机上不占整行：工具收进消息区右上角的「工具」按钮，点开竖着排，点了工具或点别处就收起。
   // 电脑上还是原来那一行。同一组按钮随屏幕宽度搬家，红点、展开状态都跟着按钮走。
   const guessBar = h('div', { class: 'cm-guess-bar' })
-  const toolItems = g.abyss ? [] : [bagOpen, botOpen, S.me && rollcallsOpen, S.me && pollsOpen].filter(Boolean)
+  const rouletteOpen=S.me&&h('button',{type:'button',class:'cm-bag-open',title:'恶魔轮盘','aria-label':'恶魔轮盘',onclick:()=>openRoulette(g.id)},icon('dice','i tiny'),h('span',null,'恶魔轮盘'))
+  const toolItems = (g.abyss ? [rouletteOpen] : [bagOpen, botOpen, S.me && rollcallsOpen, S.me && pollsOpen, rouletteOpen]).filter(Boolean)
   const toolsBtn = h('button', { type: 'button', class: 'cm-tools-btn', title: '工具', 'aria-label': '工具', 'aria-expanded': 'false', onclick: () => setToolsOpen(!toolsOpen) },
     icon('apps', 'i tiny'), h('span', null, '工具'), icon('chevD', 'i tiny cm-tools-chev'))
   const toolsMenu = h('div', { class: 'cm-tools-menu', role: 'group', 'aria-label': '群工具' })
@@ -11832,6 +11847,12 @@ async function openSharedDrawCard(id, live) {
 
 function chatMsg(m, { cont, pane, pending } = {}) {
   const who = m.user.name || m.user.username
+  if(m.system_kind?.startsWith('roulette_')) {
+    const table=['roulette_open','roulette_join','roulette_result'].includes(m.system_kind)
+    return h('div',{class:'roulette-notice '+m.system_kind,role:'note'},
+      icon(table?'dice':'bell'),h('strong',null,m.deleted?'播报已撤回':m.body),
+      table&&!m.deleted&&h('button',{type:'button',class:'btn btn-ghost sm',onclick:()=>openRoulette(m.group_id,m.system_ref)},'查看赌桌'))
+  }
   if(m.system_kind==='chat_exile') return exileVoteCard(m,{h,icon,api,toast,onRemoval})
   if(m.system_kind==='chat_exile_result') return h('div',{class:'cm-welcome',role:'note'},icon('bell'),
     h('span',{class:'cm-welcome-copy'},h('strong',null,m.deleted?'驱逐结果已撤回':m.body)))
@@ -12190,14 +12211,21 @@ const selMsgId = (doc) => {
   return (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.('[data-msg]')?.dataset.msg
 }
 // 右键菜单：顶上一排快捷表情，下面是全部操作
-function canExile(m,pane) {
-  return !!(pane?.group&&m.group_id===pane.group.id&&!pane.group.abyss&&!m.mine&&!m.deleted&&!m.system_kind&&(S.me?.owner||(S.me?.chat_admin??CHAT.canManage)))
+function directExileGrant(gid) {
+  const grant=findGroup(gid)?.roulette_grant
+  return grant?.expires_at>Date.now()/1000?grant:null
 }
-async function startChatExile(m,pane) {
+function canExile(m,pane) {
+  return !!(pane?.group&&m.group_id===pane.group.id&&!pane.group.abyss&&!m.mine&&!m.deleted&&!m.system_kind&&
+    (S.me?.owner||(S.me?.chat_admin??CHAT.canManage)||directExileGrant(m.group_id)))
+}
+async function startChatExile(gid,target,grant=null,pane=null) {
   try {
-    await api('/chat/groups/'+m.group_id+'/exile',{method:'POST',body:{message_id:m.id}})
-    toast('已发起驱逐投票','ok')
-    pane.poll?.()
+    const body={...target}
+    if(grant) Object.assign(body,{direct:true,grant:grant.id,command_id:crypto.randomUUID().replaceAll('-','')})
+    await api('/chat/groups/'+gid+'/exile',{method:'POST',body})
+    toast(grant?'已直接放逐，本群禁言十分钟':'已发起驱逐投票','ok')
+    pane?.poll?.()
   } catch(e) { toast(e.message,'err') }
 }
 function chatMenu(m, pane, e) {
@@ -12227,9 +12255,11 @@ function chatMenu(m, pane, e) {
   const key = 'cmm' + m.id
   const avatarActions=!!e.target.closest?.('.cm-face')&&canExile(m,pane)
   if(avatarActions) {
+    const grant=directExileGrant(m.group_id)
     openPop(anchor,h('div',{class:'menu-list'},
       item('@TA','at',()=>pane.atUser(m.user.anon ? pubName(m.user) : m.user.username)),
-      item('驱逐','lock',()=>startChatExile(m,pane),'danger')),
+      grant&&item('狱印 · 直接放逐十分钟','lock',()=>startChatExile(m.group_id,{message_id:m.id},grant,pane),'danger'),
+      (S.me?.owner||(S.me?.chat_admin??CHAT.canManage))&&item('驱逐','lock',()=>startChatExile(m.group_id,{message_id:m.id},null,pane),'danger')),
       {key:'exile-'+m.id,cls:'pop-menu',align:'left'})
     return
   }
@@ -13689,7 +13719,10 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
   const memberRow = (u) => {
     const [seen, on] = seenText(u.last_seen, d.now)
     const who = u.name || u.username
+    const grant=u.id!==S.me?.id&&directExileGrant(g.id)
+    const exile=()=>startChatExile(g.id,{member_id:u.id},grant)
     const acts = nodes(
+      grant&&h('button',{class:'btn-text danger sm',type:'button',onclick:exile},'狱印放逐'),
       canLimit(u) && h('button', { class: 'btn-text sm', type: 'button', onclick: () => memberAdmin(u.username) }, '限制'),
       canMarkBot(u) && h('button', { class: 'btn-text sm', type: 'button', onclick: () => markBot(u) }, '标记 BOT'),
       canKick(u) && h('button', { class: 'btn-text danger sm', type: 'button', onclick: () => kick(u) }, '移出'))
@@ -13699,6 +13732,7 @@ async function groupPanel(g, { outside, section, memberSort = 'online' } = {}) {
     const more = acts.length > 0 && h('button', { class: 'btn-icon ghost sm gp-more', type: 'button', title: '更多操作', 'aria-label': `${who} 的更多操作`, 'aria-haspopup': 'menu', 'data-pop': key,
       onclick: (e) => openPop(e.currentTarget, h('div', { class: 'menu-list', role: 'menu' },
         item('查看资料', 'user', () => userCard(u, more)),
+        grant&&item('狱印 · 直接放逐十分钟','lock',exile,'danger'),
         canLimit(u) && item('限制…', 'lock', () => memberAdmin(u.username)),
         canMarkBot(u) && item('标记为 BOT', 'bot', () => markBot(u)),
         canKick(u) && item('移出群聊', 'trash', () => kick(u), 'danger')), { key, align: 'right' }) }, icon('more'))
