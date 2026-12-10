@@ -9,6 +9,7 @@ import { boardView, finishComputerTurn, play, startBoard } from '../services/aby
 import type { Board, Move, Seat } from '../services/abyss-roulette-game'
 import { rouletteNicknames } from '../services/abyss-roulette-nicknames'
 import { seesAnonGroup } from '../services/identity-mask'
+import { rouletteProbation, settleRouletteProbation } from '../services/abyss-roulette-probation'
 
 export const roulette = new Hono<Ctx>()
 const base = '/api/chat/groups/:gid/roulette'
@@ -34,6 +35,7 @@ function token(value:unknown) {
 
 async function room(c:C,receipt?:string):Promise<Room> {
   const gid=activityMessageId(c.req.param('gid')), user=needUser(c), db=c.env.DB
+  await settleRouletteProbation(db,user.id)
   const abyss=await db.prepare('SELECT group_id FROM abyss_chat').first<{group_id:number}>()
   const abyssId=abyss?.group_id ?? 0, hell=gid===abyssId
   let since=0
@@ -86,6 +88,11 @@ function reward(r:Pick<Room,'user'|'db'>) {
     .bind(r.user.id).first<Reward>()
 }
 
+async function requireRetryConsent(r:Room,ack:unknown,replayed:()=>Promise<unknown>) {
+  const pending=await rouletteProbation(r.db,r.user.id)
+  if(pending.some(p=>p.attempts>0)&&ack!==true&&!await replayed()) fail(400,'再挑战将增加五分钟放逐禁言，请先确认','roulette_probation_retry_ack')
+}
+
 export function pendingRouletteCrowns(db:D1Database,uid:number) {
   return db.prepare(`SELECT m.id,m.group_id,m.body,m.created_at+600 AS expires_at FROM abyss_roulette_crowns q
     JOIN chat_messages m ON m.id=q.message_id JOIN chat_members cm ON cm.group_id=m.group_id AND cm.user_id=q.user_id
@@ -112,7 +119,7 @@ roulette.use(base+'/*',async (c,next)=>{
 roulette.get(base,async c=>{
   c.header('cache-control','private, no-store')
   const r=await room(c)
-  const [enabled,live,recent,mine,pass,hellEntry]=await Promise.all([
+  const [enabled,live,recent,mine,pass,hellEntry,probation]=await Promise.all([
     r.db.prepare('SELECT 1 FROM abyss_roulette_rooms WHERE group_id=?').bind(r.gid).first(),
     r.db.prepare('SELECT id,mode,status,host,guest,host_name,guest_name,winner,expires_at FROM abyss_roulette_live WHERE group_id=? AND created_at>=? ORDER BY created_at DESC,id LIMIT 40')
       .bind(r.gid,r.since).all<Match>(),
@@ -122,9 +129,10 @@ roulette.get(base,async c=>{
     r.db.prepare('SELECT id,group_id FROM abyss_roulette_seats WHERE user_id=? LIMIT 1').bind(r.user.id).first<{id:string;group_id:number}>(),
     reward(r),
     r.db.prepare('SELECT 1 FROM abyss_roulette_entries WHERE group_id=? AND user_id=?').bind(r.abyssId,r.user.id).first(),
+    rouletteProbation(r.db,r.user.id),
   ])
   return c.json({enabled:r.hell||!!enabled,manager:r.manager&&!r.hell,eligible:!!r.entry,hell:r.hell,origin:r.entry?.origin??null,
-    abyss:hellEntry?r.abyssId:null,mine,reward:pass,tables:live.results.map(m=>summary(m,r.user.id)),
+    abyss:hellEntry?r.abyssId:null,mine,reward:pass,probation,tables:live.results.map(m=>summary(m,r.user.id)),
     results:recent.results.map(m=>summary(m,r.user.id))})
 })
 
@@ -175,17 +183,22 @@ roulette.get(base+'/ranks',async c=>{
 
 roulette.post(base+'/tables',async c=>{
   const r=await room(c), b=await boundedJson(c,512), id=token(b.id)
-  if (!r.entry) return fail(403,'当前无法入桌')
   if (b.mode!=='pc' && b.mode!=='pvp') return fail(400,'请选择玩家或电脑')
+  const replay=await r.db.prepare(`SELECT 1 FROM abyss_roulette_matches WHERE id=? AND group_id=? AND host=? AND mode=? AND day=${daySQL}`)
+    .bind(id,r.gid,r.user.id,b.mode).first()
+  if(replay) return c.json({id})
+  if (!r.entry) return fail(403,'当前无法入桌')
   if (!r.hell && b.accept_risk!==true) return fail(400,'入桌前请确认败者的原群放逐惩罚')
+  await requireRetryConsent(r,b.accept_retry,()=>r.db.prepare(`SELECT 1 FROM abyss_roulette_matches
+    WHERE id=? AND group_id=? AND host=? AND mode=? AND day=${daySQL}`).bind(id,r.gid,r.user.id,b.mode).first())
   const board=b.mode==='pc'?startBoard():null
   if (board) finishComputerTurn(board)
   const origin=await duelOrigin(c,r,b.origin),name=await publicChatName(r.db,origin??r.gid,r.user)
   const insert=r.db.prepare(`INSERT OR IGNORE INTO abyss_roulette_matches
-    (group_id,host,id,day,mode,status,host_name,host_origin,guest_name,board,expires_at)
-    SELECT ?1,?2,?3,${daySQL},?4,'waiting',?5,?6,?7,?8,unixepoch()+600
+    (group_id,host,id,day,mode,status,host_name,host_origin,guest_name,board,expires_at,host_retry_ack)
+    SELECT ?1,?2,?3,${daySQL},?4,'waiting',?5,?6,?7,?8,unixepoch()+600,?9
     WHERE (${openSQL}) AND ${eligibleSQL} AND NOT ${busySQL}`)
-    .bind(r.gid,r.user.id,id,b.mode,name,origin,board?'地狱守门人':null,board?JSON.stringify(board):null)
+    .bind(r.gid,r.user.id,id,b.mode,name,origin,board?'地狱守门人':null,board?JSON.stringify(board):null,b.accept_retry===true?1:0)
   const [created]=await r.db.batch(board?[insert,r.db.prepare(`UPDATE abyss_roulette_matches SET status='playing'
     WHERE id=? AND group_id=? AND host=? AND mode='pc' AND status='waiting'`).bind(id,r.gid,r.user.id)]:[insert])
   if (!created.meta.changes) {
@@ -202,7 +215,7 @@ roulette.get(base+'/tables/:id',async c=>{
     if (!await r.db.prepare('SELECT 1 FROM abyss_roulette_live WHERE id=?').bind(id).first()) m.status='closed'
   }
   const s=seat(m,r.user.id)
-  const [messages,pass,hellEntry,nicknames]=await Promise.all([
+  const [messages,pass,hellEntry,nicknames,probation]=await Promise.all([
     r.db.prepare(`SELECT id,label,kind,body FROM (SELECT id,label,kind,body FROM abyss_roulette_chat
       WHERE match_id=? ORDER BY id DESC LIMIT 60) ORDER BY id`).bind(id).all(),
     reward(r),
@@ -210,22 +223,27 @@ roulette.get(base+'/tables/:id',async c=>{
       ? r.db.prepare('SELECT 1 FROM abyss_roulette_entries WHERE group_id=? AND user_id=?').bind(r.abyssId,r.user.id).first()
       : null,
     rouletteNicknames(r.db,m.guest===null?[m.host]:[m.host,m.guest]),
+    rouletteProbation(r.db,r.user.id),
   ])
   return c.json({...summary(m,r.user.id),nicknames:[nicknames.get(m.host)??null,m.guest===null?null:nicknames.get(m.guest)??null],version:m.version,board:m.board?boardView(JSON.parse(m.board) as Board,s):null,
-    messages:messages.results,emotes,canChat:m.status==='playing' && !!r.entry,reward:pass,
+    messages:messages.results,emotes,canChat:m.status==='playing' && !!r.entry,reward:pass,probation,
     hell:r.hell,origin:r.entry?.origin??null,abyss_id:hellEntry?r.abyssId:null})
 })
 
 roulette.post(base+'/tables/:id/join',async c=>{
-  const id=token(c.req.param('id')),r=await room(c),{accept_risk,origin:requested}=await boundedJson(c,256)
+  const id=token(c.req.param('id')),r=await room(c),{accept_risk,accept_retry,origin:requested}=await boundedJson(c,256)
+  const previous=await match(r,id)
+  if(previous.guest===r.user.id&&previous.status==='playing') return c.json({id})
   if (!r.entry) return fail(403,'当前无法应战')
   if (!r.hell && accept_risk!==true) return fail(400,'应战前请确认败者的原群放逐惩罚')
+  await requireRetryConsent(r,accept_retry,()=>r.db.prepare(`SELECT 1 FROM abyss_roulette_matches
+    WHERE id=? AND group_id=? AND guest=? AND status='playing'`).bind(id,r.gid,r.user.id).first())
   const origin=await duelOrigin(c,r,requested)
   const res=await r.db.prepare(`UPDATE abyss_roulette_matches SET guest=?2,guest_name=?4,guest_origin=?5,
-    board=?6,status='playing',version=version+1,expires_at=unixepoch()+600 WHERE group_id=?1 AND id=?3
+    board=?6,guest_retry_ack=?8,status='playing',version=version+1,expires_at=unixepoch()+600 WHERE group_id=?1 AND id=?3
     AND status='waiting' AND host<>?2 AND created_at>=?7 AND (${openSQL}) AND ${eligibleSQL}
     AND id IN (SELECT id FROM abyss_roulette_live WHERE id=?3) AND NOT ${busySQL}`)
-    .bind(r.gid,r.user.id,id,await publicChatName(r.db,origin??r.gid,r.user),origin,JSON.stringify(startBoard()),r.since).run()
+    .bind(r.gid,r.user.id,id,await publicChatName(r.db,origin??r.gid,r.user),origin,JSON.stringify(startBoard()),r.since,accept_retry===true?1:0).run()
   if (!res.meta.changes) {
     const m=await match(r,id)
     if (m.guest!==r.user.id || m.status!=='playing') return fail(409,'座位已被占用、赌桌已关闭，或你已有一场对局')
@@ -257,6 +275,10 @@ roulette.post(base+'/tables/:id/move',async c=>{
     WHERE id=?5 AND version=?6 AND id IN (SELECT id FROM abyss_roulette_live WHERE id=?5 AND status='playing')`)
     .bind(JSON.stringify(board),final?'finished':'playing',board.winner,final?1:0,id,version).run()
   if (!res.meta.changes) return fail(409,'盘面已经变化，请看最新回合')
+  if(final) {
+    await settleRouletteProbation(r.db,m.host)
+    if(m.guest!==null) await settleRouletteProbation(r.db,m.guest)
+  }
   return c.json({ok:true})
 })
 
@@ -289,7 +311,7 @@ roulette.post(base+'/tables/:id/choice',async c=>{
     await db.prepare(`UPDATE abyss_roulette_rewards SET choice=?1,departure_label=?2,
       departure_tier=CASE WHEN ?1='leave' AND streak_until>unixepoch() AND EXISTS(SELECT 1 FROM chat_members m WHERE m.group_id=origin
         AND m.user_id=?3 AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=m.group_id AND b.user_id=m.user_id))
-        THEN CASE WHEN streak>=10 THEN 10 WHEN streak>=5 THEN 5 WHEN streak>=3 THEN 3 ELSE 0 END ELSE 0 END
+        THEN CASE WHEN streak>=5 THEN 5 WHEN streak>=4 THEN 4 WHEN streak>=3 THEN 3 ELSE 0 END ELSE 0 END
       WHERE user_id=?3 AND match_id=?4 AND match_group=?5 AND in_hell=1 AND choice IS NULL AND active_match IS NULL
         AND (day=${daySQL} OR streak_until>unixepoch())
         AND NOT EXISTS(SELECT 1 FROM abyss_roulette_seats WHERE user_id=?3)

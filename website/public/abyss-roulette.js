@@ -5,7 +5,8 @@ const cards = {
   pass: ['让渡符', '盘面不动，把回合交给对手。'],
   seal: ['封印契约', '封住对手下回合的道具。你须先选对手，再选自己。每局限一次，盘中至少要有两枚印记。'],
   eject: ['退印符', '公开移走下一枚印记，继续你的回合。'],
-  heal: ['血瓶', '恢复 1 点生命，上限 3 点。'],
+  heal: ['血瓶', '恢复 1 点生命，不超过当轮血量上限。'],
+  double: ['狂咒', '下一次开枪伤害翻倍，空印也会消耗。使用后跳过自己的下一个回合；同一发不能叠加。'],
   ward: ['护幕', '陷阱：抵消对手下一次施加的封印，对手仍须履行连击。'],
   cancel: ['断咒', '陷阱：使对手下一张道具整张失效。'],
   mirage: ['假镜', '陷阱：对手下次使用窥镜时，只看到你预设的读数。'],
@@ -30,19 +31,20 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
   chat.append(h('h3',null,'观战席'),messages,composer)
   const controls=h('fieldset',{class:'roulette-controls'},navigation,content,chat)
   const rules=h('details',{class:'roulette-rules'},h('summary',null,'玩法与道具'),
-    h('p',null,'双方各有 3 点生命。每盘三枚咒印、三枚空印，顺序随机。咒印扣目标 1 点生命；选自己遇到空印能继续行动。'),
-    h('p',null,'每回合可用一张道具，开局发三张，换盘补两张，最多持有四张。每人只能暗置一张陷阱，有效期为对手的两个回合。'),
+    h('p',null,'第一轮双方各有 3 点生命，三枚咒印、三枚空印。弹舱用完后开启新一轮，双方血量重置并增加 1 点。后续每轮增加三枚咒印和一枚空印：第二轮 4 点血、六实四空，第三轮 5 点血、九实五空，之后依次递增。印记顺序随机。咒印扣目标 1 点生命；选自己遇到空印能继续行动。'),
+    h('p',null,'同一回合使用道具不限次数，开局发三张，换盘补两张，最多持有四张。封印与契约仍按各自规则限制行动。每人只能暗置一张陷阱，有效期为对手的两个回合。'),
     h('dl',null,Object.values(cards).map(([name,help])=>h('div',null,h('dt',null,name),h('dd',null,help)))),
     h('p',null,'封印生效后、第一次出手前，可以交出两张窥镜抵消自己的连击义务。'),
     h('p',null,'每次赢都解除原群的放逐禁言，五分钟保护从本次获胜重新计时。地狱连胜按不同对手计算，守门人也只算一位。落败或中断对局会断连胜。两场计入连胜的胜局相隔满两小时，从后一局重新起算。'),
     h('p',null,'每场落败昵称追加(输掉了唧唧)；获胜追加(重振雄风)，连续两胜为(长枪依在)，三胜起为(屹立不倒)。每次结算刷新五分钟，到期自动恢复。昵称连胜包含重复对手与守门人，落败、中断或两小时未获胜后重新起算，与出狱奖励分别记录。'),
-    h('p',null,'出狱时，三胜鸣钟，五胜擂鼓，十胜通知原群所有在线成员，并获得十分钟直接放逐权。'))
+    h('p',null,'出狱时，三胜鸣钟，四胜擂鼓，五胜通知原群所有在线成员，并获得十分钟直接放逐权。'))
   host.replaceChildren(errorBox,controls,rules)
 
   let group=groupId, view=tableId?'table':'lobby', table=tableId||null, goBackTo=tableId||null
   let revision=0, request=null, timer=0, busy=false, stopped=false, accepted=false
   let pageKey='', chatKey='', composerKey='', pendingCreate=null, draft=''
   let sourceGroup=null
+  let probation=[]
   const base=(gid=group)=>'/chat/groups/'+gid+'/roulette'
   const tablePath=()=>'/tables/'+table
   function stopRead() {
@@ -83,13 +85,14 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
       const path=view==='table'?tablePath():view==='ranks'?'/ranks':''
       const data=await api(base()+path,{signal:read.signal})
       if(stopped||request!==read) return
+      if(Array.isArray(data.probation)) probation=data.probation
       if(view==='table') {
         onTableState?.(data)
         const {messages:feed,...board}=data
         const key=JSON.stringify(board)
         if(key!==pageKey) {drawTable(data);pageKey=key}
         drawChat(data,feed)
-        poll=data.status==='playing'||data.status==='waiting'
+        poll=data.status==='playing'||data.status==='waiting'||probation.length>0
       } else {
         const key=JSON.stringify(data)
         if(key!==pageKey) {if(view==='ranks') drawRanks(data);else drawLobby(data);pageKey=key}
@@ -130,13 +133,25 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
   }
 
   function risk(hell, actions) {
-    if(hell) return row(...actions)
+    if(hell&&!probation.length) return row(...actions)
     const check=h('input',{type:'checkbox',checked:accepted,onchange:()=>{
       accepted=check.checked
       actions.forEach(b=>b.disabled=!accepted)
     }})
     actions.forEach(b=>b.disabled=!accepted)
-    return h('div',{class:'roulette-risk'},h('label',null,check,' 我已了解：普通群败者会被放逐，本群禁言 10 分钟，保护期内免罚。'),row(...actions))
+    const retry=probation.some(p=>p.attempts>0)
+    const help=retry?'再挑战开打时增加五分钟放逐禁言，赢一局取消处罚，三分钟期限不重置。':
+      probation.length?'本次翻盘挑战不增加禁言，挑战真人或守门人获胜都能取消下地狱。':
+      '普通群败者获得三分钟翻盘期；未能翻盘则本群禁言十分钟，保护期内免罚。'
+    return h('div',{class:'roulette-risk'},h('label',null,check,' 我已了解：'+help),row(...actions))
+  }
+  function probationNotice() {
+    if(!probation.length) return null
+    const p=probation[0]
+    const origin=groups().find(g=>g.id===p.group_id)?.name||'原群'
+    return h('section',{class:'roulette-probation',role:'alert'},h('strong',null,'你有三分钟翻盘机会，快找人 PK！'),
+      note('挑战真人或地狱守门人，赢一局即可取消下地狱处罚。'+(p.active_match?'对局已开始，可以打完再结算。':'截止 '+protectionTime(p.deadline)+'。')),
+      note('若未翻盘，将在「'+origin+'」禁言 '+p.penalty_seconds/60+' 分钟。'+(p.attempts?'再次开打将增加五分钟禁言。':'第一次翻盘挑战免费。')))
   }
   function originPicker(data) {
     if(!data.hell||data.origin!=null) return null
@@ -149,17 +164,18 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
   }
   function victoryChoice(pass) {
     const choose=choice=>submit('/tables/'+pass.match_id+'/choice',{choice},choice==='leave'?onLeave:null,pass.match_group)
-    const tier=pass.streak>=10?'十殿易主':pass.streak>=5?'五关斩将':pass.streak>=3?'三响归钟':''
+    const tier=pass.streak>=5?'十殿易主':pass.streak>=4?'四关破阵':pass.streak>=3?'三响归钟':''
     return h('section',{class:'roulette-choice'},h('strong',null,'出狱选择'),
       note('本次结算连胜 '+pass.streak+' 位不同对手。'+(tier&&pass.origin?'此时出狱将向原群宣告「'+tier+'」。':'')),
       row(button('离开地狱',()=>choose('leave'),true),button('继续留在地狱',()=>choose('stay'))))
   }
   function create(mode) {
     if(pendingCreate?.mode!==mode) pendingCreate={mode,id:nonce()}
-    void submit('/tables',{...pendingCreate,accept_risk:accepted,origin:sourceGroup},result=>go('table',result.id))
+    void submit('/tables',{...pendingCreate,accept_risk:accepted,accept_retry:accepted,origin:sourceGroup},result=>{pendingCreate=null;go('table',result.id)})
   }
   function drawLobby(data) {
     const nodes=[]
+    if(probation.length) nodes.push(probationNotice())
     if(data.reward?.in_hell && !data.reward.choice && !data.mine) nodes.push(victoryChoice(data.reward))
     if(data.hell && data.reward?.streak && data.reward.streak_until>Date.now()/1000)
       nodes.push(note('当前连胜 '+data.reward.streak+' 位对手 · 下一场有效胜利须早于 '+protectionTime(data.reward.streak_until)))
@@ -193,6 +209,7 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
     if(data.status==='finished') window.dispatchEvent(new Event('roulette-nickname-change'))
     const {board:b,seat,status,names,version,hell}=data
     const nodes=[h('h3',null,names[0],' 对 ',names[1]||'待应战玩家')]
+    if(probation.length&&(status==='waiting'||status==='playing')&&seat!==null) nodes.push(probationNotice())
     if(status==='waiting') {
       nodes.push(note('等待应战。'))
       if(seat===0) nodes.push(row(
@@ -201,16 +218,18 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
       else {
         const picker=originPicker(data)
         if(picker) nodes.push(picker)
-        nodes.push(risk(hell,[button('接受赌局',()=>submit(tablePath()+'/join',{accept_risk:accepted,origin:sourceGroup}),true)]))
+        nodes.push(risk(hell,[button('接受赌局',()=>submit(tablePath()+'/join',{accept_risk:accepted,accept_retry:accepted,origin:sourceGroup}),true)]))
       }
     } else if(status==='closed') nodes.push(note('这张桌已关闭，本局不计战绩。'))
     else if(b) {
       nodes.push(h('div',{class:'roulette-fighters'},names.map((name,i)=>h('div',{class:'roulette-fighter'+(status==='playing'&&b.turn===i?' current':'')},
-        h('strong',null,rouletteNickname(h('span',null,name),{roulette_nickname:data.nicknames?.[i]}),seat===i?'（我）':''),h('span',null,'生命 '+b.hp[i]+' / 3 · 手牌 '+b.handSizes[i]),
+        h('strong',null,rouletteNickname(h('span',null,name),{roulette_nickname:data.nicknames?.[i]}),seat===i?'（我）':''),h('span',null,'生命 '+b.hp[i]+' / '+(b.maxHp??3)+' · 手牌 '+b.handSizes[i]),
         b.traps[i]&&h('small',null,(b.traps[i].card?cards[b.traps[i].card][0]:'暗置陷阱')+' · 剩余 '+b.traps[i].turns+' 回合'),
+        b.doubleDamage?.[i]&&h('small',null,'狂咒蓄力 · 下一发双倍伤害'),
+        b.skipTurns?.[i]>0&&h('small',null,'狂咒反噬 · 待跳过 '+b.skipTurns[i]+' 回合'),
         b.sealed===i&&h('small',null,'道具已封印')))))
       if(status==='playing') {
-        nodes.push(h('div',{class:'roulette-dial'},h('strong',null,'第 '+b.round+' 盘'),
+      nodes.push(h('div',{class:'roulette-dial'},h('strong',null,'第 '+b.round+' 轮'),
           h('span',null,'咒印 '+b.live+' · 空印 '+b.blanks)),
           h('p',{class:'roulette-turn',role:'status'},b.turn===seat?'轮到你了':'轮到 '+names[b.turn]))
         if(b.next!==null) nodes.push(h('p',{class:'roulette-private'},'你的窥镜：'+(b.next?'咒印':'空印')+(b.distorted?' · 假镜陷阱已发动':'')))
@@ -229,11 +248,13 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
         nodes.push(h('p',{class:'roulette-turn',role:'status'},names[data.winner]+' 获胜'))
         const reward=data.reward
         if(data.winner===seat && reward?.match_id===data.id) {
-          nodes.push(note('原群放逐禁言已解除，保护至 '+protectionTime(reward.protected_until)+'。'))
+          nodes.push(note('下地狱处罚已取消，原群放逐禁言已解除，保护至 '+protectionTime(reward.protected_until)+'。'))
           if(reward.in_hell && !reward.choice) nodes.push(victoryChoice(reward))
           else if(reward.choice) nodes.push(note(reward.choice==='stay'?'你选择了留在地狱。':'你已离开地狱。'))
         } else if(data.winner!==seat && seat!==null && !hell) {
-          if(data.abyss_id) nodes.push(button('前往地狱赌桌',()=>go('lobby',null,data.abyss_id)))
+          if(probation.length) nodes.push(probationNotice(),risk(hell,[
+            button('找真人翻盘',()=>create('pvp'),true),button('找守门人翻盘',()=>create('pc'))]))
+          else if(data.abyss_id) nodes.push(button('前往地狱赌桌',()=>go('lobby',null,data.abyss_id)))
           else if(reward?.protected_until>Date.now()/1000) nodes.push(note('五分钟保护生效，本局免于放逐。'))
         }
       }

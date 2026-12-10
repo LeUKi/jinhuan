@@ -40,7 +40,8 @@ export function createRouletteWindow({h,onClose,onAccepted}) {
     if(disposed) return
     waiting=data?.status==='waiting'&&data.seat===0&&data.mode==='pvp'
     closeButton.setAttribute('aria-label',waiting?'缩成小窗':'关闭')
-    if(waiting) caption.textContent=(data.names?.[0]||'你')+' 已开桌，等待玩家应战…'
+    if(waiting) caption.textContent=(data.names?.[0]||'你')+' 已开桌，等待玩家应战…'+
+      (data.probation?.length?' 翻盘截止 '+new Date(data.probation[0].deadline*1000).toLocaleTimeString('zh-CN',{hour12:false}):'')
     if(minimized&&!waiting) {
       restore()
       if(data?.status==='playing') onAccepted?.()

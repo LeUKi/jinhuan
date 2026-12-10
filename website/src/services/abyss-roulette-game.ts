@@ -1,15 +1,16 @@
 export type Seat = 0 | 1
 type Pair<T> = [T, T]
 type TrapCard = 'ward' | 'cancel' | 'mirage'
-type Item = 'lens' | 'pass' | 'seal' | 'eject' | 'heal' | TrapCard
+type Item = 'lens' | 'pass' | 'seal' | 'eject' | 'heal' | 'double' | TrapCard
 export type Move = Exclude<Item,'mirage'> | 'mirageLive' | 'mirageBlank' | 'self' | 'opponent' | 'redeem'
 type Trap = { card: TrapCard; turns: number; preset: boolean | null }
 type Random = () => number
 const random: Random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 0x100000000
 const other = (seat: Seat): Seat => seat === 0 ? 1 : 0
 // 窥镜权重较高，允许同一手牌中有多张，也可成对用于解除契约。
-const pool: Item[] = ['lens','lens','lens','pass','seal','eject','heal','ward','cancel','mirage']
+const pool: Item[] = ['lens','lens','lens','pass','seal','eject','heal','double','ward','cancel','mirage']
 const seats = [0,1] as const
+const maxHp = (round:number) => round+2
 
 export interface Board {
   turn: Seat
@@ -20,7 +21,9 @@ export interface Board {
   distorted: Pair<boolean>
   spentSeal: Pair<boolean>
   sealed: Seat | null
-  usedItem: boolean
+  // 旧版本已保存的盘面没有这两个字段，读取时按未蓄力、无需跳过处理。
+  doubleDamage?: Pair<boolean>
+  skipTurns?: Pair<number>
   contract: 0 | 1 | 2
   round: number
   deck: boolean[]
@@ -35,7 +38,11 @@ function record(b: Board, seat: Seat | null, text: string) {
 
 function refill(b: Board, rng: Random) {
   b.round++
-  b.deck = [true,true,true,false,false,false]
+  const life=maxHp(b.round)
+  const live=b.round*3
+  b.hp=[life,life]
+  // 实弹增长快于血量，避免双方分摊伤害后每轮满血、永远无人出局。
+  b.deck = [...Array<boolean>(live).fill(true),...Array<boolean>(life).fill(false)]
   for (let i = b.deck.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1))
     ;[b.deck[i], b.deck[j]] = [b.deck[j], b.deck[i]]
@@ -48,13 +55,14 @@ function refill(b: Board, rng: Random) {
       hand.push(cards[Math.floor(rng() * cards.length)])
     }
   }
-  record(b, null, '第 ' + b.round + ' 盘开始，三枚咒印、三枚空印。')
+  record(b, null, '第 ' + b.round + ' 轮开始，双方恢复至 '+life+' 点生命，'+live+' 枚咒印、'+life+' 枚空印。')
 }
 
 export function startBoard(rng: Random = random): Board {
   const board: Board = {
     turn: rng() < .5 ? 0 : 1, hp: [3,3], hands: [[],[]], traps: [null,null],
-    reading: [null,null], distorted: [false,false], spentSeal: [false,false], sealed: null, usedItem: false,
+    reading: [null,null], distorted: [false,false], spentSeal: [false,false], sealed: null,
+    doubleDamage: [false,false], skipTurns: [0,0],
     contract: 0, round: 0, deck: [], winner: null, log: [],
   }
   refill(board, rng)
@@ -68,10 +76,11 @@ export function moves(b: Board, s: Seat): Move[] {
     return b.hands[s].filter(x => x === 'lens').length >= 2 ? ['opponent','redeem'] : ['opponent']
   }
   const legal: Move[] = ['self','opponent']
-  if (b.usedItem || b.sealed === s) return legal
+  if (b.sealed === s) return legal
   for (const item of new Set(b.hands[s])) {
     if (item === 'seal' && (b.spentSeal[s] || b.deck.length < 2)) continue
-    if (item === 'heal' && b.hp[s] === 3) continue
+    if (item === 'heal' && b.hp[s] >= maxHp(b.round)) continue
+    if (item === 'double' && b.doubleDamage?.[s]) continue
     if ((item === 'ward' || item === 'cancel' || item === 'mirage') && b.traps[s]) continue
     if (item === 'mirage') legal.push('mirageLive','mirageBlank')
     else legal.push(item)
@@ -80,15 +89,20 @@ export function moves(b: Board, s: Seat): Move[] {
 }
 
 function endTurn(b: Board) {
-  const incoming = other(b.turn)
-  const trap = b.traps[incoming]
-  if (trap && --trap.turns === 0) {
-    b.traps[incoming] = null
-    record(b, incoming, '暗置陷阱已过期。')
+  b.skipTurns ??= [0,0]
+  while (true) {
+    const incoming = other(b.turn)
+    const trap = b.traps[incoming]
+    if (trap && --trap.turns === 0) {
+      b.traps[incoming] = null
+      record(b, incoming, '暗置陷阱已过期。')
+    }
+    if (b.sealed === b.turn) b.sealed = null
+    b.turn = incoming
+    if (!b.skipTurns[incoming]) return
+    b.skipTurns[incoming]--
+    record(b,incoming,'狂咒反噬，跳过本回合。')
   }
-  if (b.sealed === b.turn) b.sealed = null
-  b.turn = incoming
-  b.usedItem = false
 }
 
 const reveal = (hit:boolean) => hit ? '咒印' : '空印'
@@ -103,6 +117,8 @@ function trigger(b: Board, owner: Seat) {
 
 export function play(b: Board, s: Seat, move: Move, rng: Random = random): boolean {
   if (!moves(b,s).includes(move)) return false
+  b.doubleDamage ??= [false,false]
+  b.skipTurns ??= [0,0]
   const foe = other(s)
   const hand = b.hands[s]
   if (move === 'redeem') {
@@ -116,8 +132,10 @@ export function play(b: Board, s: Seat, move: Move, rng: Random = random): boole
     const hit = b.deck.shift()!
     b.reading = [null,null]
     b.distorted = [false,false]
-    if (hit) b.hp[target]--
-    record(b,s,(target === s ? '选自己，' : '选对手，') + reveal(hit) + '。')
+    const damage = b.doubleDamage[s] ? 2 : 1
+    b.doubleDamage[s] = false
+    if (hit) b.hp[target] = Math.max(0,b.hp[target]-damage)
+    record(b,s,(target === s ? '选自己，' : '选对手，') + reveal(hit) + (damage===2 ? (hit?'，狂咒造成 2 点伤害。':'，空印消耗了狂咒。') : '。'))
     if (b.hp[target] === 0) b.winner = other(target)
     else if (b.contract === 2) b.contract = 1
     else if (b.contract === 1 || hit || target !== s) {
@@ -127,7 +145,6 @@ export function play(b: Board, s: Seat, move: Move, rng: Random = random): boole
   } else {
     const item = move === 'mirageLive' || move === 'mirageBlank' ? 'mirage' : move
     hand.splice(hand.indexOf(item),1)
-    b.usedItem = true
     if (item === 'seal') b.spentSeal[s] = true
     if (b.traps[foe]?.card === 'cancel') {
       trigger(b,foe)
@@ -153,6 +170,11 @@ export function play(b: Board, s: Seat, move: Move, rng: Random = random): boole
         b.hp[s]++
         record(b,s,'使用血瓶，恢复 1 点生命。')
         break
+      case 'double':
+        b.doubleDamage[s] = true
+        b.skipTurns[s]++
+        record(b,s,'使用狂咒，下一次开枪伤害翻倍（空印也会消耗），跳过自己的下一个回合。')
+        break
       case 'eject':
         record(b,s,'用退印符移走一枚' + reveal(b.deck.shift()!) + '。')
         b.reading = [null,null]
@@ -171,13 +193,14 @@ export function play(b: Board, s: Seat, move: Move, rng: Random = random): boole
 export function boardView(b: Board, seat: Seat | null) {
   const live = b.deck.filter(Boolean).length
   return {
-    seat, turn:b.turn, hp:b.hp, round:b.round, live, blanks:b.deck.length-live,
+    seat, turn:b.turn, hp:b.hp, maxHp:maxHp(b.round), round:b.round, live, blanks:b.deck.length-live,
     hand:seat === null ? [] : b.hands[seat], handSizes:b.hands.map(hand => hand.length),
     traps:b.traps.map((trap,i) => trap && {turns:trap.turns,card:i === seat ? trap.card : null,
       preset:i === seat ? trap.preset : null}),
     next:seat === null ? null : b.reading[seat], distorted:seat !== null && b.distorted[seat],
     spentSeal:b.spentSeal, legal:seat === null ? [] : moves(b,seat),
-    sealed:b.sealed, usedItem:b.usedItem, contract:b.contract, winner:b.winner, log:b.log,
+    sealed:b.sealed, doubleDamage:b.doubleDamage??[false,false], skipTurns:b.skipTurns??[0,0],
+    contract:b.contract, winner:b.winner, log:b.log,
   }
 }
 
@@ -190,6 +213,7 @@ export function heuristicMove(view: View, rng: Random): Move {
   if (legal.includes('heal')) return 'heal'
   if (legal.includes('seal') && live >= blanks && hp[turn] >= hp[other(turn)] && rng() < .6) return 'seal'
   const known = blanks === 0 ? true : live === 0 ? false : view.distorted ? null : next
+  if (legal.includes('double') && hp[other(turn)]>=2 && (known===true || (known!==false && live>blanks))) return 'double'
   if (known !== null) return known ? 'opponent' : 'self'
   if (legal.includes('lens')) return 'lens'
   for (const card of ['cancel','ward','mirageLive'] as const) {
@@ -235,7 +259,7 @@ function imaginedBoard(v: View, rng: Random): Board {
   }
   const board: Board = {
     turn:s, hp:[...v.hp], hands, traps, deck, reading:[null,null], distorted:[false,false],
-    sealed:v.sealed, spentSeal:[...v.spentSeal], usedItem:v.usedItem,
+    sealed:v.sealed, spentSeal:[...v.spentSeal], doubleDamage:[...v.doubleDamage], skipTurns:[...v.skipTurns],
     contract:v.contract, round:v.round, winner:null, log:[],
   }
   board.reading[s] = v.next
@@ -247,7 +271,7 @@ export function computerMove(v: View, rng: Random = random): Move {
   if (v.legal.length === 1) return v.legal[0]
   const s = v.turn, foe = other(s)
   const certainHit = v.blanks === 0 || (v.next === true && !v.distorted)
-  if (certainHit && v.hp[foe] === 1 && v.legal.includes('opponent')) return 'opponent'
+  if (certainHit && v.hp[foe] <= (v.doubleDamage[s]?2:1) && v.legal.includes('opponent')) return 'opponent'
   const scores = v.legal.map(()=>0)
   for (let trial = 0; trial < 48; trial++) {
     const seed = Math.floor(rng() * 0x100000000)
@@ -261,7 +285,7 @@ export function computerMove(v: View, rng: Random = random): Move {
         const action = heuristicMove(boardView(b,b.turn),simulate)
         play(b,b.turn,action,simulate)
       }
-      scores[i] += b.winner === null ? (b.hp[s]-b.hp[foe]) / 4
+      scores[i] += b.winner === null ? (b.hp[s]-b.hp[foe]) / (2*maxHp(b.round))
         : (b.winner === s ? 1 : -1) * (1 - steps / 10000)
     }
   }

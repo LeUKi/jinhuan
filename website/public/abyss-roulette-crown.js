@@ -19,7 +19,7 @@ function displayCrown(body) {
   ensureStyles()
   const dialog=document.createElement('dialog')
   dialog.className='roulette-crown'
-  dialog.setAttribute('aria-label','十连胜出狱公告')
+  dialog.setAttribute('aria-label','五连胜出狱公告')
   const panel=document.createElement('div'),heading=document.createElement('h2')
   const copy=document.createElement('p'),dismiss=document.createElement('button')
   heading.textContent='十殿易主'

@@ -95,6 +95,7 @@ import { chatPolls } from '../routes/chat-polls'
 import { chatExile } from '../routes/chat-exile'
 import { roulette, pendingRouletteCrowns } from '../routes/abyss-roulette'
 import { chatExileViews, exileMutedText, requireGroupSpeaking } from '../services/chat-exile'
+import { rouletteProbation, settleRouletteProbation } from '../services/abyss-roulette-probation'
 import { botSpaceIds, mainStreamSql } from '../services/chat-bot-space'
 import { chatBotSpace } from '../routes/chat-bot-space'
 import { chatRollcalls } from '../routes/chat-rollcalls'
@@ -8453,6 +8454,8 @@ var intIn = (v, min, max, dflt) => {
 };
 var parseTags = (raw) => [...new Set(String(raw ?? "").split(/[,，\s#]+/).map((t) => t.trim().slice(0, 12)).filter(Boolean))].slice(0, 5);
 app.onError((err, c) => {
+	if (String(err).includes('roulette_probation_expired')) return c.json({error:'三分钟翻盘期限已到',code:'roulette_probation_expired'},409);
+	if (String(err).includes('roulette_probation_retry_ack')) return c.json({error:'请先确认再挑战增加五分钟禁言',code:'roulette_probation_retry_ack'},400);
 	if (String(err).includes("chat_exile_muted")) return c.json({error:exileMutedText,code:"chat_exile_muted"},403,{'cache-control':'private, no-store'});
 	if (isRetiredAccountError(err)) {
 		if (c.req.path.startsWith("/auth/")) return authFail(c, "账号已合并，请重新登录。", "/", 403);
@@ -9999,6 +10002,7 @@ app.use("*",farewellRelease.mainAccessGate);
 app.use('/api/chat/*', async (c,next)=>{
 	if (!c.get('user')) return next()
 	const room=await advanceAbyss(c.env.DB)
+	await settleRouletteProbation(c.env.DB)
 	if (!room) return next()
 	c.set('abyssRoom',room)
 	const path=c.req.path
@@ -12517,6 +12521,7 @@ app.get("/api/chat/groups", async (c) => {
 	});
 	const abyss=c.get('abyssRoom');
 	const abyssRecord=abyss ? await abyssVisit(c.env.DB,u.id) : null;
+	const probation=await rouletteProbation(c.env.DB,u.id);
 	const gone = await c.env.DB.prepare(`SELECT g.id, g.name, g.is_default, b.kind, r.status AS req, EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id) AS internal, (SELECT open_apply FROM chat_group_policy p WHERE p.group_id=g.id) AS apply_open, r.created_at AS req_at, EXISTS(SELECT 1 FROM chat_kick_notes n WHERE n.group_id=g.id AND n.user_id=?1 AND n.at>=b.created_at) AS idle FROM chat_groups g LEFT JOIN chat_bans b ON b.group_id=g.id AND b.user_id=?1
      LEFT JOIN chat_join_reqs r ON r.group_id=g.id AND r.user_id=?1 AND (g.id<>1 OR r.status<>0 OR r.review_key IS NOT NULL)
      WHERE (g.is_default=1 OR (g.name=?3 AND ?4=1) OR (b.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id)) OR ((b.user_id IS NULL OR (g.id=?2 AND b.kind='left')) AND EXISTS(SELECT 1 FROM chat_group_policy p WHERE p.group_id=g.id AND p.open_apply=1))) AND NOT EXISTS (SELECT 1 FROM chat_members m WHERE m.group_id=g.id AND m.user_id=?1)
@@ -12597,6 +12602,7 @@ app.get("/api/chat/groups", async (c) => {
 			members: g.members,
 			online: g.online,
 			...(g.roulette_grant?{roulette_grant:{id:g.roulette_grant,expires_at:g.roulette_exile_until}}:{}),
+			...(probation.some(p=>p.group_id===g.id)?{roulette_probation:probation.find(p=>p.group_id===g.id)}:{}),
 			unread: g.unread,
 			at_me: g.at_me,
 			// 已读位置之前还没看过的「和我有关」（跳过去的），「所有消息」的群里加到未读数上
@@ -38830,6 +38836,7 @@ var worker_entry_default = {
           {name:"visit_metrics_cleanup",every:60,offset:7,run:()=>b9MetricsCleanup(env,t)},
           {name:"chat_inactive_members",every:15,run:()=>b9ChatRetention(env,t)},
           {name:"abyss_daily_reset",run:()=>maintainAbyss(env,Math.max(t,now()))},
+          {name:"roulette_probation",run:()=>settleRouletteProbation(env.DB)},
           {name:"community_skins",every:5,offset:2,run:()=>communitySkinRelease.sync(env,t)},
           { name: "huancai", run: () => runHuancaiDue(env.DB, t) },
           { name: "bottle_rewards", every: 10, offset: 3, run: () => settleBottleRewards(env, t) },

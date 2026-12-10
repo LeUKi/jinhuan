@@ -81,7 +81,132 @@ for (const redeem of [false,true]) {
   act(b,0,'lens')
   assert.equal(computerMove(boardView(b,0),random(42)),'opponent')
 }
-console.log('Passed private and forged readings, public trap activation and expiry, contract, redemption, and decisive move.')
+{
+  const b=fixture(['lens','heal','heal','double'],['pass'])
+  b.hp[0]=1
+  act(b,0,'lens'); act(b,0,'heal'); act(b,0,'heal'); act(b,0,'double')
+  assert.equal(b.hp[0],3)
+  assert.equal(b.doubleDamage[0],true)
+  assert.deepEqual(b.skipTurns,[1,0])
+  act(b,0,'opponent')
+  assert.equal(b.hp[1],1)
+  assert.equal(b.turn,1,'boost does not skip the opponent turn')
+  act(b,1,'pass')
+  assert.equal(b.turn,1,'the next caster turn is skipped')
+  assert.deepEqual(b.skipTurns,[0,0])
+  assert.ok(b.log.some(e=>e.text.includes('跳过本回合')))
+}
+{
+  const b=fixture(['double','double'],[])
+  b.deck=[false,false,true,false,true,false]
+  act(b,0,'double')
+  assert.equal(play(b,0,'double'),false,'one shot cannot stack multipliers')
+  act(b,0,'self')
+  assert.equal(b.turn,0)
+  assert.equal(b.doubleDamage[0],false,'blank shot consumes the boost')
+  act(b,0,'double'); act(b,0,'self')
+  assert.deepEqual(b.skipTurns,[2,0],'each successful use owes a skipped turn')
+  act(b,0,'opponent')
+  assert.equal(b.hp[1],2,'a later unboosted shot deals one damage')
+  act(b,1,'opponent'); assert.equal(b.turn,1)
+  act(b,1,'opponent'); assert.equal(b.turn,1)
+  assert.deepEqual(b.skipTurns,[0,0])
+  act(b,1,'opponent'); assert.equal(b.turn,0)
+}
+for(const target of ['self','opponent']) {
+  const b=fixture(['double'],[])
+  b.hp[target==='self'?0:1]=1
+  act(b,0,'double'); act(b,0,target)
+  assert.equal(b.hp[target==='self'?0:1],0,'overkill clamps life to zero')
+  assert.equal(b.winner,target==='self'?1:0)
+}
+{
+  const b=fixture(['double','lens'],[])
+  b.traps[1]={card:'cancel',turns:2,preset:null}
+  act(b,0,'double')
+  assert.deepEqual(b.doubleDamage,[false,false])
+  assert.deepEqual(b.skipTurns,[0,0],'cancelled boost has no benefit or penalty')
+  act(b,0,'lens')
+  assert.ok(b.log.some(e=>e.text.includes('陷阱发动：断咒')))
+}
+for(const redeem of [false,true]) {
+  const b=fixture(['double','seal','lens','lens'],['pass'])
+  act(b,0,'double'); act(b,0,'seal')
+  if(redeem) act(b,0,'redeem')
+  act(b,0,'opponent')
+  assert.equal(b.hp[1],1)
+  if(!redeem) {assert.equal(b.turn,0);act(b,0,'self')}
+  assert.equal(b.turn,1)
+  assert.equal(play(b,1,'pass'),false,'seal still disables all opponent items')
+  act(b,1,'opponent')
+  assert.equal(b.turn,1,'contract/redemption cannot erase the owed skip')
+  assert.equal(b.sealed,null,'a skipped sealed turn still expires')
+}
+{
+  const b=fixture([],[])
+  b.turn=1;b.deck=[false,false,true,false]
+  b.skipTurns=[1,0];b.sealed=0
+  b.traps[0]={card:'ward',turns:2,preset:null}
+  act(b,1,'opponent')
+  assert.equal(b.turn,1)
+  assert.equal(b.sealed,null)
+  assert.equal(b.traps[0].turns,1)
+  act(b,1,'opponent')
+  assert.equal(b.turn,0)
+  assert.equal(b.traps[0],null,'extra opponent turns age traps normally')
+}
+{
+  const b=fixture([],[])
+  b.skipTurns=[1,1]
+  act(b,0,'opponent')
+  assert.equal(b.turn,1)
+  assert.deepEqual(b.skipTurns,[0,0])
+}
+{
+  const old=fixture(['lens','heal'],[])
+  delete old.doubleDamage;delete old.skipTurns
+  old.usedItem=true;old.hp[0]=2
+  assert.ok(moves(old,0).includes('lens'),'old saved item cap is ignored')
+  assert.deepEqual(boardView(old,null).doubleDamage,[false,false])
+  act(old,0,'lens');act(old,0,'heal')
+  assert.equal(old.hp[0],3)
+}
+{
+  const b=fixture([],[])
+  for(const round of [2,3,4]) {
+    b.hp=[1,2];b.deck=[false]
+    act(b,0,'self')
+    assert.equal(b.round,round)
+    assert.deepEqual(b.hp,[round+2,round+2],'new round restores both players to the new limit')
+    assert.equal(b.deck.filter(Boolean).length,round*3)
+    assert.equal(b.deck.filter(x=>!x).length,round+2)
+    assert.equal(boardView(b,null).maxHp,round+2)
+    assert.ok(b.hands.every(hand=>hand.length<=4))
+    assert.equal(b.turn,0,'self blank retains the turn across the reload')
+  }
+  b.hands[0]=['heal','heal'];b.hp[0]=5
+  act(b,0,'heal')
+  assert.equal(b.hp[0],6)
+  assert.equal(play(b,0,'heal'),false,'healing uses the current round limit')
+}
+{
+  const b=fixture(['double','eject'],[])
+  b.hp=[1,2];b.deck=[false]
+  act(b,0,'double');act(b,0,'eject')
+  assert.deepEqual(b.hp,[4,4])
+  assert.equal(b.deck.length,10)
+  assert.deepEqual(b.doubleDamage,[true,false])
+  assert.deepEqual(b.skipTurns,[1,0],'reloading cannot erase a boost penalty')
+}
+{
+  const b=fixture([],[])
+  b.deck=[true];b.hp[1]=1
+  act(b,0,'opponent')
+  assert.equal(b.winner,0)
+  assert.equal(b.hp[1],0)
+  assert.equal(b.round,1,'a lethal final shell ends the game before reloading')
+}
+console.log('Passed private readings, public traps, contracts, unlimited items, double damage/skips, legacy boards, increasing full-health rounds, balanced larger chambers and dynamic healing caps.')
 
 // Swap seats for each seed. The deal, simulated hidden worlds, and opponent decisions use separate streams.
 function benchmark(label, opponent, pairs) {
@@ -100,7 +225,7 @@ function benchmark(label, opponent, pairs) {
         if(s===keeper) slowest=Math.max(slowest,performance.now()-started)
         assert.ok(v.legal.includes(move))
         assert.ok(play(b,s,move,deal))
-        assert.ok(b.hp.every(x=>x>=0 && x<=3))
+        assert.ok(b.hp.every(x=>x>=0 && x<=b.round+2))
       }
       if(first===keeper) firstGames++
       if(b.winner===keeper){wins++;if(first===keeper)firstWins++}

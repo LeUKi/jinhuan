@@ -6647,6 +6647,25 @@ function abyssModal(label,className) {
 }
 
 let rouletteWindow=null
+let rouletteProbationReminder=null,rouletteProbationKey=''
+function presentRouletteProbation(groups,userId) {
+  const group=(groups||[]).filter(g=>g.roulette_probation).sort((a,b)=>a.roulette_probation.deadline-b.roulette_probation.deadline)[0]
+  if(!group||S.me?.id!==userId) {
+    rouletteProbationReminder?.remove();rouletteProbationReminder=null;rouletteProbationKey='';return
+  }
+  const p=group.roulette_probation,key=JSON.stringify([userId,group.id,p])
+  if(key===rouletteProbationKey) return
+  rouletteProbationKey=key
+  if(!rouletteProbationReminder) {
+    rouletteProbationReminder=h('aside',{class:'roulette-probation-reminder',role:'alert','aria-label':'轮盘翻盘提醒'})
+    document.body.append(rouletteProbationReminder)
+  }
+  rouletteProbationReminder.replaceChildren(h('strong',null,'快找人 PK，否则要下地狱！'),
+    h('span',null,p.active_match?'翻盘对局已开始，赢一局即可取消处罚。':
+      '三分钟内挑战真人或守门人并获胜，即可免除处罚。截止 '+new Date(p.deadline*1000).toLocaleTimeString('zh-CN',{hour12:false})+'。'),
+    h('span',null,'未能翻盘将在「'+group.name+'」禁言 '+p.penalty_seconds/60+' 分钟。'),
+    h('button',{type:'button',class:'btn abyss-primary',onclick:()=>{if(S.me?.id===userId) openRoulette(group.id)}},'去翻盘'))
+}
 function openRoulette(groupId,tableId) {
   if(rouletteWindow) {rouletteWindow.restore();return}
   closePop()
@@ -6667,7 +6686,7 @@ function openRoulette(groupId,tableId) {
     await loadGroups()
     if(result.origin&&findGroup(result.origin)) openGroup(result.origin)
     else navigate('/chat')
-    toast(result.tier===10?'已出狱。十分钟内可在原群成员列表或头像菜单直接放逐。':'已离开地狱','ok')
+    toast(result.tier>=5?'已出狱。十分钟内可在原群成员列表或头像菜单直接放逐。':'已离开地狱','ok')
   }})
 }
 
@@ -8432,6 +8451,7 @@ function applyGroups(d, userId, deliveryRevision) {
   groupsAppliedUser = userId
   noteInbox(d, userId)
   presentRouletteCrowns(d.roulette_crowns,userId,()=>S.me?.id===userId)
+  presentRouletteProbation(d.groups,userId)
   Object.assign(CHAT, { groups: d.groups, dmUnread: Math.max(0, Number(d.dm_unread)||0), dmLatest: d.dm_latest || null, gone: d.gone || [], canManage: d.can_manage, canCreate: !!d.can_create, loaded: true, at: Date.now() })
 }
 // 登录后订阅群列表推送；推送连着就不再定时拉 /chat/groups。服务端生成快照时不知道本地收到了哪些消息，
@@ -8444,7 +8464,7 @@ function ensureChatInbox() {
   stopInbox = null
   CHAT.inboxLive = false
   inboxUser = userId
-  if (!userId) return
+  if (!userId) {presentRouletteProbation([],null);return}
   stopInbox = chatRealtime.watchInbox({
     groups(d) {
       if (S.me?.id !== userId) return

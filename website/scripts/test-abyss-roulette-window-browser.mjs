@@ -69,6 +69,19 @@ export async function rouletteWindowBrowser({db,address,tickets,alice,bob}) {
     assert.equal(await mini(desktop).count(),0)
     assert.equal(await modal(desktop).count(),1)
     assert.ok(new URL(desktop.url()).pathname==='/gallery')
+    // Exercise chained items through the real versioned browser controls.
+    const match=db.prepare("SELECT id,board FROM abyss_roulette_matches WHERE host=? AND group_id=8 AND status='playing'").get(alice)
+    const board=JSON.parse(match.board)
+    Object.assign(board,{turn:0,hp:[3,3],hands:[['lens','double'],[]],traps:[null,null],reading:[null,null],
+      distorted:[false,false],sealed:null,contract:0,doubleDamage:[false,false],skipTurns:[0,0],
+      deck:[true,false,true,false,true,false]})
+    db.prepare('UPDATE abyss_roulette_matches SET board=?,version=version+1 WHERE id=?').run(JSON.stringify(board),match.id)
+    await button(modal(desktop),'窥镜').click()
+    await button(modal(desktop),'狂咒').click()
+    await modal(desktop).getByText('狂咒蓄力 · 下一发双倍伤害',{exact:true}).waitFor()
+    await modal(desktop).getByText('狂咒反噬 · 待跳过 1 回合',{exact:true}).waitFor()
+    await button(modal(desktop),'选对手').click()
+    await modal(mobile).locator('.roulette-fighter').nth(1).getByText('生命 1 / 3 · 手牌 0',{exact:true}).waitFor()
     await resign(mobile)
     await button(modal(mobile),'关闭').click()
     await button(modal(desktop),'关闭').click()
@@ -95,7 +108,7 @@ export async function rouletteWindowBrowser({db,address,tickets,alice,bob}) {
     await button(modal(desktop),'关闭').click()
     assert.equal(await desktop.locator('dialog.roulette-window').count(),0)
     assert.deepEqual(errors,[])
-    console.log('Passed waiting-window Chromium: desktop/mobile minimize and restore, single table across repeated toggles, SPA navigation while waiting, automatic acceptance popup, Escape, expiry and cleanup.')
+    console.log('Passed waiting-window Chromium: desktop/mobile minimize/restore, single table, SPA navigation, automatic acceptance popup, chained lens/boost and public double damage, Escape, expiry and cleanup.')
   } catch(error) {
     console.error('Waiting window browser diagnostic',await desktop?.locator('body').innerText(),await mobile?.locator('body').innerText(),errors)
     throw error
