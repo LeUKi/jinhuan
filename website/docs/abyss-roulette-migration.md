@@ -1,4 +1,4 @@
-# 0265 恶魔轮盘数据库升级
+# 恶魔轮盘数据库升级（0265 / 0266）
 
 这份说明适用于已升级到 `0264_chat_one_join_review.sql` 的尽欢站点。轮盘使用现有群聊主库 `meme-hall`。升级时只调整数据库结构，账号、群成员、聊天消息和已有禁言继续使用原表。轮盘战绩从玩家第一次完成对局开始记录。[0265 迁移 SQL](../migrations/0265_abyss_roulette.sql)
 
@@ -43,7 +43,7 @@ node deploy/release.mjs
 npx wrangler d1 migrations list DB --remote
 ```
 
-对于迁移记录完整、已到 0264 的库，本次发布应只列出 `0265_abyss_roulette.sql`。核对清单后执行升级，通过下面的数据库验收，再用项目的 `npm run deploy:go` 发布新版 Worker。
+迁移记录完整、已到 0264 的库会列出 `0265_abyss_roulette.sql` 和 `0266_abyss_roulette_nicknames.sql`。已到 0265 的库只需执行 0266。核对清单后执行升级，通过下面的数据库验收，再用项目的 `npm run deploy:go` 发布新版 Worker。
 
 ```bash
 npx wrangler d1 migrations apply DB --remote
@@ -65,6 +65,35 @@ PRAGMA foreign_key_check;
 ```
 
 0265 版本的预期结果依次为 `applied = 1`、`table = 9` 和 `view = 3`，最后一条查询返回零行。新版应用启动后，在测试普通群打开「恶魔轮盘」，管理员应能看到「开启本群赌桌」。玩家可在桌内展开「玩法与道具」查看规则。
+
+## 0266 五分钟昵称状态
+
+[0266 迁移 SQL](../migrations/0266_abyss_roulette_nicknames.sql) 新增 `abyss_roulette_nicknames` 表和三个结算、中断清理触发器。与胜负结算在同一个数据库事务中更新，重试不会多算。普通群和地狱都适用，守门人败者为电脑时只更新真人一方。旧对局不追补昵称惩罚。
+
+| 最新结果 | 展示后缀 |
+| --- | --- |
+| 失败 | `(输掉了唧唧)` |
+| 连续第 1 胜 | `(重振雄风)` |
+| 连续第 2 胜 | `(长枪依在)` |
+| 连续第 3 胜及以上 | `(屹立不倒)` |
+
+每次结算将到期时间设为本次结算时间加 300 秒。昵称连胜按每场实际胜负计算，重复真人对手与守门人均参与，与十胜出狱所需的不同对手计分分开保存。落败或中断已开始的对局会断连胜，未被接受的邀请不影响。距上一胜满两小时也重新起算。昵称五分钟到期本身不会断连胜。
+
+账号的原始 `name`、`nick`、`username` 保留，接口附加 `roulette_nickname` 展示状态，前端从原名追加一次后缀。聊天、资料卡、成员名单和赌桌使用这项状态，编辑资料与 @ 链接继续使用原名。匿名角色仅显示角色名和后缀，状态中没有真实用户 ID。在线聊天每 15 秒刷新可见消息的状态，到期由页面计时器自动去除后缀，后台页面重新显示时立即校正。离线玩家下次读取时直接得到到期后的原名。跨零点保留仍有效的昵称，持续时间不会累加。
+
+自托管发布仍使用上文 `node deploy/release.mjs`，会自动备份和执行待应用的 0266。D1 则先用上文的 `migrations list` 核对清单，再 `migrations apply`。应用代码需要 0266，发布应用前先完成结构升级。验收查询如下。
+
+```sql
+SELECT COUNT(*) AS applied FROM d1_migrations
+WHERE name = '0266_abyss_roulette_nicknames.sql';
+SELECT COUNT(*) AS triggers FROM sqlite_schema
+WHERE type='trigger' AND name GLOB 'abyss_roulette_nickname_*';
+PRAGMA foreign_key_check;
+```
+
+预期 `applied = 1`、`triggers = 3`，外键检查零行。升级到 0266 后，轮盘总计十张表和三个视图。没有修改原昵称，无需依赖定时任务恢复账号资料。
+
+开桌后，桌主可点「小窗等待」，也可按 Esc 或点右上角缩窗。小窗保持赌桌监听，可手动展开，也可在站内切换页面。有人接受后会自动展开到同一张赌桌，过期或失去访问资格则展开显示结束或错误状态。应战者和观众关闭窗口时按原有关闭行为处理。小窗属于当前浏览器页面，整页刷新后可从大厅的进行中赌桌重新进入。
 
 仓库另有使用临时数据库的接口验收，覆盖首次胜利解禁、对手去重、正好两小时、跨零点和十胜放逐权限。[轮盘验收用例](../scripts/test-abyss-roulette.mjs)
 

@@ -1,3 +1,5 @@
+import {rouletteNickname} from '/abyss-roulette-nickname.js?v=1'
+
 const cards = {
   lens: ['窥镜', '私下查看下一枚印记。'],
   pass: ['让渡符', '盘面不动，把回合交给对手。'],
@@ -15,7 +17,7 @@ const actionNames = {
 const nonce = () => crypto.randomUUID().replaceAll('-','')
 const protectionTime = until => new Date(until*1000).toLocaleTimeString('zh-CN',{hour12:false})
 
-export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLeave}) {
+export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLeave,onMinimize,onTableState}) {
   const button = (label,click,primary=false) => h('button',{type:'button',class:'btn '+(primary?'abyss-primary':'btn-ghost'),onclick:click},label)
   const row = (...children) => h('div',{class:'roulette-actions'},children)
   const note = text => h('p',{class:'muted sm'},text)
@@ -33,6 +35,7 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
     h('dl',null,Object.values(cards).map(([name,help])=>h('div',null,h('dt',null,name),h('dd',null,help)))),
     h('p',null,'封印生效后、第一次出手前，可以交出两张窥镜抵消自己的连击义务。'),
     h('p',null,'每次赢都解除原群的放逐禁言，五分钟保护从本次获胜重新计时。地狱连胜按不同对手计算，守门人也只算一位。落败或中断对局会断连胜。两场计入连胜的胜局相隔满两小时，从后一局重新起算。'),
+    h('p',null,'每场落败昵称追加(输掉了唧唧)；获胜追加(重振雄风)，连续两胜为(长枪依在)，三胜起为(屹立不倒)。每次结算刷新五分钟，到期自动恢复。昵称连胜包含重复对手与守门人，落败、中断或两小时未获胜后重新起算，与出狱奖励分别记录。'),
     h('p',null,'出狱时，三胜鸣钟，五胜擂鼓，十胜通知原群所有在线成员，并获得十分钟直接放逐权。'))
   host.replaceChildren(errorBox,controls,rules)
 
@@ -47,7 +50,9 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
     request?.abort()
     request=null
   }
-  onRemoval(host,()=>{stopped=true;stopRead()})
+  const wake=()=>{if(!document.hidden) void refresh()}
+  document.addEventListener('visibilitychange',wake)
+  onRemoval(host,()=>{stopped=true;stopRead();document.removeEventListener('visibilitychange',wake)})
 
   function go(next, id=null, gid=group) {
     stopRead()
@@ -64,6 +69,7 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
       ()=>go(next==='ranks'&&goBackTo?'table':'lobby',next==='ranks'?goBackTo:null))]),
       ...(next==='ranks'?[]:[button('排行榜',()=>go('ranks',table))]))
     content.replaceChildren(note('读取中…'))
+    onTableState?.(null)
     void refresh()
   }
 
@@ -78,6 +84,7 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
       const data=await api(base()+path,{signal:read.signal})
       if(stopped||request!==read) return
       if(view==='table') {
+        onTableState?.(data)
         const {messages:feed,...board}=data
         const key=JSON.stringify(board)
         if(key!==pageKey) {drawTable(data);pageKey=key}
@@ -91,7 +98,8 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
     } catch(error) {
       if(stopped||request!==read||read.signal.aborted) return
       errorBox.textContent=error.message
-      if(error.status===403||error.status===404) {
+      if(error.status===401||error.status===403||error.status===404) {
+        onTableState?.(null)
         chat.hidden=true
         content.replaceChildren(button('返回大厅',()=>go('lobby')))
         poll=false
@@ -182,11 +190,14 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
   }
 
   function drawTable(data) {
+    if(data.status==='finished') window.dispatchEvent(new Event('roulette-nickname-change'))
     const {board:b,seat,status,names,version,hell}=data
     const nodes=[h('h3',null,names[0],' 对 ',names[1]||'待应战玩家')]
     if(status==='waiting') {
       nodes.push(note('等待应战。'))
-      if(seat===0) nodes.push(button('撤回赌局',()=>submit(tablePath()+'/cancel',{},()=>go('lobby'))))
+      if(seat===0) nodes.push(row(
+        ...(onMinimize?[button('小窗等待',onMinimize)]:[]),
+        button('撤回赌局',()=>submit(tablePath()+'/cancel',{},()=>go('lobby')))))
       else {
         const picker=originPicker(data)
         if(picker) nodes.push(picker)
@@ -195,7 +206,7 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
     } else if(status==='closed') nodes.push(note('这张桌已关闭，本局不计战绩。'))
     else if(b) {
       nodes.push(h('div',{class:'roulette-fighters'},names.map((name,i)=>h('div',{class:'roulette-fighter'+(status==='playing'&&b.turn===i?' current':'')},
-        h('strong',null,name,seat===i?'（我）':''),h('span',null,'生命 '+b.hp[i]+' / 3 · 手牌 '+b.handSizes[i]),
+        h('strong',null,rouletteNickname(h('span',null,name),{roulette_nickname:data.nicknames?.[i]}),seat===i?'（我）':''),h('span',null,'生命 '+b.hp[i]+' / 3 · 手牌 '+b.handSizes[i]),
         b.traps[i]&&h('small',null,(b.traps[i].card?cards[b.traps[i].card][0]:'暗置陷阱')+' · 剩余 '+b.traps[i].turns+' 回合'),
         b.sealed===i&&h('small',null,'道具已封印')))))
       if(status==='playing') {

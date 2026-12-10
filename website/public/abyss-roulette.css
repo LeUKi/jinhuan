@@ -1,4 +1,9 @@
 .abyss-modal:has(.roulette) { width:min(42rem,96vw); max-height:90dvh; overflow:auto }
+dialog.roulette-window { box-sizing:border-box; padding:1.15rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); color:var(--text); box-shadow:var(--shadow-lg) }
+dialog.roulette-window::backdrop { background:rgba(10,10,10,.62); backdrop-filter:blur(6px) }
+.roulette-mini { box-sizing:border-box; position:fixed; right:1rem; bottom:calc(1rem + env(safe-area-inset-bottom)); z-index:45; display:grid; gap:.5rem; width:min(19rem,calc(100vw - 2rem)); padding:1rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); color:var(--text); box-shadow:var(--shadow-lg); overflow-wrap:anywhere }
+.roulette-mini[hidden] { display:none }
+.roulette-mini>span { font-size:.85rem; color:var(--text-2) }
 .roulette { line-height:1.55; overflow-wrap:anywhere }
 .roulette-controls { border:0; margin:0; padding:0; min-width:0 }
 .roulette-content,.roulette-chat,.roulette-content section,.roulette-composer { display:grid; gap:.65rem }

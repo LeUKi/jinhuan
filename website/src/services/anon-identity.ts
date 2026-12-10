@@ -9,6 +9,7 @@ import AVATARS from '../anon/avatar-manifest.json'
 import { now } from '../lib/time'
 import { TITLE_COLLECTION, TITLE_STAGES } from '../shared/title-collection'
 import { raffleTitleEnabled } from '../shared/raffle-policy'
+import { decorateRouletteNicknames, rouletteNicknames } from './abyss-roulette-nicknames'
 
 const AVATAR_SET = AVATARS as Record<string, number[]>
 
@@ -377,6 +378,7 @@ const QUOTE_RE = /\[quote="([^"\]]*?), msg:(\d+)((?:, g:(\d+))?)"\]/g
 
 // msgs：decorateMsgsRaw 的结果，附带只在服务端用的 _uid（消息、引用、一句回应）、_at、_kind（引用）
 export async function finishMessages(c: Ctx, msgs: Row[]) {
+  await decorateRouletteNicknames(c.env.DB, msgs)
   const strip = (m: Row): Row => {
     const { _uid, ...out } = m
     if (out.reply_to) { const { _uid: _a, _at, _kind, ...r } = out.reply_to; out.reply_to = r }
@@ -397,7 +399,7 @@ export async function finishMessages(c: Ctx, msgs: Row[]) {
   const show = (person: Row, uid: number, anon: boolean, role: Assignment | undefined): Row => {
     if (viewer.owner) return { ...person, anon: anon && role ? { ...tagOf(role), owner: true } : null }
     if (!anon) return realFor(person)
-    const p = role ? charPerson(role) : genericPerson()
+    const p = role ? { ...charPerson(role), roulette_nickname: person.roulette_nickname ?? null } : genericPerson()
     return uid === viewer.id ? asSelf(p, uid) : p
   }
   return Promise.all(msgs.map(async (m) => {
@@ -409,12 +411,12 @@ export async function finishMessages(c: Ctx, msgs: Row[]) {
     out.anon_at = mentioned.filter((x) => x.message_id === m.id).map((x) => SERIES[x.series]?.items[x.item - 1]?.name).filter((n) => n && String(m.body).includes(n))
     if (m.reply_to) {
       const r = who(m.reply_to.id, m.reply_to._uid), kind = m.reply_to._kind
-      let p = show({ username: m.reply_to.username, name: m.reply_to.name, avatar: m.reply_to.avatar, deco: m.reply_to.deco, fancy: m.reply_to.fancy }, r.user_id, r.anon, snapRole(r, legacy, m.reply_to._at))
+      let p = show({ username: m.reply_to.username, name: m.reply_to.name, avatar: m.reply_to.avatar, deco: m.reply_to.deco, fancy: m.reply_to.fancy, roulette_nickname: m.reply_to.roulette_nickname }, r.user_id, r.anon, snapRole(r, legacy, m.reply_to._at))
       if (!viewer.owner && kind) {
         if (FACELESS_SYSTEM.has(kind)) p = genericPerson()
         out.reply_to.text = redactSystemBody(kind, out.reply_to.text || '')
       }
-      out.reply_to = { ...out.reply_to, username: p.username, name: p.name, avatar: p.avatar, deco: p.deco ?? null, fancy: !!p.fancy, anon: p.anon, me: r.user_id === viewer.id }
+      out.reply_to = { ...out.reply_to, username: p.username, name: p.name, avatar: p.avatar, deco: p.deco ?? null, fancy: !!p.fancy, anon: p.anon, roulette_nickname: p.roulette_nickname ?? null, me: r.user_id === viewer.id }
     }
     out.boosts = (m.boosts || []).map(({ _uid, ...b }: Row) => {
       if (b.ai) return b
@@ -548,7 +550,8 @@ export async function anonRoster(c: Ctx, gid: number) {
   const roles = await identitiesOf(db, gid, chars)
   const people = await all(db, "SELECT id,username,name,avatar FROM users WHERE kind='user' AND disabled=0 AND id IN (SELECT value FROM json_each(?))", json(reals))
   const list: Row[] = []
-  for (const uid of chars) { const r = roles.get(uid); if (r) list.push(uid === viewer.id ? asSelf(charPerson(r), uid) : charPerson(r)) }
+  const nicknames = await rouletteNicknames(db, chars)
+  for (const uid of chars) { const r = roles.get(uid); if (r) { const p = { ...charPerson(r), roulette_nickname: nicknames.get(uid) ?? null }; list.push(uid === viewer.id ? asSelf(p, uid) : p) } }
   for (const p of people) list.push(realFor({ ...p, ...BLANK }))
   return list.sort((a, b) => String(a.name || a.username).localeCompare(String(b.name || b.username), 'zh-CN'))
 }

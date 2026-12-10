@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {testRouletteNicknames} from './test-abyss-roulette-nicknames.mjs'
 
 const nonce=()=>randomUUID().replaceAll('-','')
 const now=()=>Math.floor(Date.now()/1000)
@@ -182,7 +183,7 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
   const input={db,address,tickets,hero,rivals,watcher,outsider,admin,feeder,ordinary,group,crownPath}
   let browser
   try {
-    if(process.env.ROULETTE_BROWSER==='1') {
+    if(process.env.ROULETTE_BROWSER==='1' && process.env.ROULETTE_NICKNAME_BROWSER_ONLY!=='1') {
       const {rouletteBrowser}=await import('./test-abyss-roulette-browser.mjs')
       browser=await rouletteBrowser(input)
       await browser.depart()
@@ -238,6 +239,7 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
     assert.deepEqual([player.wins,player.losses,player.games],[totals.wins,totals.losses,totals.wins+totals.losses])
   }
   testStreakClock(db,group,hero,rivals)
+  await testRouletteNicknames({db,fixture,qualify,api,post,address,tickets,group,duel,open,move,beatKeeper,watcher})
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[])
   console.log('Passed roulette HTTP acceptance: admin opt-in, seats and spectators, replayed and stale actions, group-only exile, immediate unmute, nonstacking protection, streaks, tier announcements, crown audience and direct-exile scope/expiry.')
 }

@@ -40,7 +40,7 @@ Linux.DO 应用里需要另加一个 `http://localhost:8787/auth/callback` 回�
 
 `schema.sql` 是建库快照。已有站点根据主库 `d1_migrations` 中的记录，按顺序执行 `migrations/` 里的待升级文件。
 
-上线恶魔轮盘时，自托管服务器和 Cloudflare D1 各有对应步骤。表的用途、备份位置和验收 SQL 见 [0265 恶魔轮盘数据库升级说明](docs/abyss-roulette-migration.md)。
+上线恶魔轮盘及五分钟昵称状态时，自托管服务器和 Cloudflare D1 各有对应步骤。表的用途、备份位置和验收 SQL 见 [0265 / 0266 恶魔轮盘数据库升级说明](docs/abyss-roulette-migration.md)。
 
 ### 测试登录
 

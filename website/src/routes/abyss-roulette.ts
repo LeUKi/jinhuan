@@ -2,11 +2,13 @@ import { Hono } from 'hono'
 import type { C, Ctx, User } from '../types'
 import { boundedJson, fail, sameOrigin } from '../lib/http'
 import { isChatAdmin, isOwner, needUser } from '../services/auth'
-import { assertCurrentAccess, needMember } from '../services/chat-access'
+import { assertCurrentAccess, needMember, needHistoryReader } from '../services/chat-access'
 import { isAnonGroup, publicChatName } from '../services/anon-identity'
 import { activityMessageId } from '../services/chat-polls'
 import { boardView, finishComputerTurn, play, startBoard } from '../services/abyss-roulette-game'
 import type { Board, Move, Seat } from '../services/abyss-roulette-game'
+import { rouletteNicknames } from '../services/abyss-roulette-nicknames'
+import { seesAnonGroup } from '../services/identity-mask'
 
 export const roulette = new Hono<Ctx>()
 const base = '/api/chat/groups/:gid/roulette'
@@ -126,6 +128,25 @@ roulette.get(base,async c=>{
     results:recent.results.map(m=>summary(m,r.user.id))})
 })
 
+// 按当前可见消息批量刷新昵称，不接收用户 ID，也不返回真实身份。
+roulette.get(base+'/nicknames',async c=>{
+  const gid=activityMessageId(c.req.param('gid'))
+  const {g,u}=await needHistoryReader(c,gid)
+  await assertCurrentAccess(c,u.id,gid)
+  const raw=c.req.query('messages')??''
+  const ids=raw.split(',').map(Number)
+  if (raw.length>1800 || ids.length>100 || ids.some(id=>!Number.isSafeInteger(id)||id<=0))
+    return fail(400,'消息编号无效')
+  const anonymous=isAnonGroup(gid)&&!seesAnonGroup(c.env,u)
+  const {results}=await c.env.DB.prepare(`SELECT x.id,x.user_id FROM chat_messages x
+    LEFT JOIN anon_messages a ON a.message_id=x.id
+    WHERE x.group_id=? AND x.id IN (SELECT value FROM json_each(?)) AND x.created_at>=? AND x.id>=? AND x.deleted=0
+      AND x.system_kind IS NULL ${anonymous?'AND (COALESCE(a.anon,0)=0 OR a.alias_id IS NOT NULL)':''}`)
+    .bind(gid,JSON.stringify(ids),g.joined_at,g.history_floor).all<{id:number;user_id:number}>()
+  const names=await rouletteNicknames(c.env.DB,results.map(r=>r.user_id))
+  return c.json({items:results.map(r=>({id:r.id,roulette_nickname:names.get(r.user_id)??null}))})
+})
+
 roulette.post(base+'/settings',async c=>{
   const r=await room(c)
   if (!r.manager || !r.entry || r.hell) return fail(403,'只有普通群的管理员可以开关赌桌')
@@ -181,15 +202,16 @@ roulette.get(base+'/tables/:id',async c=>{
     if (!await r.db.prepare('SELECT 1 FROM abyss_roulette_live WHERE id=?').bind(id).first()) m.status='closed'
   }
   const s=seat(m,r.user.id)
-  const [messages,pass,hellEntry]=await Promise.all([
+  const [messages,pass,hellEntry,nicknames]=await Promise.all([
     r.db.prepare(`SELECT id,label,kind,body FROM (SELECT id,label,kind,body FROM abyss_roulette_chat
       WHERE match_id=? ORDER BY id DESC LIMIT 60) ORDER BY id`).bind(id).all(),
     reward(r),
     !r.hell && s!==null && m.status==='finished' && s!==m.winner
       ? r.db.prepare('SELECT 1 FROM abyss_roulette_entries WHERE group_id=? AND user_id=?').bind(r.abyssId,r.user.id).first()
       : null,
+    rouletteNicknames(r.db,m.guest===null?[m.host]:[m.host,m.guest]),
   ])
-  return c.json({...summary(m,r.user.id),version:m.version,board:m.board?boardView(JSON.parse(m.board) as Board,s):null,
+  return c.json({...summary(m,r.user.id),nicknames:[nicknames.get(m.host)??null,m.guest===null?null:nicknames.get(m.guest)??null],version:m.version,board:m.board?boardView(JSON.parse(m.board) as Board,s):null,
     messages:messages.results,emotes,canChat:m.status==='playing' && !!r.entry,reward:pass,
     hell:r.hell,origin:r.entry?.origin??null,abyss_id:hellEntry?r.abyssId:null})
 })
