@@ -8,13 +8,19 @@ import {mainStreamSql} from './chat-bot-space'
 import {kindsSql, relevanceKinds, type RelevanceKind} from './chat-relevance'
 
 export function pushConfigured(env:Env){return !!(env.PUSH_VAPID_PUBLIC_KEY&&env.PUSH_VAPID_PRIVATE_KEY)}
+// 站长另外信任的推送中继（自建的 UnifiedPush / ntfy 之类）：PUSH_EXTRA_ENDPOINT_HOSTS 里逗号分隔的完整主机名，只做精确匹配。
+// 不配置时只认下面四家浏览器推送平台。
+const HOST_RE=/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/
+const extraPushHosts=(env:Env)=>(env.PUSH_EXTRA_ENDPOINT_HOSTS??'').toLowerCase().split(',').map(h=>h.trim()).filter(h=>HOST_RE.test(h))
+const relayEndpoint=(env:Env,endpoint:string)=>{try{return extraPushHosts(env).includes(new URL(endpoint).hostname)}catch{return false}}
 // Exact provider hosts only. Never follow a redirect supplied by a subscription.
-export function validPushEndpoint(value:unknown):value is string{
+export function validPushEndpoint(env:Env,value:unknown):value is string{
  if(typeof value!=='string'||value.length>2048)return false
  try{
   const u=new URL(value)
   return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&!u.hash&&u.pathname.length>1&&
-   (u.hostname==='fcm.googleapis.com'||u.hostname==='updates.push.services.mozilla.com'||u.hostname==='web.push.apple.com'||/^[a-z0-9-]+\.notify\.windows\.com$/.test(u.hostname))
+   (u.hostname==='fcm.googleapis.com'||u.hostname==='updates.push.services.mozilla.com'||u.hostname==='web.push.apple.com'||/^[a-z0-9-]+\.notify\.windows\.com$/.test(u.hostname)
+    ||extraPushHosts(env).includes(u.hostname))
  }catch{return false}
 }
 export function validPushKey(value:unknown,bytes:number):value is string{
@@ -32,6 +38,7 @@ const SETTLE=15 // 实时路径来不及处理的，定时任务 15 秒后兜底
 const GROUP_GAP=300
 const MERGE_MS=10_000
 const RETRY_DISABLED=6*3600 // 连续失败 3 次停用的设备，6 小时后再试一次
+const RETRY_RELAY=300 // 站长信任的自建中继一时连不上（超时、限流、5xx）多半是在重启：停用后 5 分钟就再试
 
 type Device={id:string;user_id:number;session_id:string;endpoint:string;p256dh:string;auth:string;failures:number;scope:number;pushed_at:number;pending_at:number|null;last_message_id:number}
 export type PushPayload={kind:'relevant'|'dm'|'group';body:string;url:string;tag:string;badge:number}
@@ -59,7 +66,7 @@ async function deliver(env:Env,device:Device,payload:PushPayload,t:number){
  device=live
  let status=0
  try{
-  if(!validPushEndpoint(device.endpoint))status=410
+  if(!validPushEndpoint(env,device.endpoint))status=410
   else{
    const ordinary=payload.kind==='group'
    const details=webpush.generateRequestDetails({endpoint:device.endpoint,keys:{p256dh:device.p256dh,auth:device.auth}},
@@ -79,8 +86,12 @@ async function deliver(env:Env,device:Device,payload:PushPayload,t:number){
  }
  // 用户关掉了通知权限、卸载了应用或订阅过期：推送平台返回 404 / 410，删除这台设备。
  if(status===404||status===410)await env.DB.prepare(`DELETE FROM web_push_subscriptions WHERE ${guard}`).bind(device.id,device.session_id).run()
- else await env.DB.prepare(`UPDATE web_push_subscriptions SET failures=failures+1,enabled=CASE WHEN failures+1>=3 THEN 0 ELSE enabled END,next_check_at=?3 WHERE ${guard}`)
-  .bind(device.id,device.session_id,t+RETRY_DISABLED).run()
+ else{
+  // 浏览器推送平台连续失败基本是订阅坏了，隔 6 小时再看；自建中继的临时故障很快会恢复，不该让设备半天收不到提醒。
+  const soon=(status===0||status===408||status===429||status>=500)&&relayEndpoint(env,device.endpoint)
+  await env.DB.prepare(`UPDATE web_push_subscriptions SET failures=failures+1,enabled=CASE WHEN failures+1>=3 THEN 0 ELSE enabled END,next_check_at=?3 WHERE ${guard}`)
+   .bind(device.id,device.session_id,t+(soon?RETRY_RELAY:RETRY_DISABLED)).run()
+ }
  return false
 }
 async function deliverAll(env:Env,devices:Device[],payload:PushPayload,t:number){

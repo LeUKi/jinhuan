@@ -14,11 +14,11 @@ webPush.post('/api/push/subscription',async c=>{
  sameOrigin(c);const user=needUser(c),body=await boundedJson(c,4096)
  if(!pushConfigured(c.env))fail(503,'设备通知尚未配置')
  const keys=body.keys as Record<string,unknown>|undefined
- if(!validPushEndpoint(body.endpoint)||!keys||!validPushKey(keys.p256dh,65)||!validPushKey(keys.auth,16))return fail(400,'设备订阅无效或推送平台暂不支持')
+ if(!validPushEndpoint(c.env,body.endpoint)||!keys||!validPushKey(keys.p256dh,65)||!validPushKey(keys.auth,16))return fail(400,'设备订阅无效或推送平台暂不支持')
  const id=await sha256(body.endpoint),sid=await sha256(getCookie(c,'sid')??''),t=now()
  // 后台轮换只能更新这个会话原先启用的订阅，并保留它的推送范围和节流状态。
  if ('old_endpoint' in body) {
-  if(!validPushEndpoint(body.old_endpoint))return fail(400,'原设备订阅无效')
+  if(!validPushEndpoint(c.env,body.old_endpoint))return fail(400,'原设备订阅无效')
   const updated=await c.env.DB.prepare(`UPDATE OR IGNORE web_push_subscriptions
    SET id=?1,endpoint=?2,p256dh=?3,auth=?4,failures=0,updated_at=?5
    WHERE id=?6 AND user_id=?7 AND session_id=?8 AND enabled=1
@@ -45,7 +45,7 @@ webPush.post('/api/push/subscription',async c=>{
 // 设备推送范围：0 全部（含「所有消息」的群的普通消息），1 只推和我有关的（@我、回复我、私信）。
 webPush.put('/api/push/scope',async c=>{
  sameOrigin(c);const user=needUser(c),body=await boundedJson(c,4096)
- if(!validPushEndpoint(body.endpoint)||(body.scope!==0&&body.scope!==1))return fail(400,'设置无效')
+ if(!validPushEndpoint(c.env,body.endpoint)||(body.scope!==0&&body.scope!==1))return fail(400,'设置无效')
  const row=await c.env.DB.prepare('UPDATE web_push_subscriptions SET scope=?4,pending_at=NULL WHERE id=?1 AND user_id=?2 AND session_id=?3 RETURNING scope')
   .bind(await sha256(body.endpoint),user.id,await sha256(getCookie(c,'sid')??''),body.scope).first<{scope:number}>()
  if(!row)fail(404,'此设备尚未开启通知')
@@ -53,14 +53,14 @@ webPush.put('/api/push/scope',async c=>{
 })
 webPush.post('/api/push/status',async c=>{
  sameOrigin(c);const user=needUser(c),body=await boundedJson(c,4096)
- if(!validPushEndpoint(body.endpoint))return fail(400,'设备订阅无效')
+ if(!validPushEndpoint(c.env,body.endpoint))return fail(400,'设备订阅无效')
  const id=await sha256(body.endpoint),sid=await sha256(getCookie(c,'sid')??'')
  const row=await c.env.DB.prepare('SELECT enabled,failures,scope FROM web_push_subscriptions WHERE id=? AND user_id=? AND session_id=?').bind(id,user.id,sid).first<{enabled:number;failures:number;scope:number}>()
  return c.json({enabled:!!row?.enabled,failed:!!row?.failures,scope:row?.scope??0,binding:row?.enabled?await sha256(sid+id):null})
 })
 webPush.delete('/api/push/subscription',async c=>{
  sameOrigin(c);const user=needUser(c),body=await boundedJson(c,4096)
- if(!validPushEndpoint(body.endpoint))return fail(400,'设备订阅无效')
+ if(!validPushEndpoint(c.env,body.endpoint))return fail(400,'设备订阅无效')
  await c.env.DB.prepare('DELETE FROM web_push_subscriptions WHERE id=? AND user_id=? AND session_id=?').bind(await sha256(body.endpoint),user.id,await sha256(getCookie(c,'sid')??'')).run()
  return c.json({ok:true})
 })

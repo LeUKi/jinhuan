@@ -20,7 +20,7 @@ const GID = 8
 const vapid = webPush.generateVAPIDKeys()
 mkdirSync(join(root, 'data/db'), { recursive: true })
 mkdirSync(join(root, 'config'))
-writeFileSync(join(root, 'config/.env'), `DEV_LOGIN_KEY=${key}\nRATE_LIMIT=off\nMAIN_ACTIVATION=off\nPUSH_VAPID_PUBLIC_KEY=${vapid.publicKey}\nPUSH_VAPID_PRIVATE_KEY=${vapid.privateKey}\n`, { mode: 0o600 })
+writeFileSync(join(root, 'config/.env'), `DEV_LOGIN_KEY=${key}\nRATE_LIMIT=off\nMAIN_ACTIVATION=off\nPUSH_VAPID_PUBLIC_KEY=${vapid.publicKey}\nPUSH_VAPID_PRIVATE_KEY=${vapid.privateKey}\nPUSH_EXTRA_ENDPOINT_HOSTS=push.example.org, Relay.Example.NET\n`, { mode: 0o600 })
 const db = new DatabaseSync(join(root, 'data/db/meme-hall.sqlite'))
 const freePort = async () => {
   const listener = createServer().listen(0, '127.0.0.1')
@@ -205,7 +205,18 @@ try {
   assert.equal((await api('/push/status', 200, { who: bob, method: 'POST', body: { endpoint } })).enabled, false)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM web_push_subscriptions WHERE user_id=?').get(bob.id).n, 1)
 
-  console.log('通知改版：和我有关三处一致、看过与已读分开、撤回清理、通知等级与旧开关同步、未读不封顶、私信免打扰与第一条未读、设备推送范围均通过')
+  // 10. 站长另外信任的推送中继：只认配置里的完整主机名，其余要求（https、标准端口、有路径）不变
+  for (const relay of ['https://push.example.org/upAbCdEf123456', 'https://relay.example.net/upAbCdEf123456']) {
+    await api('/push/subscription', 200, { who: alice, method: 'POST', body: { endpoint: relay, keys } })
+    assert.equal((await api('/push/status', 200, { who: alice, method: 'POST', body: { endpoint: relay } })).enabled, true)
+    await api('/push/subscription', 200, { who: alice, method: 'DELETE', body: { endpoint: relay } })
+  }
+  for (const bad of ['https://other.example.org/up1', 'https://sub.push.example.org/up1', 'https://push.example.org.evil.test/up1',
+    'https://push.example.org:8443/up1', 'http://push.example.org/up1', 'https://push.example.org/', 'https://user@push.example.org/up1'])
+    await api('/push/subscription', 400, { who: alice, method: 'POST', body: { endpoint: bad, keys } })
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM web_push_subscriptions WHERE user_id=?').get(alice.id).n, 0)
+
+  console.log('通知改版：和我有关三处一致、看过与已读分开、撤回清理、通知等级与旧开关同步、未读不封顶、私信免打扰与第一条未读、设备推送范围、额外的推送中继主机名均通过')
 } catch (error) {
   console.error(logs)
   throw error
