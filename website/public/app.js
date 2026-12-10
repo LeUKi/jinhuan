@@ -9475,7 +9475,7 @@ function packetAffectsBagBadge(message) {
 // 草稿正文按账号和群保留在当前页面，切换群或聊天面板时可以恢复。
 const chatTextDrafts = new Map()
 // 一个群的消息区 + 输入框：站内群聊页、飞书伪装、LINUX DO 聊天抽屉共用，外观由各自的 CSS 决定
-function chatPane(g, { onHead, targetDocument = document } = {}) {
+function chatPane(g, { onHead, targetDocument = document, topBarsToggle } = {}) {
   const st = { first: 0, last: 0, more: true, busy: false, olderFailed: false, since: 0, items: [], unreadAt: null, stick: true, done: false,
     // 未读导航：total 最新楼层；readFloor / seenUpto 已看到的楼层和消息；markAfter 之后是「以下是新消息」；back 跳转来源；mentions 未看的 @我 / 回复我
     total: 0, readFloor: 0, seenUpto: 0, markAfter: null, markFloor: 0, markAt: 0, markReached: true, back: [], mentions: [], mentionsMore: false }
@@ -11292,7 +11292,7 @@ function chatPane(g, { onHead, targetDocument = document } = {}) {
         
         
         h('span', { class: 'grow' }),
-        sendBtn), mention.el)
+        topBarsToggle, sendBtn), mention.el)
     : h('a', { class: 'cm-compose ghost', href: loginHref() }, '登录 Linux.DO 后加入「迷友」聊天')
   if (S.me) acceptImages(compose, ta, { add: (fs) => att.add(fs) })
   if (S.me) {
@@ -13119,6 +13119,20 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
     if (page.style.height !== height) page.style.height = height
   }
   const fit = () => { if (!fitFrame) fitFrame = requestAnimationFrame(fitNow) }
+  function makeTopBarsToggle() {
+    const button = h('button', { type: 'button', class: 'cm-ibtn chat-bars-toggle', onclick: () => {
+      setExpanded(button.getAttribute('aria-expanded') === 'false')
+      fit()
+    } })
+    function setExpanded(expanded) {
+      button.title = expanded ? '收起顶部栏' : '展开顶部栏'
+      button.setAttribute('aria-label', button.title)
+      button.setAttribute('aria-expanded', String(expanded))
+      button.replaceChildren(icon(expanded ? 'chevU' : 'chevD'))
+    }
+    setExpanded(true)
+    return button
+  }
   const ro = new ResizeObserver(fit)
   ro.observe(document.body)
   const nb = document.getElementById('notice-bar')
@@ -13150,7 +13164,7 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
   if(dmPath){
     drawSide()
     document.body.classList.toggle('chat-open',dmPath!=='/dm')
-    mountDm(body,{path:dmPath,me:S.me,navigate,onLeave:onPageLeave,sidebarHost:sideContents,muteControl:dmNotifyControl(),onRead:()=>loadGroups(),compose:createDmComposer,renderText:text=>richBody(text,{md:'lite'}),renderMedia:dmMedia,idle:chatIdle})
+    mountDm(body,{path:dmPath,me:S.me,navigate,onLeave:onPageLeave,sidebarHost:sideContents,muteControl:dmNotifyControl(),onRead:()=>loadGroups(),compose:()=>createDmComposer(dmPath === '/dm' ? null : makeTopBarsToggle()),renderText:text=>richBody(text,{md:'lite'}),renderMedia:dmMedia,idle:chatIdle})
     return
   }
   // 只有一个群：不要群列表这一层，直接进
@@ -13170,7 +13184,7 @@ async function renderChat(gid, {dmPath='', mountDm} = {}) {
   }
   if (g.id !== gid) { history.replaceState({ inApp: true }, '', '/chat/' + g.id); S.bgKey = '/chat/' + g.id; gid = g.id; drawSide() }
   document.body.classList.add('chat-open')
-  const pane = chatPane(g)
+  const pane = chatPane(g, { topBarsToggle: makeTopBarsToggle() })
   onPageLeave(pane.destroy)
   body.replaceChildren(chatHead(g, { back: () => navigate('/chat?list=1'), pane }), pane.el)
   if(g.abyss){
@@ -14987,7 +15001,7 @@ function disguiseBtn(skin, mark, name, desc) {
 // ---------- 路由 ----------
 
 let dmRouteSeq = 0
-function createDmComposer(){
+function createDmComposer(topBarsToggle){
   const input=richInput({placeholder:'发一条私信',label:'私信消息'}),tray=attachSlot('dm'),files=[],controllers=new Set()
   const form=h('form',{class:'cm-compose dm-rich-compose'}),send=h('button',{type:'submit',class:'cm-ibtn dm-send',title:'发送','aria-label':'发送私信'},icon('send'))
   const fileList=h('div',{class:'dm-file-drafts'}),fileInput=h('input',{type:'file',multiple:true,class:'sr-only',tabindex:-1,'aria-hidden':'true'})
@@ -15006,14 +15020,14 @@ function createDmComposer(){
     h('button',{type:'button',class:'cm-ibtn dm-attach-button',title:'图片 / 视频','aria-label':'私信图片或视频',onclick:()=>tray.pick()},icon('image')),
     h('button',{type:'button',class:'cm-ibtn dm-attach-button',title:'文件（20MB以内）','aria-label':'私信文件',onclick:()=>fileInput.click()},icon('doc')),
     h('button',{type:'button',class:'cm-ibtn',title:'引用帖子','aria-label':'私信引用帖子',onclick:()=>postPicker(form,m=>insertAtCursor(input,`No.${m.id} `),'dmpost')},icon('link')),
-    h('span',{class:'grow'}),send)
+    h('span',{class:'grow'}),topBarsToggle,send)
   form.append(tray.el,tray.input,fileInput,fileList,input,toolbar)
   acceptImages(form,input,{add:items=>{if(editing||!enabled){toast('请结束编辑或等待发送完成后添加附件','err');return}tray.add(items)}});sendOnEnter(input,()=>{if(enabled)form.requestSubmit()})
   input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(160,input.scrollHeight)+'px'})
   return {form,input,send,hasMedia:()=>files.length+tray.items.length>0,
     async media(){const result=await tray.media();for(const f of files){if(!f.key){const controller=new AbortController();controllers.add(controller);try{f.key=(await uploadFile(f.file,'dm','file',controller.signal)).key}finally{controllers.delete(controller)}}result.push({key:f.key,name:f.file.name})}if(!alive)throw Error('窗口已关闭');if(result.length>12)throw Error('每条消息最多12个附件');return result},
     clear(){tray.clear();files.length=0;drawFiles();input.value='';input.style.height=''},
-    setEnabled(value){enabled=value;input.contentEditable=String(value);form.classList.toggle('is-disabled',!value);toolbar.querySelectorAll('button').forEach(b=>b.disabled=!value||(editing&&b.classList.contains('dm-attach-button')))},
+    setEnabled(value){enabled=value;input.contentEditable=String(value);form.classList.toggle('is-disabled',!value);toolbar.querySelectorAll('button:not(.chat-bars-toggle)').forEach(b=>b.disabled=!value||(editing&&b.classList.contains('dm-attach-button')))},
     setEditing(value){editing=value;form.classList.toggle('is-editing',value);toolbar.querySelectorAll('.dm-attach-button').forEach(b=>b.disabled=!enabled||value)},
     destroy(){alive=false;controllers.forEach(c=>c.abort());tray.clear()}}
 }
