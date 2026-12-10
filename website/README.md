@@ -55,6 +55,7 @@ Linux.DO 应用里需要另加一个 `http://localhost:8787/auth/callback` 回�
 | `MIN_POST_TRUST_LEVEL` | 发图所需最低信任等级，默认 1 |
 | `EXT_HOSTS` | 允许兜底代理的外链图域名 |
 | `BLOCK_COUNTRIES` | 拒绝访问的国家/地区代码，逗号分隔，默认不限制；填 `CN` 拦中国大陆（港澳台不受影响），填 `none` 或删掉这行关闭 |
+| `PUSH_EXTRA_ENDPOINT_HOSTS` | 设备推送另外信任的中继主机名（自建的 UnifiedPush / ntfy 等），逗号分隔，只做精确匹配，必须是标准端口的 https；不填时只认浏览器厂商的推送平台。这些中继临时连不上（超时、限流、5xx）导致设备被停用时，5 分钟后重试，而不是 6 小时 |
 
 ## 换 Logo
 

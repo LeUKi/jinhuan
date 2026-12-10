@@ -21,12 +21,12 @@ const { badgeCount, pushChatMessage, pushDm, runWebPush } = service.exports
 
 const vapid = webpush.generateVAPIDKeys()
 let nextUser = 1000
-function fixture(t) {
+function fixture(t, extra = {}) {
   const DB = new D1Database(':memory:')
   t.after(() => DB.close())
   const db = DB.sqlite
   initializeChatRealtimeTestDb(db)
-  const env = { DB, PUSH_VAPID_PUBLIC_KEY: vapid.publicKey, PUSH_VAPID_PRIVATE_KEY: vapid.privateKey }
+  const env = { DB, PUSH_VAPID_PUBLIC_KEY: vapid.publicKey, PUSH_VAPID_PRIVATE_KEY: vapid.privateKey, ...extra }
   let now = Math.floor(Date.now() / 1000)
   t.mock.method(Date, 'now', () => now * 1000)
   const advance = seconds => { now += seconds }
@@ -46,11 +46,11 @@ function fixture(t) {
       id, 'delivery-' + id, now - 200000, now, now)
     return id
   }
-  function device(uid) {
+  function device(uid, base = 'https://fcm.googleapis.com/fcm/send/') {
     const key = createECDH('prime256v1')
     const publicKey = key.generateKeys().toString('base64url')
     const auth = randomBytes(16)
-    const id = 'device-' + uid, sid = 'session-' + uid, endpoint = 'https://fcm.googleapis.com/fcm/send/' + id
+    const id = 'device-' + uid, sid = 'session-' + uid, endpoint = base + id
     run('INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,?)', sid, uid, now + 100000)
     run('INSERT INTO web_push_subscriptions(id,user_id,session_id,endpoint,p256dh,auth,next_check_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
       id, uid, sid, endpoint, publicKey, auth.toString('base64url'), now, now)
@@ -179,4 +179,49 @@ await test('badge excludes expired anonymous mentions for an ordinary member, in
   assert.equal(await badgeCount({ ...f.env, ADMIN_USER_IDS: String(uid) }, uid, ['at']), 2)
   await pushChatMessage(f.env, f.message(8, sender))
   assert.deepEqual(f.received(), [{ uid, kind: 'group', url: '/chat/8', badge: 1 }])
+})
+
+const RELAY = 'https://push.example.org/up'
+await test('a relay host the operator listed receives pushes; an unlisted one is dropped as gone', async t => {
+  const trusted = fixture(t, { PUSH_EXTRA_ENDPOINT_HOSTS: 'push.example.org' })
+  let recipient = trusted.user(), sender = trusted.user(), d = trusted.device(recipient, RELAY)
+  let tid = trusted.thread(recipient, sender)
+  await pushDm(trusted.env, tid, trusted.dm(tid, sender))
+  assert.deepEqual(trusted.received().map(r => [r.uid, r.kind]), [[recipient, 'dm']])
+  assert.ok(trusted.row('SELECT 1 AS ok FROM web_push_subscriptions WHERE id=?', d.id))
+
+  const plain = fixture(t)
+  recipient = plain.user(); sender = plain.user(); d = plain.device(recipient, RELAY)
+  tid = plain.thread(recipient, sender)
+  await pushDm(plain.env, tid, plain.dm(tid, sender))
+  assert.deepEqual(plain.received(), [])
+  assert.equal(plain.row('SELECT 1 AS ok FROM web_push_subscriptions WHERE id=?', d.id), undefined)
+})
+
+await test('a briefly unreachable relay is re-checked after minutes; a browser push platform still waits hours', async t => {
+  for (const [base, wait] of [[RELAY, 300], ['https://fcm.googleapis.com/fcm/send/', 6 * 3600]]) {
+    const f = fixture(t, { PUSH_EXTRA_ENDPOINT_HOSTS: 'push.example.org' })
+    const recipient = f.user(), sender = f.user(), d = f.device(recipient, base), tid = f.thread(recipient, sender)
+    f.setStatus(503)
+    await pushDm(f.env, tid, f.dm(tid, sender))
+    for (let strike = 2; strike <= 3; strike++) { f.advance(301); await f.tick() }
+    assert.equal(f.received().length, 3)
+    const off = f.row('SELECT enabled,failures,next_check_at FROM web_push_subscriptions WHERE id=?', d.id)
+    assert.deepEqual([off.enabled, off.failures, off.next_check_at - f.time()], [0, 3, wait])
+    // 到点之前不碰它，到点后恢复
+    f.setStatus(201); f.advance(wait - 1); await f.tick()
+    assert.equal(f.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id).enabled, 0)
+    f.advance(1); await f.tick()
+    assert.equal(f.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id).enabled, 1)
+  }
+})
+
+await test('a relay that answers 4xx is treated like any other broken subscription', async t => {
+  const f = fixture(t, { PUSH_EXTRA_ENDPOINT_HOSTS: 'push.example.org' })
+  const recipient = f.user(), sender = f.user(), d = f.device(recipient, RELAY), tid = f.thread(recipient, sender)
+  f.setStatus(403)
+  await pushDm(f.env, tid, f.dm(tid, sender))
+  for (let strike = 2; strike <= 3; strike++) { f.advance(301); await f.tick() }
+  const off = f.row('SELECT enabled,next_check_at FROM web_push_subscriptions WHERE id=?', d.id)
+  assert.deepEqual([off.enabled, off.next_check_at - f.time()], [0, 6 * 3600])
 })

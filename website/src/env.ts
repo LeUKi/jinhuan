@@ -15,6 +15,7 @@ export interface Env {
   MUSIC_TOKEN?: string
   PUSH_VAPID_PUBLIC_KEY?: string
   PUSH_VAPID_PRIVATE_KEY?: string
+  PUSH_EXTRA_ENDPOINT_HOSTS?: string // 另外信任的推送中继主机名，逗号分隔，精确匹配；不填只认浏览器厂商的推送平台
   BUCKET: R2Bucket
   ASSETS: Fetcher
   PUBLIC_LINK_FETCH?: (href:string,signal:AbortSignal,kind?:'image')=>Promise<Response>
