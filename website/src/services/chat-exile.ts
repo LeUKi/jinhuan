@@ -1,9 +1,11 @@
 import type { C } from '../types'
 import { fail } from '../lib/http'
+import { settleRouletteProbation } from './abyss-roulette-probation'
 
-export const exileMutedText = '你已被驱逐至地狱修罗，10 分钟内无法在本群发言'
+export const exileMutedText = '你已被驱逐至地狱修罗，禁言期间无法在本群发言'
 
 export async function requireGroupSpeaking(c:C,gid:number,uid:number) {
+  await settleRouletteProbation(c.env.DB,uid)
   const mute=await c.env.DB.prepare('SELECT 1 FROM chat_exile_mutes WHERE group_id=? AND user_id=? AND until_at>unixepoch()').bind(gid,uid).first()
   if(mute) fail(403,exileMutedText,'chat_exile_muted')
 }

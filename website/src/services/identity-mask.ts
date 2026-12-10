@@ -5,6 +5,7 @@
 import { sha256 } from '../lib/crypto'
 import { now } from '../lib/time'
 import { anonSettings, isAnonGroup, maskAnonJson, messagePeople, redactSystemBody } from './anon-identity'
+import { decorateRouletteNicknames } from './abyss-roulette-nicknames'
 
 export const ANON_GROUP_IDS = new Set([1])
 export const ANON_HISTORY_SECONDS = 86400
@@ -140,6 +141,12 @@ export async function identityMaskMiddleware(c: Ctx, next: () => Promise<void>) 
   await next()
   if (guestGet) return maskGuestResponse(c)
   if (!viewer || !path.startsWith('/api/')) return
+  if ((c.res.headers.get('content-type') || '').includes('application/json') && !c.get('chatMessageViewFinalized')) {
+    const data = await decorateRouletteNicknames(c.env.DB, await c.res.clone().json())
+    const headers = new Headers(c.res.headers)
+    headers.delete('content-length')
+    c.res = new Response(JSON.stringify(data), { status: c.res.status, headers })
+  }
   if (c.get('chatMessageViewFinalized')) return
   const type = c.res.headers.get('content-type') || ''
   if (!type.includes('application/json')) return

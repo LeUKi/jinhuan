@@ -53,6 +53,8 @@ import {parseDrawCard,drawChatCard,drawSharePreview} from '/draw-card-embed.js?v
 import {abyssApplication,abyssBadge,abyssInviteCard,abyssLevelTable,abyssShareDialog,parseAbyssInvite,renderActivity} from '/chat-abyss.js?v=1'
 import {exileVoteCard} from '/chat-exile.js?v=1'
 import {mountRoulette} from '/abyss-roulette.js?v=1'
+import {rouletteNickname,updateRouletteNickname} from '/abyss-roulette-nickname.js?v=1'
+import {createRouletteWindow} from '/abyss-roulette-window.js?v=1'
 import {presentRouletteCrowns} from '/abyss-roulette-crown.js?v=1'
 import {shiguangNameplate,shiguangSticker,animateShiguangMessage} from '/shiguang-host.js?v=472f7fbf'
 import {createSkinStatusAlerts} from '/skin-status-alerts.js?v=472f7fbf'
@@ -2091,6 +2093,7 @@ function uName(tag, u, attrs, text, where) {
   const d = decoAt(u, where)
   const fc = d?.fc?.length && (u.fancy || u.is_admin) && !decoHidden(u, 'fancy') ? d.fc : null
   const el = h(tag, { ...attrs, class: nameCls(u, attrs?.class || '') + (fc ? ' fancy-own' : '') }, text)
+  rouletteNickname(el, u)
   if (fc) el.style.setProperty('--fc', `linear-gradient(90deg, ${[...fc, fc[0]].join(', ')})`)
   return [el, titleEl(u, where), badgeEl(u, where)]
 }
@@ -6643,14 +6646,47 @@ function abyssModal(label,className) {
   return host
 }
 
+let rouletteWindow=null
+let rouletteProbationReminder=null,rouletteProbationKey=''
+function presentRouletteProbation(groups,userId) {
+  const group=(groups||[]).filter(g=>g.roulette_probation).sort((a,b)=>a.roulette_probation.deadline-b.roulette_probation.deadline)[0]
+  if(!group||S.me?.id!==userId) {
+    rouletteProbationReminder?.remove();rouletteProbationReminder=null;rouletteProbationKey='';return
+  }
+  const p=group.roulette_probation,key=JSON.stringify([userId,group.id,p])
+  if(key===rouletteProbationKey) return
+  rouletteProbationKey=key
+  if(!rouletteProbationReminder) {
+    rouletteProbationReminder=h('aside',{class:'roulette-probation-reminder',role:'alert','aria-label':'轮盘翻盘提醒'})
+    document.body.append(rouletteProbationReminder)
+  }
+  rouletteProbationReminder.replaceChildren(h('strong',null,'快找人 PK，否则要下地狱！'),
+    h('span',null,p.active_match?'翻盘对局已开始，赢一局即可取消处罚。':
+      '三分钟内挑战真人或守门人并获胜，即可免除处罚。截止 '+new Date(p.deadline*1000).toLocaleTimeString('zh-CN',{hour12:false})+'。'),
+    h('span',null,'未能翻盘将在「'+group.name+'」禁言 '+p.penalty_seconds/60+' 分钟。'),
+    h('button',{type:'button',class:'btn abyss-primary',onclick:()=>{if(S.me?.id===userId) openRoulette(group.id)}},'去翻盘'))
+}
 function openRoulette(groupId,tableId) {
-  const host=abyssModal('恶魔轮盘','roulette')
-  mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups:()=>CHAT.groups,onLeave:async result=>{
-    closeModal()
+  if(rouletteWindow) {rouletteWindow.restore();return}
+  closePop()
+  const userId=S.me?.id
+  const session=createRouletteWindow({h,onClose:()=>{if(rouletteWindow===session) rouletteWindow=null},
+    onAccepted:()=>toast('有人接下了你的赌局，开战！','ok')})
+  rouletteWindow=session
+  mountRoulette(session.host,{h,api,onRemoval,groupId,tableId,groups:()=>CHAT.groups,
+    onMinimize:session.minimize,onTableState:data=>{
+      if(S.me?.id!==userId) {session.close();return}
+      session.state(data)
+      if(data?.status==='finished'&&data.seat!==null) {
+        S.me.roulette_nickname=data.nicknames?.[data.seat]??null
+        updateRouletteNickname(S.me)
+      }
+    },onLeave:async result=>{
+    session.close()
     await loadGroups()
     if(result.origin&&findGroup(result.origin)) openGroup(result.origin)
     else navigate('/chat')
-    toast(result.tier===10?'已出狱。十分钟内可在原群成员列表或头像菜单直接放逐。':'已离开地狱','ok')
+    toast(result.tier>=5?'已出狱。十分钟内可在原群成员列表或头像菜单直接放逐。':'已离开地狱','ok')
   }})
 }
 
@@ -8415,6 +8451,7 @@ function applyGroups(d, userId, deliveryRevision) {
   groupsAppliedUser = userId
   noteInbox(d, userId)
   presentRouletteCrowns(d.roulette_crowns,userId,()=>S.me?.id===userId)
+  presentRouletteProbation(d.groups,userId)
   Object.assign(CHAT, { groups: d.groups, dmUnread: Math.max(0, Number(d.dm_unread)||0), dmLatest: d.dm_latest || null, gone: d.gone || [], canManage: d.can_manage, canCreate: !!d.can_create, loaded: true, at: Date.now() })
 }
 // 登录后订阅群列表推送；推送连着就不再定时拉 /chat/groups。服务端生成快照时不知道本地收到了哪些消息，
@@ -8427,7 +8464,7 @@ function ensureChatInbox() {
   stopInbox = null
   CHAT.inboxLive = false
   inboxUser = userId
-  if (!userId) return
+  if (!userId) {presentRouletteProbation([],null);return}
   stopInbox = chatRealtime.watchInbox({
     groups(d) {
       if (S.me?.id !== userId) return
@@ -12074,7 +12111,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
   h('div', { class: 'cm-side' }, cont ? h('time', null, clock(m.created_at)) : face),
   h('div', { class: 'cm-main' },
     !cont && h('div', { class: 'cm-head' },
-      compactIdentity(m.user, 'chat', uName('button', m.user, { class: 'cm-name', type: 'button', title: canAt ? `@${pubName(m.user)}` : who, 'data-pop': 'u' + m.user.username, onclick: at }, who, 'chat')[0],
+      compactIdentity(m.user, 'chat', uName('button', m.user, { class: 'cm-name', type: 'button', title: canAt ? `@${pubName(m.user)}` : who, 'data-pop': 'u' + m.user.username, 'data-roulette-message':m.id, 'data-roulette-group':m.group_id, onclick: at }, who, 'chat')[0],
         abyssBadge(h,m.user.abyss_visits,m.user.abyss_identity)),
       botMessage && h('span', { class: 'role-tag' }, '机器人'),
       m.user.anon?.owner && h('span', { class: 'role-tag anon-tag', title: '群友看到的身份：' + m.user.anon.series_name }, m.user.anon.name),

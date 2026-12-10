@@ -1,4 +1,9 @@
 .abyss-modal:has(.roulette) { width:min(42rem,96vw); max-height:90dvh; overflow:auto }
+dialog.roulette-window { box-sizing:border-box; padding:1.15rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); color:var(--text); box-shadow:var(--shadow-lg) }
+dialog.roulette-window::backdrop { background:rgba(10,10,10,.62); backdrop-filter:blur(6px) }
+.roulette-mini { box-sizing:border-box; position:fixed; right:1rem; bottom:calc(1rem + env(safe-area-inset-bottom)); z-index:45; display:grid; gap:.5rem; width:min(19rem,calc(100vw - 2rem)); padding:1rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); color:var(--text); box-shadow:var(--shadow-lg); overflow-wrap:anywhere }
+.roulette-mini[hidden] { display:none }
+.roulette-mini>span { font-size:.85rem; color:var(--text-2) }
 .roulette { line-height:1.55; overflow-wrap:anywhere }
 .roulette-controls { border:0; margin:0; padding:0; min-width:0 }
 .roulette-content,.roulette-chat,.roulette-content section,.roulette-composer { display:grid; gap:.65rem }
@@ -23,6 +28,8 @@
 .roulette-rank { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
 .roulette-rank :is(th,td) { padding:.35rem .45rem; text-align:start; border-bottom:1px solid var(--line) }
 .roulette-error { padding:.4rem .65rem; border-inline-start:3px solid #bd4141 }
+.roulette-probation { display:grid; gap:.35rem; padding:.8rem; border:2px solid #b76528; border-radius:.6rem; background:var(--surface-2) }
+.roulette-probation-reminder { box-sizing:border-box; position:fixed; right:1rem; top:4rem; z-index:44; display:grid; gap:.45rem; width:min(20rem,calc(100vw - 2rem)); padding:.85rem; border:2px solid #b76528; border-radius:.75rem; background:var(--surface); color:var(--text); box-shadow:var(--shadow-lg); font-size:.85rem }
 .roulette-rules { border-top:1px solid var(--line); padding-top:.75rem }
 .roulette-rules summary { cursor:pointer }
 .roulette-rules dl { display:grid; gap:.5rem }
@@ -31,8 +38,8 @@
 .roulette-notice { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; margin:.45rem auto; max-width:min(38rem,92%); padding:.55rem .8rem; border-radius:.5rem; border:1px solid var(--line); background:var(--surface-2); font-size:.87rem; overflow-wrap:anywhere }
 .roulette-notice strong { flex:1 1 12rem }
 .roulette_leave_3 { border-inline-start:4px solid #539a9b; background:#e7f4ed; color:#204745 }
-.roulette_leave_5 { padding:.95rem; border:2px solid #bc7669; background:linear-gradient(115deg,#411634,#792e36); color:#fff1db; box-shadow:0 3px 14px #68123d44 }
-.roulette_leave_10 { padding:1.15rem; background:linear-gradient(110deg,#1d132b,#622243,#281127); border:3px double #f9ce78; color:#ffeab0; box-shadow:0 0 22px #b474394d }
+.roulette_leave_4 { padding:.95rem; border:2px solid #bc7669; background:linear-gradient(115deg,#411634,#792e36); color:#fff1db; box-shadow:0 3px 14px #68123d44 }
+.roulette_leave_5,.roulette_leave_10 { padding:1.15rem; background:linear-gradient(110deg,#1d132b,#622243,#281127); border:3px double #f9ce78; color:#ffeab0; box-shadow:0 0 22px #b474394d }
 dialog.roulette-crown[open] { box-sizing:border-box; position:fixed; inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:1.25rem; border:0; display:grid; place-items:center; overflow:hidden; isolation:isolate; color:#ffefcf; background:radial-gradient(ellipse at 50% 65%,#763149 0%,#30172d 38%,#0f0c1a 78%); text-align:center }
 .roulette-crown::backdrop { background:#100c19 }
 .roulette-crown::before,.roulette-crown::after { content:''; position:absolute; z-index:-1; aspect-ratio:1; width:min(100vmax,80rem); border-radius:50%; background:repeating-conic-gradient(from 18deg,transparent 0deg 31deg,#edbb6826 32deg 35deg,transparent 36deg); mask-image:radial-gradient(transparent 25%,#000 49%,transparent 72%); animation:roulette-ring 12s linear infinite }

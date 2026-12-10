@@ -26,7 +26,7 @@ export async function rouletteBrowser({address,tickets,admin,feeder,watcher,hero
     return modal(page)
   }
   async function crown(page) {
-    const banner=page.getByRole('dialog',{name:'十连胜出狱公告'})
+    const banner=page.getByRole('dialog',{name:'五连胜出狱公告'})
     await banner.waitFor({timeout:45000})
     assert.match(await banner.innerText(),/abyss-fixture-1001/)
     assert.ok(await banner.evaluate(el=>el.clientWidth>=innerWidth-2&&el.clientHeight>=innerHeight-2))
@@ -63,13 +63,13 @@ export async function rouletteBrowser({address,tickets,admin,feeder,watcher,hero
     await guestTable.getByRole('heading',{name:'败者榜'}).waitFor()
     await guestTable.getByRole('cell',{name:'abyss-fixture-'+feeder+'（我）',exact:true}).first().waitFor()
 
-    // Watch the original group's ten-win announcement while on unrelated legacy and React pages.
+    // Watch the original group's five-win announcement while on unrelated legacy and React pages.
     await audience.goto(address+'/gallery',{waitUntil:'domcontentloaded'})
     await guest.goto(address+'/me/account',{waitUntil:'domcontentloaded'})
     const otherGroup=await login(outsider,'/me/account')
     const champion=await login(hero,'/chat/8')
     const championTable=await arena(champion)
-    await championTable.getByText(/本次结算连胜 10 位不同对手/).waitFor()
+    await championTable.getByText(/本次结算连胜 5 位不同对手/).waitFor()
     return {
       depart:()=>button(championTable,'离开地狱').click(),
       async checkCrown() {
@@ -83,7 +83,7 @@ export async function rouletteBrowser({address,tickets,admin,feeder,watcher,hero
         await guest.waitForLoadState('networkidle')
         assert.equal(await guest.locator('dialog.roulette-crown').count(),0)
         assert.deepEqual(pageErrors,[])
-        console.log('Passed Chromium: desktop and mobile tables, spectator text, player emoji, ranks, ten-win departure and fullscreen across gallery/account, acknowledgement and refresh.')
+        console.log('Passed Chromium: desktop and mobile tables, spectator text, player emoji, ranks, five-win departure and fullscreen across gallery/account, acknowledgement and refresh.')
       },
       async exileMember(uid) {
         await button(champion,'群设置').first().click()

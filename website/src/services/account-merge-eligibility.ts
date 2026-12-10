@@ -58,7 +58,7 @@ export const MERGE_RELATION_POLICY={
   site_activity_login_days:{user_id:'clear'},site_activity_chat_totals:{user_id:'block'},
   abyss_chat_visits:{user_id:'block'},abyss_chat_invites:{user_id:'clear'},
   abyss_roulette_matches:{host:'block',guest:'block'},abyss_roulette_chat:{user_id:'block'},abyss_roulette_scores:{user_id:'block'},
-  abyss_roulette_rewards:{user_id:'block'},abyss_roulette_opponents:{user_id:'block'},abyss_roulette_grants:{user_id:'block'},
+  abyss_roulette_rewards:{user_id:'block'},abyss_roulette_opponents:{user_id:'block'},abyss_roulette_grants:{user_id:'block'},abyss_roulette_nicknames:{user_id:'clear'},abyss_roulette_probation:{user_id:'preserve'},
   abyss_roulette_exiles:{actor_id:'block',target_id:'preserve'},abyss_roulette_crowns:{user_id:'clear'},
   chat_exile_proposals:{creator_id:'block',target_id:'preserve'},chat_exile_votes:{user_id:'block'},chat_exile_mutes:{user_id:'preserve'},
   chat_rollcalls:{creator_id:'block'},chat_rollcall_entries:{user_id:'block'},chat_polls:{creator_id:'block'},chat_poll_recipients:{user_id:'clear'},chat_poll_votes:{user_id:'block'},autumn_tags:{creator_id:'block'},

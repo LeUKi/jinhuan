@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {testRouletteNicknames} from './test-abyss-roulette-nicknames.mjs'
+import {testRouletteProbation} from './test-abyss-roulette-probation.mjs'
 
 const nonce=()=>randomUUID().replaceAll('-','')
 const now=()=>Math.floor(Date.now()/1000)
@@ -29,7 +31,7 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
 
   async function open(gid,uid,mode,options={}) {
     const id=nonce()
-    await send(lobby(gid)+'/tables',uid,{id,mode,accept_risk:true,...options})
+    await send(lobby(gid)+'/tables',uid,{id,mode,accept_risk:true,accept_retry:true,...options})
     return lobby(gid)+'/tables/'+id
   }
   async function move(path,uid,action) {
@@ -38,7 +40,7 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
   }
   async function duel(gid,winner,loser,guestWins=false) {
     const path=await open(gid,guestWins?loser:winner,'pvp')
-    await send(path+'/join',guestWins?winner:loser,{accept_risk:true})
+    await send(path+'/join',guestWins?winner:loser,{accept_risk:true,accept_retry:true})
     await move(path,loser,'resign')
     return path
   }
@@ -55,6 +57,8 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
     // Let the previous protection expire before a new ordinary-group defeat.
     run('UPDATE abyss_roulette_rewards SET protected_until=unixepoch() WHERE user_id=?',hero)
     await duel(8,rivals[0],hero,true)
+    run('UPDATE abyss_roulette_probation SET deadline=unixepoch()-1 WHERE user_id=?',hero)
+    await get(lobby(8),hero)
     assert.ok(one('SELECT until_at FROM chat_exile_mutes WHERE group_id=8 AND user_id=?',hero).until_at>now())
   }
   async function race(path,uid,body) {
@@ -89,12 +93,18 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
   assert.deepEqual((await get(waiting,hero)).messages.map(x=>x.body),[comment.body,'👏'])
   await send(waiting+'/move',watcher,{move:'resign',version:spectator.version},403)
   assert.deepEqual(await race(waiting+'/move',hero,{move:'resign',version:spectator.version}),[200,409])
-  const notices=db.prepare('SELECT system_kind,body FROM chat_messages WHERE system_ref=? ORDER BY id').all(id)
+  const notices=db.prepare("SELECT system_kind,body FROM chat_messages WHERE system_ref=? AND system_kind<>'roulette_probation' ORDER BY id").all(id)
   assert.deepEqual(notices.map(x=>x.system_kind),['roulette_open','roulette_join','roulette_result'])
   assert.equal(notices[2].body,'abyss-fixture-1001 在与 abyss-fixture-1002 的恶魔轮盘对赌中失败了，失去了自己的唧唧，让我们用欢笑声庆祝又一个乌鸡的诞生！同时，让我们为 abyss-fixture-1002 喝彩，他赢得了 abyss-fixture-1001 的唧唧！')
   const ranks=await get(lobby(8)+'/ranks',hero)
   assert.deepEqual([ranks.wins[0].wins,ranks.losses[0].losses,ranks.losses[0].games],[1,1,1])
+  const probation=(await get(waiting,hero)).probation[0]
+  assert.equal(probation.deadline,one('SELECT finished_at FROM abyss_roulette_matches WHERE id=?',id).finished_at+180)
+  await send(ordinary+'/messages',hero,{body:'三分钟内可以发言找人翻盘'})
+  assert.match(one("SELECT body FROM chat_messages WHERE system_ref=? AND system_kind='roulette_probation'",id).body,/真人或地狱守门人/)
+  run('UPDATE abyss_roulette_probation SET deadline=unixepoch()-1 WHERE user_id=?',hero)
   assert.equal((await get(waiting,hero)).abyss_id,group)
+  assert.match(one("SELECT body FROM chat_messages WHERE system_ref=? AND system_kind='roulette_exile_due'",id).body,/abyss-fixture-1001.*地狱修罗.*10 分钟/)
   await send(ordinary+'/messages',hero,{body:'在原群禁言中'},403)
   await get(abyss+'/messages',hero,403)
   assert.equal((await get(lobby(group),hero)).origin,8)
@@ -147,7 +157,7 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
   await duel(group,rivals[0],hero)
 
   let crownPath
-  for(const tier of [1,3,5,10]) {
+  for(const tier of [1,3,4,5]) {
     if(tier!==1) await reenter()
     let last=await beatKeeper(await open(group,hero,'pc'),hero)
     for(let i=1;i<tier;i++) {
@@ -157,14 +167,14 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
     }
     const lastId=last.split('/').at(-1)
     assert.equal(one('SELECT 1 FROM chat_messages WHERE system_ref=? AND system_kind LIKE \'roulette_leave_%\'',lastId),undefined)
-    if(tier===10) {crownPath=last;break}
+    if(tier===5) {crownPath=last;break}
     assert.deepEqual(await race(last+'/choice',hero,{choice:'leave'}),[200,200])
     const departures=db.prepare("SELECT group_id,system_kind,body FROM chat_messages WHERE system_ref=? AND system_kind LIKE 'roulette_leave_%'").all(lastId)
     assert.equal(departures.length,tier===1?0:1)
     if(departures.length) {
       assert.equal(departures[0].group_id,8)
       assert.equal(departures[0].system_kind,'roulette_leave_'+tier)
-      assert.match(departures[0].body,tier===3?/三响归钟/:/五关斩将/)
+      assert.match(departures[0].body,tier===3?/三响归钟/:/四关破阵/)
     }
     assert.equal(receipt(hero).streak,0)
     await get(lobby(group),hero,403)
@@ -172,7 +182,7 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
   const lastId=crownPath.split('/').at(-1),victim=rivals[0]
   await beatKeeper(await open(group,victim,'pc'),victim)
   const targetMid=(await send(ordinary+'/messages',victim,{body:'带保护的群友'})).message.id
-  const myMid=(await send(ordinary+'/messages',hero,{body:'十胜待出狱'})).message.id
+  const myMid=(await send(ordinary+'/messages',hero,{body:'五胜待出狱'})).message.id
   const direct={command_id:nonce(),message_id:targetMid,grant:lastId,direct:true}
   await send(ordinary+'/exile',hero,direct,403)
   await send(ordinary+'/exile',admin,{message_id:targetMid},409)
@@ -182,14 +192,14 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
   const input={db,address,tickets,hero,rivals,watcher,outsider,admin,feeder,ordinary,group,crownPath}
   let browser
   try {
-    if(process.env.ROULETTE_BROWSER==='1') {
+    if(process.env.ROULETTE_BROWSER==='1' && process.env.ROULETTE_NICKNAME_BROWSER_ONLY!=='1') {
       const {rouletteBrowser}=await import('./test-abyss-roulette-browser.mjs')
       browser=await rouletteBrowser(input)
       await browser.depart()
     }
     assert.deepEqual(await race(crownPath+'/choice',hero,{choice:'leave'}),[200,200])
     await browser?.checkCrown()
-    const crown=one("SELECT id,body,created_at,group_id FROM chat_messages WHERE system_ref=? AND system_kind='roulette_leave_10'",lastId)
+    const crown=one("SELECT id,body,created_at,group_id FROM chat_messages WHERE system_ref=? AND system_kind='roulette_leave_5'",lastId)
     assert.match(crown.body,/十殿易主/)
     assert.equal(crown.group_id,8)
     const grant=one('SELECT * FROM abyss_roulette_grants WHERE user_id=? AND group_id=8',hero)
@@ -238,6 +248,8 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
     assert.deepEqual([player.wins,player.losses,player.games],[totals.wins,totals.losses,totals.wins+totals.losses])
   }
   testStreakClock(db,group,hero,rivals)
+  await testRouletteNicknames({db,fixture,qualify,api,post,address,tickets,group,duel,open,move,beatKeeper,watcher})
+  await testRouletteProbation({db,fixture,qualify,api,post,address,tickets,group,duel,open,move,beatKeeper})
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[])
   console.log('Passed roulette HTTP acceptance: admin opt-in, seats and spectators, replayed and stale actions, group-only exile, immediate unmute, nonstacking protection, streaks, tier announcements, crown audience and direct-exile scope/expiry.')
 }
