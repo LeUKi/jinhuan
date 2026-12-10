@@ -7,6 +7,13 @@ const cards = {
   eject: ['退印符', '公开移走下一枚印记，继续你的回合。'],
   heal: ['血瓶', '恢复 1 点生命，不超过当轮血量上限。'],
   double: ['狂咒', '下一次开枪伤害翻倍，空印也会消耗。使用后跳过自己的下一个回合；同一发不能叠加。'],
+  swap: ['调包手套', '交换下一发与下下发，不揭示弹种。例如实弹→空弹变为空弹→实弹；两发相同则不变。已有窥视读数作废，至少剩两发才能使用。'],
+  puppet: ['替身纸人', '陷阱：下一次被对手实弹击中，伤害减少 1 点。自射不受保护，狂咒仍造成 1 点伤害。'],
+  steal: ['顺手牵羊', '随机偷取对手一张手牌，牌的种类只有你知道。对手没有手牌时不能使用。'],
+  pawn: ['典当契约', '付出 1 点生命，随机获得两张道具。至少 2 血、使用前至多 3 张手牌。奖励不会再抽到典当契约或赌命筹码。'],
+  break: ['拆咒锤', '摧毁对手暗置的陷阱，不揭示类型。对手没有陷阱时不能使用；断咒仍能先取消本锤。'],
+  bet: ['赌命筹码', '公开押注自己下一枪的弹种，猜中自己获得一张道具，猜错对手获得一张。手牌满则奖励作废，不能重复下注。'],
+  debt: ['血债陷阱', '陷阱：抵消对手下一次偷牌或封印，并缴获对手一张随机手牌；无牌只抵消，自己手牌满则缴获牌丢弃。封印者仍须履行连击。'],
   ward: ['护幕', '陷阱：抵消对手下一次施加的封印，对手仍须履行连击。'],
   cancel: ['断咒', '陷阱：使对手下一张道具整张失效。'],
   mirage: ['假镜', '陷阱：对手下次使用窥镜时，只看到你预设的读数。'],
@@ -14,6 +21,7 @@ const cards = {
 const actionNames = {
   self:'选自己', opponent:'选对手', redeem:'交出两张窥镜',
   mirageLive:'假镜 · 预设咒印', mirageBlank:'假镜 · 预设空印',
+  betLive:'赌命筹码 · 押实弹', betBlank:'赌命筹码 · 押空弹',
 }
 const nonce = () => crypto.randomUUID().replaceAll('-','')
 const protectionTime = until => new Date(until*1000).toLocaleTimeString('zh-CN',{hour12:false})
@@ -31,7 +39,7 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
   chat.append(h('h3',null,'观战席'),messages,composer)
   const controls=h('fieldset',{class:'roulette-controls'},navigation,content,chat)
   const rules=h('details',{class:'roulette-rules'},h('summary',null,'玩法与道具'),
-    h('p',null,'第一轮双方各有 3 点生命，三枚咒印、三枚空印。弹舱用完后开启新一轮，双方血量重置并增加 1 点。后续每轮增加三枚咒印和一枚空印：第二轮 4 点血、六实四空，第三轮 5 点血、九实五空，之后依次递增。印记顺序随机。咒印扣目标 1 点生命；选自己遇到空印能继续行动。'),
+    h('p',null,'第一轮双方各有 3 点生命，三枚咒印、三枚空印。弹舱用完后开启新一轮，在各自剩余血量上回复 1 点，血量上限也增加 1 点，不会自动回满。例如第一轮剩 1 血，第二轮为 2/4 血。后续每轮增加三枚咒印和一枚空印：第二轮六实四空，第三轮九实五空，之后依次递增。印记顺序随机。咒印扣目标 1 点生命；选自己遇到空印能继续行动。'),
     h('p',null,'同一回合使用道具不限次数，开局发三张，换盘补两张，最多持有四张。封印与契约仍按各自规则限制行动。每人只能暗置一张陷阱，有效期为对手的两个回合。'),
     h('dl',null,Object.values(cards).map(([name,help])=>h('div',null,h('dt',null,name),h('dd',null,help)))),
     h('p',null,'封印生效后、第一次出手前，可以交出两张窥镜抵消自己的连击义务。'),
@@ -53,8 +61,15 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
     request=null
   }
   const wake=()=>{if(!document.hidden) void refresh()}
+  const turnClock=setInterval(()=>{
+    const clock=content.querySelector('[data-turn-deadline]')
+    if(!clock) return
+    const seconds=Math.max(0,Math.ceil(Number(clock.dataset.turnDeadline)-Date.now()/1000))
+    clock.textContent='出牌剩余 '+seconds+' 秒 · 道具不会重置计时，超时按认输结算'
+    if(!seconds&&!request&&!busy) void refresh()
+  },250)
   document.addEventListener('visibilitychange',wake)
-  onRemoval(host,()=>{stopped=true;stopRead();document.removeEventListener('visibilitychange',wake)})
+  onRemoval(host,()=>{stopped=true;stopRead();clearInterval(turnClock);document.removeEventListener('visibilitychange',wake)})
 
   function go(next, id=null, gid=group) {
     stopRead()
@@ -227,8 +242,10 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
         b.traps[i]&&h('small',null,(b.traps[i].card?cards[b.traps[i].card][0]:'暗置陷阱')+' · 剩余 '+b.traps[i].turns+' 回合'),
         b.doubleDamage?.[i]&&h('small',null,'狂咒蓄力 · 下一发双倍伤害'),
         b.skipTurns?.[i]>0&&h('small',null,'狂咒反噬 · 待跳过 '+b.skipTurns[i]+' 回合'),
+        b.bets?.[i]!=null&&h('small',null,'公开押注 · 下一枪'+(b.bets[i]?'实弹':'空弹')),
         b.sealed===i&&h('small',null,'道具已封印')))))
       if(status==='playing') {
+        nodes.push(h('p',{class:'roulette-turn-clock',role:'timer','data-turn-deadline':data.turn_deadline},'每回合限时 60 秒'))
       nodes.push(h('div',{class:'roulette-dial'},h('strong',null,'第 '+b.round+' 轮'),
           h('span',null,'咒印 '+b.live+' · 空印 '+b.blanks)),
           h('p',{class:'roulette-turn',role:'status'},b.turn===seat?'轮到你了':'轮到 '+names[b.turn]))
@@ -239,7 +256,7 @@ export function mountRoulette(host,{h,api,onRemoval,groupId,tableId,groups,onLea
           if(b.legal.length) nodes.push(row(...b.legal.map(action=>{
             const control=button(actionNames[action]||cards[action][0],()=>submit(tablePath()+'/move',{move:action,version}),
               action==='self'||action==='opponent')
-            const item=action.startsWith('mirage')?'mirage':action
+            const item=action.startsWith('mirage')?'mirage':action.startsWith('bet')?'bet':action
             if(cards[item]) control.title=cards[item][1]
             return control
           })))

@@ -48,7 +48,7 @@ export async function testAbyssRoulette({db,fixture,qualify,tickets,address,grou
     // Fix the final decision, then settle through the same versioned route as a real browser.
     const id=path.split('/').at(-1), raw=one('SELECT board FROM abyss_roulette_matches WHERE id=?',id)
     const board=JSON.parse(raw.board)
-    Object.assign(board,{turn:0,hp:[3,1],contract:0,deck:[true,false],reading:[null,null],distorted:[false,false]})
+    Object.assign(board,{turn:0,hp:[3,1],traps:[null,null],contract:0,deck:[true,false],reading:[null,null],distorted:[false,false]})
     run('UPDATE abyss_roulette_matches SET board=? WHERE id=?',JSON.stringify(board),id)
     await move(path,uid,'opponent')
     return path

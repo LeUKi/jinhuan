@@ -177,7 +177,7 @@ for(const redeem of [false,true]) {
     b.hp=[1,2];b.deck=[false]
     act(b,0,'self')
     assert.equal(b.round,round)
-    assert.deepEqual(b.hp,[round+2,round+2],'new round restores both players to the new limit')
+    assert.deepEqual(b.hp,[2,3],'new round adds one health to each remaining total, preserving injuries')
     assert.equal(b.deck.filter(Boolean).length,round*3)
     assert.equal(b.deck.filter(x=>!x).length,round+2)
     assert.equal(boardView(b,null).maxHp,round+2)
@@ -190,10 +190,19 @@ for(const redeem of [false,true]) {
   assert.equal(play(b,0,'heal'),false,'healing uses the current round limit')
 }
 {
+  const b=fixture([],[])
+  b.hp=[1,3];b.deck=[false]
+  act(b,0,'self')
+  assert.deepEqual(b.hp,[2,4])
+  b.deck=[false]
+  act(b,0,'self')
+  assert.deepEqual(b.hp,[3,5],'unhurt next round also adds only one, never erasing the existing gap')
+}
+{
   const b=fixture(['double','eject'],[])
   b.hp=[1,2];b.deck=[false]
   act(b,0,'double');act(b,0,'eject')
-  assert.deepEqual(b.hp,[4,4])
+  assert.deepEqual(b.hp,[2,3],'ejecting the last shell only restores one health')
   assert.equal(b.deck.length,10)
   assert.deepEqual(b.doubleDamage,[true,false])
   assert.deepEqual(b.skipTurns,[1,0],'reloading cannot erase a boost penalty')
@@ -206,7 +215,79 @@ for(const redeem of [false,true]) {
   assert.equal(b.hp[1],0)
   assert.equal(b.round,1,'a lethal final shell ends the game before reloading')
 }
-console.log('Passed private readings, public traps, contracts, unlimited items, double damage/skips, legacy boards, increasing full-health rounds, balanced larger chambers and dynamic healing caps.')
+// Seven additional cards: hidden information, resource limits and trap interactions.
+{
+  const b=fixture(['lens','swap'],['lens'])
+  act(b,0,'lens');b.reading[1]=false
+  const counts=boardView(b,null)
+  act(b,0,'swap')
+  assert.deepEqual(b.deck.slice(0,2),[false,true])
+  assert.deepEqual(b.reading,[null,null]);assert.deepEqual(b.distorted,[false,false])
+  assert.equal(boardView(b,null).live,counts.live)
+  assert.ok(!b.log.at(-1).text.includes('空印'))
+  b.hands[0]=['swap'];b.deck=[true]
+  assert.equal(play(b,0,'swap'),false)
+}
+for(const boost of [false,true]) {
+  const b=fixture(boost?['double']:[],[])
+  b.traps[1]={card:'puppet',turns:2,preset:null}
+  if(boost) act(b,0,'double')
+  act(b,0,'opponent')
+  assert.equal(b.hp[1],boost?2:3)
+  assert.equal(b.traps[1],null)
+  assert.ok(b.log.some(e=>e.text.includes('陷阱发动：替身纸人')))
+}
+{
+  const b=fixture([],[]);b.traps[0]={card:'puppet',turns:2,preset:null}
+  act(b,0,'self');assert.equal(b.hp[0],2);assert.ok(b.traps[0])
+}
+{
+  const b=fixture(['steal'],['heal'])
+  act(b,0,'steal');assert.deepEqual(b.hands,[['heal'],[]])
+  assert.ok(!b.log.at(-1).text.includes('血瓶'))
+  b.hands[0]=['steal'];assert.equal(play(b,0,'steal'),false)
+}
+{
+  for(let i=0;i<100;i++) {
+    const b=fixture(['pawn'],[])
+    assert.ok(play(b,0,'pawn',random(i)))
+    assert.equal(b.hp[0],2);assert.equal(b.hands[0].length,2)
+    assert.ok(!b.hands[0].some(x=>x==='pawn'||x==='bet'))
+  }
+  const b=fixture(['pawn'],[]);b.hp[0]=1
+  assert.equal(play(b,0,'pawn'),false)
+  b.hp[0]=3;b.hands[0]=['pawn','lens','heal','pass']
+  assert.equal(play(b,0,'pawn'),false)
+}
+for(const trap of ['ward','mirage','puppet','debt','cancel']) {
+  const b=fixture(['break'],[]);b.traps[1]={card:trap,turns:2,preset:true}
+  act(b,0,'break');assert.equal(b.traps[1],null)
+  assert.ok(b.log.some(e=>e.text.includes(trap==='cancel'?'陷阱发动：断咒':'类型未公开')))
+}
+for(const guess of [true,false]) {
+  const b=fixture(['bet','bet'],[])
+  act(b,0,guess?'betLive':'betBlank')
+  assert.deepEqual(boardView(b,null).bets,[guess,null])
+  assert.equal(moves(b,0).includes('betLive'),false)
+  act(b,0,'opponent')
+  assert.equal(b.hands[guess?0:1].length,guess?2:1)
+  assert.deepEqual(b.bets,[null,null])
+}
+for(const action of ['seal','steal']) {
+  const b=fixture([action,'heal'],['lens'])
+  b.traps[1]={card:'debt',turns:2,preset:null}
+  act(b,0,action)
+  assert.equal(b.traps[1],null);assert.deepEqual(b.hands,[[],['lens','heal']])
+  assert.equal(b.sealed,null);assert.equal(b.contract,action==='seal'?2:0)
+  assert.ok(b.log.some(e=>e.text.includes('陷阱发动：血债陷阱')))
+}
+{
+  const b=fixture(['steal'],['lens','lens','heal','pass'])
+  b.traps[1]={card:'debt',turns:2,preset:null}
+  act(b,0,'steal');assert.deepEqual(b.hands[0],[]);assert.equal(b.hands[1].length,4)
+}
+console.log('Passed seven-card mechanics, no private-card leaks, hand and health costs, no reward recursion, public wagers, traps, damage reduction and debt contracts.')
+console.log('Passed private readings, public traps, contracts, unlimited items, double damage/skips, legacy boards, one-health recovery per round, larger chambers and dynamic healing caps.')
 
 // Swap seats for each seed. The deal, simulated hidden worlds, and opponent decisions use separate streams.
 function benchmark(label, opponent, pairs) {
