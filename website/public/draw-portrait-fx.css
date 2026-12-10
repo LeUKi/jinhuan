@@ -543,3 +543,13 @@
   animation:dp-bench-timer 4s ease-out 1s 2 both;
 }
 @media (prefers-reduced-motion: reduce) { .dp-motif {animation:none;opacity:.24;} }
+.dp-velvet-thread{inset:2% 7% 6%;border-inline-start:1px solid #ece3f7;animation:dp-velvet-border 9s ease-in-out infinite}
+.dp-velvet-footlight{inset:auto 3% 0;height:14%;background:radial-gradient(ellipse at 28% 100%,#ffcf8c75,transparent 55%);animation:dp-velvet-border 8s ease-in-out infinite -2s}
+.dp-velvet-mirror{inset:9% 3% auto 79%;height:12%;background:linear-gradient(130deg,transparent,#ddcee271,transparent);animation:dp-velvet-border 8s ease-in-out infinite -3s}
+.dp-velvet-needle{inset:4% 5% 13% 88%;border-inline-end:2px dotted #f9cf92;animation:dp-velvet-border 7s ease-in-out infinite -4s}
+.dp-velvet-refraction{inset:auto 3% 5% 17%;height:2%;background:linear-gradient(90deg,transparent,#81d3d9,#ba98e4,#f2c78d,transparent);animation:dp-velvet-border 8s ease-in-out infinite -5s}
+.dp-velvet-arch{inset:1% 3% auto;height:16%;border-block-start:3px double #ffe1a7;border-radius:50% 50% 0 0;animation:dp-velvet-border 7s ease-in-out infinite -6s}
+@keyframes dp-velvet-border{0%,100%{opacity:.25}40%{opacity:.67}70%{opacity:.4}}
+@media (prefers-reduced-motion: reduce) {
+  .dp-motif[class*="dp-velvet-"] {animation:none;opacity:.38}
+}

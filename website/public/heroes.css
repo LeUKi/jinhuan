@@ -161,6 +161,25 @@
 .hh-illustration{display:block;position:relative;z-index:2;isolation:isolate;aspect-ratio:2/3;width:100%;background:#131b2c}
 .hh-illustration>img,.hh-illustration>.dr-art-finish,.hh-illustration>.dr-art-finish>img{display:block;width:100%;height:100%;object-fit:contain;object-position:center;clip-path:none;border:0;border-radius:0}
 .hh-plate>.dr-edition-frame,.hh-plate>.dp-motion{z-index:0}
+.hh-plate[data-story-set=violet-atelier]>.dp-motion{z-index:3;pointer-events:none}
+.hh-plate[data-story-set=violet-atelier][data-edition=n]{background:#625468}
+.hh-plate[data-story-set=violet-atelier][data-edition=r]{background:linear-gradient(35deg,#593853,#c78351,#593853)}
+.hh-plate[data-story-set=violet-atelier][data-edition=sr]{background:linear-gradient(155deg,#52386e,#a285be,#6c4a76)}
+.hh-plate[data-story-set=violet-atelier][data-edition=ssr]{background:linear-gradient(118deg,#50314c,#f0c588 48%,#725066)}
+.hh-plate[data-story-set=violet-atelier][data-edition=ur]{background:conic-gradient(from 15deg,#d8a6dd,#677bc2,#a6d7d0,#ffd2a1,#d8a6dd)}
+.hh-plate[data-story-set=violet-atelier][data-edition=special]{
+  --crown-height:clamp(17px,7cqi,53px);
+  border-radius:15% 15% 6% 6% / 8% 8% 4% 4%;
+  background:repeating-conic-gradient(from 10deg,#5a2350,#f6d299 17%,#b884c6 24%,#4c2345 32%);
+  box-shadow:0 0 0 2px #e3b275,0 0 0 4px #542846,0 7px 22px #3e174b82;
+}
+.hh-mini[data-story-set=violet-atelier][data-edition=special]{--crown-height:17px}
+.hh-plate[data-story-set=violet-atelier] .dr-sacred-crown{
+  clip-path:polygon(0 74%,12% 56%,21% 57%,28% 30%,39% 41%,50% 0,61% 41%,72% 30%,79% 57%,88% 56%,100% 74%,95% 99%,5% 99%);
+  background:radial-gradient(ellipse at 50% 56%,#fff4cc 0 12%,#bd8fd2 14% 21%,transparent 24%),
+    repeating-linear-gradient(124deg,#794169 0 9%,#f6d89b 10% 17%,#b57b9d 19% 28%);
+  border-bottom:2px solid #fff1c6;
+}
 .hh-mini .dr-art-light *,.hh-mini .dr-edition-frame *,.hh-mini .dr-edition-frame::before,.hh-mini .dr-edition-frame::after{animation:none!important}
 .hh-caption{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:7px 1px 0;color:#e7dac0;line-height:1.45}
 .hh-caption strong{color:#fff2d9;font-family:var(--hh-display);font-size:clamp(15px,1.55vw,20px);font-weight:650;overflow-wrap:anywhere}.hh-caption .hh-tier{font-size:11px}

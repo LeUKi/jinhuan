@@ -33,7 +33,7 @@ heroes.get('/api/heroes/cards/:id', async c => {
   return c.json({card})
 })
 heroes.get('/api/heroes/cards/:id/art', async c => {
-  const bytes = await heroArt(c.env.DB,c.req.param('id')) ?? fail(404,'英雄原画不存在或已收起')
+  const bytes = await heroArt(c.env.DB,c.req.param('id'),c.req.query('resolution')==='full') ?? fail(404,'英雄原画不存在或已收起')
   return c.body(new Uint8Array(bytes),200,{'content-type':'image/webp','cache-control':'private, no-store'})
 })
 heroes.post('/api/heroes/draw', async c => {

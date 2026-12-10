@@ -16,6 +16,7 @@ const kinds = ['tap','trace','hold','swipe','align','pulse']
 const migration = '0251_draw_portraits.sql'
 const finishMigration = '0256_hero_card_finish.sql'
 const multiSetMigration = '0257_hero_multiple_sets.sql'
+const fullArtMigration = '0270_hero_card_full_art.sql'
 const motifs = new Set(['rivercraft','windline','lakeseal'])
 const materials = new Set(['light','water','metal','glass','fabric','paper'])
 function validPoint(point) {
@@ -25,10 +26,32 @@ function validPoint(point) {
     x >= 0 && x <= 100 && y >= 0 && y <= 100 && width > 0 && width <= 20
 }
 const required = (s,max) => typeof s === 'string' && s.trim() === s && s.length>0 && s.length<=max
+function readArt(file) {
+  const data = readFileSync(resolve(args.assets,'.'+file))
+  if (data.length<24 || data.toString('ascii',0,4)!=='RIFF' || data.toString('ascii',8,12)!=='WEBP' ||
+      data.readUInt32LE(4)+8!==data.length) throw Error('Invalid WebP: '+file)
+  let width = 0, height = 0, offset = 12
+  while (offset+8<=data.length) {
+    const size = data.readUInt32LE(offset+4), tag = data.toString('ascii',offset,offset+4)
+    if (offset+8+size>data.length) throw Error('Truncated WebP: '+file)
+    if (tag==='VP8 ' && size>=10 && data.readUIntLE(offset+11,3)===0x2a019d) {
+      width = data.readUInt16LE(offset+14)&0x3fff
+      height = data.readUInt16LE(offset+16)&0x3fff
+    }
+    if (tag==='VP8L' && size>=5 && data[offset+8]===0x2f) {
+      const packed = data.readUInt32LE(offset+9)
+      width = (packed&0x3fff)+1
+      height = ((packed>>>14)&0x3fff)+1
+    }
+    offset += 8+size+(size%2)
+  }
+  if (!width || !height || offset!==data.length) throw Error('Expected a complete, still WebP: '+file)
+  return {data,width,height}
+}
 const manifest = JSON.parse(readFileSync(args.manifest,'utf8').replace(/^\uFEFF/,''))
 if (manifest.version !== 1 || !Array.isArray(manifest.sets) || !manifest.sets.length) throw Error('Invalid portrait manifest')
 const keys = new Set(), artHashes = new Set()
-let bytes = 0, hasFinish = false, usesNewMotif = false
+let bytes = 0, hasFinish = false, usesNewMotif = false, hasFullArt = false
 for (const set of manifest.sets) {
   const subject = set.character_name == null
     ? Number.isSafeInteger(set.user_id) && set.user_id !== 0 && [1,8].includes(set.group_id)
@@ -53,18 +76,19 @@ for (const set of manifest.sets) {
       hasFinish = true
       if (motif === 'windline' || motif === 'lakeseal') usesNewMotif = true
     }
-    const data = readFileSync(resolve(args.assets,'.'+c.art))
-    if (data.length<24 || data.toString('ascii',0,4)!=='RIFF' || data.toString('ascii',8,12)!=='WEBP' ||
-        data.readUInt32LE(4)+8!==data.length) throw Error('Invalid WebP: '+loc)
-    let picture = false, offset = 12
-    while (offset+8<=data.length) {
-      const size = data.readUInt32LE(offset+4), tag = data.toString('ascii',offset,offset+4)
-      if (offset+8+size>data.length) throw Error('Truncated WebP: '+loc)
-      if (tag==='VP8 ' && size>=10 && data.readUIntLE(offset+11,3)===0x2a019d) picture=true
-      if (tag==='VP8L' && size>=5 && data[offset+8]===0x2f) picture=true
-      offset += 8+size+(size%2)
+    const standard = readArt(c.art)
+    const {data} = standard
+    if (c.art_hd != null) {
+      if (c.art_hd !== '/draw-portraits/'+loc+'-4k.webp') throw Error('Invalid full-art path: '+loc)
+      const full = readArt(c.art_hd)
+      if (Math.max(full.width,full.height)<3840 || full.data.length>1_900_000 ||
+          full.width*standard.height!==full.height*standard.width || data.equals(full.data)) {
+        throw Error('Expected full artwork with matching aspect ratio, long edge at least 3840px and size at most 1.9 MB: '+loc)
+      }
+      c.fullBytes = full.data
+      hasFullArt = true
+      bytes += full.data.length
     }
-    if (!picture || offset!==data.length) throw Error('Expected a complete, still WebP: '+loc)
     const digest = createHash('sha256').update(data).digest('hex')
     if (artHashes.has(digest)) throw Error('Repeated portrait art: '+loc)
     artHashes.add(digest)
@@ -89,6 +113,7 @@ try {
       people.some(s=>otherSet.get(s.user_id,s.key))
     if (hasFinish || samePerson) apply(finishMigration)
     if (usesNewMotif || samePerson) apply(multiSetMigration)
+    if (hasFullArt) apply(fullArtMigration)
   }
   const setRow = db.prepare('SELECT user_id FROM draw_portrait_sets WHERE set_key=?')
   const setSave = db.prepare(`INSERT INTO draw_portrait_sets(set_key,user_id,group_id,label) VALUES(?,?,?,?)
@@ -104,6 +129,8 @@ try {
     WHERE (title,story,art,kind,action_label,action_result,color) IS NOT
       (excluded.title,excluded.story,excluded.art,excluded.kind,excluded.action_label,excluded.action_result,excluded.color)`)
   const artSave = db.prepare(`INSERT INTO draw_portrait_art(set_key,edition,webp) VALUES(?,?,?)
+    ON CONFLICT(set_key,edition) DO UPDATE SET webp=excluded.webp WHERE webp<>excluded.webp`)
+  const fullArtSave = hasFullArt && db.prepare(`INSERT INTO hero_card_full_art(set_key,edition,webp) VALUES(?,?,?)
     ON CONFLICT(set_key,edition) DO UPDATE SET webp=excluded.webp WHERE webp<>excluded.webp`)
   // Older manifests omit this field, and work on an original 0251-only database.
   const finishSave = hasFinish && db.prepare(`INSERT INTO hero_card_finish(set_key,edition,motif,points) VALUES(?,?,?,?)
@@ -123,6 +150,7 @@ try {
       const a = c.interaction
       changed += Number(cardSave.run(s.key,c.edition,c.title,c.story,c.art,a.kind,a.label,a.result,a.color).changes)
       changed += Number(artSave.run(s.key,c.edition,c.bytes).changes)
+      if (c.fullBytes) changed += Number(fullArtSave.run(s.key,c.edition,c.fullBytes).changes)
       if (c.finish != null) changed += Number(finishSave.run(s.key,c.edition,c.finish.motif,JSON.stringify(c.finish.points)).changes)
     }
   }

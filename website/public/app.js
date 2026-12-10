@@ -15176,9 +15176,9 @@ async function renderHeroesRoute() {
   main.replaceChildren(loadingBox())
   try {
     if (!document.getElementById('heroes-styles')) {
-      document.head.append(h('link', {id:'heroes-styles', rel:'stylesheet', href:'/heroes.css?v=editions2'}))
+      document.head.append(h('link', {id:'heroes-styles', rel:'stylesheet', href:'/heroes.css?v=fullart1'}))
     }
-    const {mountHeroes} = await import('/heroes.js?v=editions2')
+    const {mountHeroes} = await import('/heroes.js?v=fullart1')
     if (!left) await mountHeroes(main, {user:S.me, api, h, toast, navigate, onLeave:onPageLeave})
   } catch (error) {
     if (!left) main.replaceChildren(emptyState('英雄殿暂时打不开', error.message,
