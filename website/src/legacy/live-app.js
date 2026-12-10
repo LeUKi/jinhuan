@@ -93,6 +93,7 @@ import { autumnImageTagged, buildMemorial, isAutumnImageTag } from '../services/
 import { autumn } from '../routes/autumn'
 import { chatPolls } from '../routes/chat-polls'
 import { chatExile } from '../routes/chat-exile'
+import { roulette, pendingRouletteCrowns } from '../routes/abyss-roulette'
 import { chatExileViews, exileMutedText, requireGroupSpeaking } from '../services/chat-exile'
 import { botSpaceIds, mainStreamSql } from '../services/chat-bot-space'
 import { chatBotSpace } from '../routes/chat-bot-space'
@@ -12528,6 +12529,7 @@ app.get("/api/chat/groups", async (c) => {
 	const unseen = `${unseenRelevanceFrom(kinds)} AND r.user_id = ?1 AND r.group_id = g.id
        AND x.deleted=0 AND x.created_at>=${since} AND x.id>=${CHAT_HISTORY_FLOOR}`;
 	const { results } = await c.env.DB.prepare(`SELECT g.id, g.name, g.avatar, g.is_default, g.created_at, cm.last_read, cm.muted, cm.notify_level, cm.pinned, g.notice, g.notice_at, (SELECT open_apply FROM chat_group_policy p WHERE p.group_id=g.id) AS internal_open,
+       rg.match_id AS roulette_grant,rg.expires_at AS roulette_exile_until,
        g.member_count-(SELECT COUNT(*) FROM chat_members bm JOIN users bu ON bu.id=bm.user_id WHERE bm.group_id=g.id AND bu.kind='bot') AS members,
        (SELECT COUNT(*) FROM chat_members om JOIN users ou ON ou.id = om.user_id WHERE om.group_id = g.id AND ou.kind='user' AND ou.last_seen > ?3) AS online,
        (SELECT COUNT(*) FROM chat_messages m WHERE m.group_id = g.id AND m.id > MAX(cm.last_read,${CHAT_HISTORY_FLOOR}-1) AND m.created_at>=${since} AND m.deleted = 0 AND m.user_id != ?1 AND ${mainStreamSql("m")}) AS unread,
@@ -12538,6 +12540,7 @@ app.get("/api/chat/groups", async (c) => {
        l.id AS last_id, l.body AS last_body, l.image_key AS last_image, l.deleted AS last_deleted, l.created_at AS last_at,
        lu.username AS last_by, CASE WHEN l.system_kind='chat_bot' THEN COALESCE(lu.nick,lu.name) ELSE lu.name END AS last_by_name
      FROM chat_members cm JOIN chat_groups g ON g.id = cm.group_id
+     LEFT JOIN abyss_roulette_grants rg ON rg.group_id=cm.group_id AND rg.user_id=cm.user_id AND rg.expires_at>unixepoch()
      LEFT JOIN chat_messages l ON l.id = (SELECT lm.id FROM chat_messages lm WHERE lm.group_id = g.id AND ${mainStreamSql("lm")} ORDER BY lm.id DESC LIMIT 1) AND l.created_at>=${since} AND l.id>=${CHAT_HISTORY_FLOOR}
      LEFT JOIN users lu ON lu.id = l.user_id
      WHERE cm.user_id = ?1 AND NOT EXISTS(SELECT 1 FROM chat_bans b WHERE b.group_id=cm.group_id AND b.user_id=cm.user_id)
@@ -12564,6 +12567,7 @@ app.get("/api/chat/groups", async (c) => {
   ) m`).bind(u.id).first();
 	const dmLatest = dmUnread?.last ? await c.env.DB.prepare(`SELECT m.id, m.thread_id, m.body, m.created_at, COALESCE(s.name, s.username) AS by FROM dm_messages m JOIN users s ON s.id = m.sender_id WHERE m.id = ?`).bind(dmUnread.last).first() : null;
 	return c.json({
+		roulette_crowns: (await pendingRouletteCrowns(c.env.DB,u.id)).results,
 		can_manage: isChatAdmin(u),
 		can_create: false,
 		dm_unread: dmUnread?.n ?? 0,
@@ -12592,6 +12596,7 @@ app.get("/api/chat/groups", async (c) => {
 			...(g.name===AUTUMN_REVIEW_ROOM && managesAutumnMembers(c,u)?{autumn_invite:true}:{}),
 			members: g.members,
 			online: g.online,
+			...(g.roulette_grant?{roulette_grant:{id:g.roulette_grant,expires_at:g.roulette_exile_until}}:{}),
 			unread: g.unread,
 			at_me: g.at_me,
 			// 已读位置之前还没看过的「和我有关」（跳过去的），「所有消息」的群里加到未读数上
@@ -14823,6 +14828,7 @@ app.route("/", novels);
 app.route("/", autumn);
 app.route("/", chatPolls);
 app.route("/", chatExile);
+app.route("/", roulette);
 app.route("/", chatRollcalls);
 app.route("/", draw);
 app.route("/", heroes);

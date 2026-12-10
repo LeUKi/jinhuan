@@ -11,6 +11,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import {applyChatRealtimeTestMigrations,initializeChatRealtimeTestDb} from './chat-realtime-test-db.mjs'
+import {testAbyssRoulette} from './test-abyss-roulette.mjs'
 
 const site=fileURLToPath(new URL('../',import.meta.url)),data=mkdtempSync(join(tmpdir(),'abyss-test-'))
 mkdirSync(join(data,'data/db'),{recursive:true})
@@ -59,7 +60,7 @@ try {
     const send=db.prepare("INSERT INTO chat_messages(group_id,user_id,body,created_at,updated_at) VALUES(?,?,'backfill',?,?)")
     for(let i=0;i<126;i++) send.run(gid,member,now-(1+i%14)*86400,now)
   }
-  applyChatRealtimeTestMigrations(db,264)
+  applyChatRealtimeTestMigrations(db,265)
   assert.equal(db.prepare('SELECT messages FROM site_activity_chat_totals WHERE user_id=?').get(member).messages,252)
   assert.equal(db.prepare('SELECT count(*) n FROM site_activity_login_days WHERE user_id=?').get(member).n,15)
   qualify(below,251);qualify(other,252);qualify(exceptional,252)
@@ -271,6 +272,7 @@ try {
       env:{...process.env,ABYSS_ORIGIN:address,ABYSS_ID:String(group),ABYSS_SID:tickets.get(member),ABYSS_OTHER:tickets.get(other),ABYSS_ADMIN:tickets.get(admin),ABYSS_EXILE_TARGET:String(targetMid)}})
     assert.equal((await once(browser,'exit'))[0],0)
   }
+  await testAbyssRoulette({db,fixture,qualify,tickets,address,group,admin,api,post})
 } catch(e) {
   if(trace)console.error(trace)
   throw e

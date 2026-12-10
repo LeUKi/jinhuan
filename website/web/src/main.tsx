@@ -34,5 +34,12 @@ function AdminFlags() {
     </main></div>
 }
 const router=createBrowserRouter([{path:'/admin/ai',Component:AdminAi},{path:'/admin/invites',Component:AdminInvites},{path:'/admin/flags',Component:AdminFlags},{path:'/app.html',Component:AdminFlags},{path:'/me/invites',Component:MyInvites},{path:'/me/account',Component:MyAccount},{path:'/me/account/password',Component:PasswordChange},{path:'/me/account/email',Component:EmailChange},{path:'/auth/email/change',Component:EmailChangeConfirm},{path:'/login',Component:AuthForm},{path:'/register',Component:AuthForm},{path:'/reset',Component:ResetPage},{path:'/auth/email/verify',Component:EmailConfirm},{path:'/i/:code',Component:Invitation},{path:'/i',Component:GoogleComplete},{path:'/welcome',Component:Welcome}])
+// 账号和管理页面使用独立入口，也需接收原群的十胜公告。
+void api<{user:{id:number}|null}>('/api/me').then(async ({user})=>{
+  if(!user) return
+  const asset='/abyss-roulette-crown.js?v=1'
+  const {watchRouletteCrowns}=await import(/* @vite-ignore */ asset)
+  watchRouletteCrowns()
+}).catch(()=>{})
 const client=new QueryClient({defaultOptions:{queries:{staleTime:15000,refetchOnWindowFocus:false}}})
 createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider></StrictMode>)

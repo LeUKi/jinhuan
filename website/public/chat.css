@@ -691,6 +691,11 @@ html[data-theme="dark"] .cm-blur-group-note { color: #ff9c9e; }
 }
 .mainnav .nav-badge[hidden], .chat-badge[hidden] { display: none; }
 body.chat-mode #main { padding-bottom: 0; }
+body.chat-mode:has(.chat-bars-toggle[aria-expanded="false"]) :is(
+  .topbar, .site-notice, .chat-page .chat-categories,
+  .chat-body :is(.chat-head, .dm-pane-head, .cm-guess-bar, .cm-toolbox, .cm-notice-wrap, .cm-raffle-pin-wrap)
+) { display: none; }
+.chat-bars-toggle[aria-expanded="false"] { color: var(--primary); background: var(--primary-soft); }
 .chat-page {
   display: grid; grid-template-columns: var(--chat-side-w, 300px) 8px minmax(0,1fr); height: calc(100dvh - 61px - 20px); margin-top: 16px;
   border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface);

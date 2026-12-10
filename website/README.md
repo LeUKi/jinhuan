@@ -38,13 +38,9 @@ Linux.DO 应用里需要另加一个 `http://localhost:8787/auth/callback` 回�
 
 ### 数据库升级
 
-`schema.sql` 永远是最新的完整结构，新建库只跑它就行。已经在跑的老库按顺序补 `migrations/` 里的文件（每个只跑一次）：
+`schema.sql` 是建库快照。已有站点根据主库 `d1_migrations` 中的记录，按顺序执行 `migrations/` 里的待升级文件。
 
-```bash
-npx wrangler d1 execute meme-hall --remote --file=migrations/0001_perf.sql         # 统计预计算、触发器
-npx wrangler d1 execute meme-hall --remote --file=migrations/0002_media_puzzle.sql # 多图 / 视频、连环解密
-npx wrangler d1 execute meme-hall --remote --file=migrations/0003_notify_edit.sql # 互动提醒、群聊编辑
-```
+上线恶魔轮盘时，自托管服务器和 Cloudflare D1 各有对应步骤。表的用途、备份位置和验收 SQL 见 [0265 恶魔轮盘数据库升级说明](docs/abyss-roulette-migration.md)。
 
 ### 测试登录
 

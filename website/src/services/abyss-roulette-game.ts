@@ -1,0 +1,273 @@
+export type Seat = 0 | 1
+type Pair<T> = [T, T]
+type TrapCard = 'ward' | 'cancel' | 'mirage'
+type Item = 'lens' | 'pass' | 'seal' | 'eject' | 'heal' | TrapCard
+export type Move = Exclude<Item,'mirage'> | 'mirageLive' | 'mirageBlank' | 'self' | 'opponent' | 'redeem'
+type Trap = { card: TrapCard; turns: number; preset: boolean | null }
+type Random = () => number
+const random: Random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 0x100000000
+const other = (seat: Seat): Seat => seat === 0 ? 1 : 0
+// 窥镜权重较高，允许同一手牌中有多张，也可成对用于解除契约。
+const pool: Item[] = ['lens','lens','lens','pass','seal','eject','heal','ward','cancel','mirage']
+const seats = [0,1] as const
+
+export interface Board {
+  turn: Seat
+  hp: Pair<number>
+  hands: Pair<Item[]>
+  traps: Pair<Trap | null>
+  reading: Pair<boolean | null>
+  distorted: Pair<boolean>
+  spentSeal: Pair<boolean>
+  sealed: Seat | null
+  usedItem: boolean
+  contract: 0 | 1 | 2
+  round: number
+  deck: boolean[]
+  winner: Seat | null
+  log: {seat: Seat | null; text: string}[]
+}
+
+function record(b: Board, seat: Seat | null, text: string) {
+  b.log.push({seat, text})
+  if (b.log.length > 40) b.log.shift()
+}
+
+function refill(b: Board, rng: Random) {
+  b.round++
+  b.deck = [true,true,true,false,false,false]
+  for (let i = b.deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[b.deck[i], b.deck[j]] = [b.deck[j], b.deck[i]]
+  }
+  for (const s of seats) {
+    const hand = b.hands[s]
+    const count = Math.min(4 - hand.length, b.round === 1 ? 3 : 2)
+    for (let i = 0; i < count; i++) {
+      const cards = b.spentSeal[s] || hand.includes('seal') ? pool.filter(x => x !== 'seal') : pool
+      hand.push(cards[Math.floor(rng() * cards.length)])
+    }
+  }
+  record(b, null, '第 ' + b.round + ' 盘开始，三枚咒印、三枚空印。')
+}
+
+export function startBoard(rng: Random = random): Board {
+  const board: Board = {
+    turn: rng() < .5 ? 0 : 1, hp: [3,3], hands: [[],[]], traps: [null,null],
+    reading: [null,null], distorted: [false,false], spentSeal: [false,false], sealed: null, usedItem: false,
+    contract: 0, round: 0, deck: [], winner: null, log: [],
+  }
+  refill(board, rng)
+  return board
+}
+
+export function moves(b: Board, s: Seat): Move[] {
+  if (b.winner !== null || b.turn !== s) return []
+  if (b.contract === 1) return ['self']
+  if (b.contract === 2) {
+    return b.hands[s].filter(x => x === 'lens').length >= 2 ? ['opponent','redeem'] : ['opponent']
+  }
+  const legal: Move[] = ['self','opponent']
+  if (b.usedItem || b.sealed === s) return legal
+  for (const item of new Set(b.hands[s])) {
+    if (item === 'seal' && (b.spentSeal[s] || b.deck.length < 2)) continue
+    if (item === 'heal' && b.hp[s] === 3) continue
+    if ((item === 'ward' || item === 'cancel' || item === 'mirage') && b.traps[s]) continue
+    if (item === 'mirage') legal.push('mirageLive','mirageBlank')
+    else legal.push(item)
+  }
+  return legal
+}
+
+function endTurn(b: Board) {
+  const incoming = other(b.turn)
+  const trap = b.traps[incoming]
+  if (trap && --trap.turns === 0) {
+    b.traps[incoming] = null
+    record(b, incoming, '暗置陷阱已过期。')
+  }
+  if (b.sealed === b.turn) b.sealed = null
+  b.turn = incoming
+  b.usedItem = false
+}
+
+const reveal = (hit:boolean) => hit ? '咒印' : '空印'
+const trapNames = {ward:'护幕', cancel:'断咒', mirage:'假镜'}
+function trigger(b: Board, owner: Seat) {
+  const trap = b.traps[owner]!
+  b.traps[owner] = null
+  record(b, owner, '陷阱发动：' + trapNames[trap.card] + '！' +
+    ({ward:'对手施加的封印被抵消。',cancel:'对手刚打出的道具失效。',mirage:'对手窥镜的读数已被替换。'}[trap.card]))
+  return trap
+}
+
+export function play(b: Board, s: Seat, move: Move, rng: Random = random): boolean {
+  if (!moves(b,s).includes(move)) return false
+  const foe = other(s)
+  const hand = b.hands[s]
+  if (move === 'redeem') {
+    for (let i = 0; i < 2; i++) hand.splice(hand.indexOf('lens'),1)
+    b.contract = 0
+    record(b,s,'交出两张窥镜，解除自己的连击义务。')
+    return true
+  }
+  if (move === 'self' || move === 'opponent') {
+    const target = move === 'self' ? s : foe
+    const hit = b.deck.shift()!
+    b.reading = [null,null]
+    b.distorted = [false,false]
+    if (hit) b.hp[target]--
+    record(b,s,(target === s ? '选自己，' : '选对手，') + reveal(hit) + '。')
+    if (b.hp[target] === 0) b.winner = other(target)
+    else if (b.contract === 2) b.contract = 1
+    else if (b.contract === 1 || hit || target !== s) {
+      b.contract = 0
+      endTurn(b)
+    }
+  } else {
+    const item = move === 'mirageLive' || move === 'mirageBlank' ? 'mirage' : move
+    hand.splice(hand.indexOf(item),1)
+    b.usedItem = true
+    if (item === 'seal') b.spentSeal[s] = true
+    if (b.traps[foe]?.card === 'cancel') {
+      trigger(b,foe)
+      return true
+    }
+    switch (item) {
+      case 'lens':
+        b.distorted[s] = b.traps[foe]?.card === 'mirage'
+        b.reading[s] = b.distorted[s] ? trigger(b,foe).preset : b.deck[0]
+        record(b,s,'查看了下一枚印记。')
+        break
+      case 'pass':
+        record(b,s,'让渡回合，保留当前盘面。')
+        endTurn(b)
+        break
+      case 'seal':
+        b.contract = 2
+        record(b,s,'立下契约，须先选对手，再选自己。')
+        if (b.traps[foe]?.card === 'ward') trigger(b,foe)
+        else b.sealed = foe
+        break
+      case 'heal':
+        b.hp[s]++
+        record(b,s,'使用血瓶，恢复 1 点生命。')
+        break
+      case 'eject':
+        record(b,s,'用退印符移走一枚' + reveal(b.deck.shift()!) + '。')
+        b.reading = [null,null]
+        b.distorted = [false,false]
+        break
+      default:
+        b.traps[s] = {card:item, turns:2, preset:item === 'mirage' ? move === 'mirageLive' : null}
+        record(b,s,'暗置了一张陷阱，有效期为对手的两个回合。')
+    }
+  }
+  if (b.deck.length === 0 && b.winner === null) refill(b,rng)
+  return true
+}
+
+// 旁观者、对手和电脑通过同一个投影视图看牌。暗置类型、假镜预设和牌序都留在服务端。
+export function boardView(b: Board, seat: Seat | null) {
+  const live = b.deck.filter(Boolean).length
+  return {
+    seat, turn:b.turn, hp:b.hp, round:b.round, live, blanks:b.deck.length-live,
+    hand:seat === null ? [] : b.hands[seat], handSizes:b.hands.map(hand => hand.length),
+    traps:b.traps.map((trap,i) => trap && {turns:trap.turns,card:i === seat ? trap.card : null,
+      preset:i === seat ? trap.preset : null}),
+    next:seat === null ? null : b.reading[seat], distorted:seat !== null && b.distorted[seat],
+    spentSeal:b.spentSeal, legal:seat === null ? [] : moves(b,seat),
+    sealed:b.sealed, usedItem:b.usedItem, contract:b.contract, winner:b.winner, log:b.log,
+  }
+}
+
+type View = ReturnType<typeof boardView>
+
+export function heuristicMove(view: View, rng: Random): Move {
+  const {live,blanks,next,legal,contract,hp,turn} = view
+  if (contract === 1) return 'self'
+  if (contract === 2) return legal.includes('redeem') && hp[turn] === 1 ? 'redeem' : 'opponent'
+  if (legal.includes('heal')) return 'heal'
+  if (legal.includes('seal') && live >= blanks && hp[turn] >= hp[other(turn)] && rng() < .6) return 'seal'
+  const known = blanks === 0 ? true : live === 0 ? false : view.distorted ? null : next
+  if (known !== null) return known ? 'opponent' : 'self'
+  if (legal.includes('lens')) return 'lens'
+  for (const card of ['cancel','ward','mirageLive'] as const) {
+    if (legal.includes(card)) return card === 'mirageLive' && rng() < .5 ? 'mirageBlank' : card
+  }
+  if (legal.includes('eject') && blanks > live) return 'eject'
+  if (legal.includes('pass') && live === blanks && hp[turn] === 1 && rng() < .35) return 'pass'
+  return live >= blanks ? 'opponent' : 'self'
+}
+
+// 推演使用独立随机流；多算一次候选动作不会改变实际盘序或下一盘的发牌。
+function simulationRandom(seed: number): Random {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 0x100000000
+  }
+}
+
+function imaginedBoard(v: View, rng: Random): Board {
+  const s = v.turn, foe = other(s)
+  const known = v.distorted ? null : v.next
+  const deck: boolean[] = []
+  let live = v.live - Number(known === true), blanks = v.blanks - Number(known === false)
+  if (known !== null) deck.push(known)
+  while (live + blanks > 0) {
+    const hit = rng() * (live + blanks) < live
+    deck.push(hit)
+    if (hit) live--
+    else blanks--
+  }
+  const hands: Pair<Item[]> = [[],[]]
+  hands[s] = [...v.hand]
+  for (let i = 0; i < v.handSizes[foe]; i++) {
+    const possible = v.spentSeal[foe] || hands[foe].includes('seal') ? pool.filter(x => x !== 'seal') : pool
+    hands[foe].push(possible[Math.floor(rng() * possible.length)])
+  }
+  const traps: Pair<Trap|null> = [null,null]
+  for (const side of seats) {
+    const visible = v.traps[side]
+    if (!visible) continue
+    const card = visible.card ?? (['cancel','ward','mirage'] as const)[Math.floor(rng()*3)]
+    traps[side] = {card,turns:visible.turns,preset:card === 'mirage' ? visible.preset ?? (rng()<.5) : null}
+  }
+  const board: Board = {
+    turn:s, hp:[...v.hp], hands, traps, deck, reading:[null,null], distorted:[false,false],
+    sealed:v.sealed, spentSeal:[...v.spentSeal], usedItem:v.usedItem,
+    contract:v.contract, round:v.round, winner:null, log:[],
+  }
+  board.reading[s] = v.next
+  board.distorted[s] = v.distorted
+  return board
+}
+
+export function computerMove(v: View, rng: Random = random): Move {
+  if (v.legal.length === 1) return v.legal[0]
+  const s = v.turn, foe = other(s)
+  const certainHit = v.blanks === 0 || (v.next === true && !v.distorted)
+  if (certainHit && v.hp[foe] === 1 && v.legal.includes('opponent')) return 'opponent'
+  const scores = v.legal.map(()=>0)
+  for (let trial = 0; trial < 48; trial++) {
+    const seed = Math.floor(rng() * 0x100000000)
+    // 同一组未知手牌、同一盘序分别试每个合法动作，避免不同抽样偏袒某张牌。
+    for (const [i,move] of v.legal.entries()) {
+      const simulate = simulationRandom(seed)
+      const b = imaginedBoard(v,simulate)
+      play(b,s,move,simulate)
+      let steps = 0
+      while (b.winner === null && steps++ < 64) {
+        const action = heuristicMove(boardView(b,b.turn),simulate)
+        play(b,b.turn,action,simulate)
+      }
+      scores[i] += b.winner === null ? (b.hp[s]-b.hp[foe]) / 4
+        : (b.winner === s ? 1 : -1) * (1 - steps / 10000)
+    }
+  }
+  return v.legal[scores.indexOf(Math.max(...scores))]
+}
+
+export function finishComputerTurn(b: Board, rng: Random = random) {
+  while (b.turn === 1 && b.winner === null) play(b,1,computerMove(boardView(b,1),rng),rng)
+}
