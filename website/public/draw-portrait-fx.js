@@ -3,7 +3,7 @@ const editions = ['n', 'r', 'sr', 'ssr', 'ur', 'special']
 // Only the edition determines the frame. New portrait series can use it without an animation preset.
 export function portraitFrame(edition) {
   if (!editions.includes(edition)) return null
-  const styleUrl = '/draw-portrait-fx.css?v=surfaces2'
+  const styleUrl = '/draw-portrait-fx.css?v=violet-stage'
   let link = document.getElementById('draw-portrait-fx-styles')
   if (!link) {
     link = document.createElement('link')
@@ -42,6 +42,7 @@ const scenes = {
   drops: ['footlight', 'chime', 'drop', 'curtain', 'stageglass', 'canopy'],
   'frog-tailor': ['tailor-spark', 'tailor-rain', 'tailor-stitch', 'tailor-gauge', 'tailor-seam', 'tailor-lamps'],
   'rivet-workshop': ['bench-led', 'bench-washer', 'bench-chalk', 'bench-lamp', 'bench-focus', 'bench-shutter'],
+  'violet-atelier': ['velvet-thread', 'velvet-footlight', 'velvet-mirror', 'velvet-needle', 'velvet-refraction', 'velvet-arch'],
 }
 const weatherLayers = ['air-tie','air-ripples','air-bearing','air-light','air-prism','air-crown']
 const finishes = {

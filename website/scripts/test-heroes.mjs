@@ -21,6 +21,7 @@ const migration=file=>readFileSync(join(site,'migrations',file),'utf8')
 const upgrade=migration('0252_heroes.sql'), editions=['n','r','sr','ssr','ur','special']
 const rates={n:43,r:28,sr:16,ssr:8,ur:4,special:1}
 const image=readFileSync(join(site,'public/draw-bg/game.webp'))
+const fullImage=readFileSync(join(site,'public/draw-bg/china.webp'))
 const owner=77001,other=77002,newbie=77003,subject=77004,second=77005
 const oldId='abcde00000000001',normalId='abcde00000000002',otherOld='abcde00000000003'
 const tokens=new Map()
@@ -92,6 +93,7 @@ try {
   for(const f of readdirSync(join(site,'migrations')).filter(f=>f>='0253').sort()) db.exec(migration(f))
   const finish={motif:'rivercraft',points:[['glass',35.5,48,6],['water',27,52,10]]}
   db.prepare("INSERT INTO hero_card_finish VALUES('river','special',?,?)").run(finish.motif,JSON.stringify(finish.points))
+  db.prepare("INSERT INTO hero_card_full_art VALUES('river','special',?)").run(fullImage)
   db.exec(migration('0253_heroes_economy.sql'))
   assert.deepEqual(db.prepare('SELECT * FROM heroes_cards ORDER BY id').all(),oldHolders)
   assert.deepEqual(db.prepare('SELECT * FROM coin52_wallets ORDER BY user_id').all(),oldWallets)
@@ -117,8 +119,8 @@ try {
     await delay(60)
   }
   assert.ok(ready,'local site failed to start: '+waitingFor)
-  for(const path of ['home','catalog','collection','stories','cards/'+oldId,'cards/'+oldId+'/art']) {
-    await api(path,null,401); await api(path,newbie,403)
+  for(const path of ['home','catalog','collection','stories','cards/'+oldId,'cards/'+oldId+'/art','cards/'+oldId+'/art?resolution=full']) {
+    await api(path,null,503); await api(path,newbie,403)
   }
   const home=await api('home',owner,200)
   db.exec("INSERT INTO hero_story_cycles VALUES('fixture','Test crossover','Opening','tide',1)")
@@ -138,6 +140,8 @@ try {
   assert.deepEqual([shared.mine,shared.favorite,shared.set_key,shared.edition,shared.name],[false,false,'river','special','昵称'+subject])
   assert.ok(!Object.hasOwn(shared,'user_id') && !Object.hasOwn(shared,'subject_id'))
   assert.deepEqual(await api('cards/'+oldId+'/art',other,200),image)
+  assert.deepEqual(await api('cards/'+oldId+'/art?resolution=full',other,200),fullImage)
+  assert.deepEqual(await api('cards/'+otherOld+'/art?resolution=full',other,200),image)
   await api('cards/'+oldId+'/favorite',other,404,{method:'PUT',body:{on:false}})
   await api('cards/'+oldId+'/favorite',owner,200,{method:'PUT',body:{on:false}})
   assert.equal((await api('collection?favorite=1',owner,200)).total,0)
@@ -179,6 +183,7 @@ try {
   async function hidden() {
     assert.deepEqual((await api('stories',other,200)).cycles,[])
     await api('cards/'+oldId,owner,404); await api('cards/'+oldId+'/art',other,404)
+    await api('cards/'+oldId+'/art?resolution=full',other,404)
     await api('cards/'+oldId+'/favorite',owner,404,{method:'PUT',body:{on:false}})
     assert.ok((await api('collection',owner,200)).cards.every(c=>c.set_key!=='river'))
     assert.ok((await api('catalog',owner,200)).sets.every(s=>s.set_key!=='river'))
@@ -241,7 +246,7 @@ try {
   console.log('Fictional set: discovery, targeted ten, receipt replay, catalog, collection, art, duplicate materials and room display passed.')
 
   db.prepare('DELETE FROM sessions WHERE user_id=?').run(owner)
-  await api('home',owner,401)
+  await api('home',owner,503)
   console.log('Passed: idempotent migration, archived card metadata, old best card, session and newbie gates, six rate boundaries, catalog, shared and private artwork, favorites, pagination, targeted and discovery summons, 16 concurrent retries, independent concurrent writes, old game immutability, five withdrawal paths, identity rebound, logout.')
 } catch(e) {
   if(logs) console.error(logs)

@@ -58,7 +58,10 @@ export async function heroCard(db: D1Database, uid: number, id: string) {
   return row ? cardView(row,uid) : null
 }
 
-export async function heroArt(db: D1Database, id: string) {
+export async function heroArt(db: D1Database, id: string, full = false) {
+  if (full) return db.prepare(`SELECT COALESCE(detail_art.webp,art.webp) AS webp FROM ${heroInstances}
+    LEFT JOIN hero_card_full_art detail_art ON detail_art.set_key=pc.set_key AND detail_art.edition=pc.edition
+    WHERE h.id=? AND ${visibleHero}`).bind(id).first<ArrayBuffer>('webp')
   return db.prepare(`SELECT art.webp FROM ${heroInstances} WHERE h.id=? AND ${visibleHero}`).bind(id).first<ArrayBuffer>('webp')
 }
 

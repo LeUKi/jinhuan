@@ -1,5 +1,5 @@
 import {finishIllustration} from '/draw-art-finish.js?v=surfaces1'
-import {mountPortraitFx, portraitFrame} from '/draw-portrait-fx.js?v=surfaces2'
+import {mountPortraitFx, portraitFrame} from '/draw-portrait-fx.js?v=violet-stage'
 import {portraitInteraction} from '/draw-portrait.js?v=portrait6'
 
 const TIERS = [['n','普通'],['r','稀有'],['sr','史诗'],['ssr','传说'],['ur','炫彩'],['special','神圣']]
@@ -18,7 +18,7 @@ function art(h, card, thumb=false) {
   const image = h('img',{src:card.art, alt:card.title, loading:thumb?'lazy':'eager', decoding:'async', draggable:'false'})
   const illustration=h('div',{class:'hh-illustration'},finishIllustration(image,p))
   const plate = h('div',{class:'hh-plate '+(thumb?'hh-mini':'dr-edition-art'), 'data-edition':card.edition,
-    'data-motif':p.finish?.motif??null},illustration)
+    'data-motif':p.finish?.motif??null, 'data-story-set':p.set_key},illustration)
   if (thumb) plate.append(portraitFrame(card.edition))
   else mountPortraitFx(plate,{portrait:p})
   return plate
@@ -85,7 +85,7 @@ export async function mountHeroes(main,{api,h,toast,onLeave,user}) {
 
   function fullArt(card) {
     const dialog=makeDialog('完整卡画 · '+card.title,'hh-full')
-    dialog.append(h('figure',null,art(h,card),h('figcaption',null,card.title+' · '+card.edition_name)))
+    dialog.append(h('figure',null,art(h,{...card,art:card.art+'?resolution=full'}),h('figcaption',null,card.title+' · '+card.edition_name)))
   }
 
   async function openDetail(id) {
