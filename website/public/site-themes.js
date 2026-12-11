@@ -36,6 +36,16 @@ export const SITE_THEMES = [
     topbarDeco: 'christmas',
     banner: 'christmas',
   },
+  {
+    id: 'greenhat',
+    name: '原谅护眼',
+    sub: '豆沙绿帽',
+    swatch: 'greenhat',
+    metaColor: { light: '#E4F2E6', dark: '#0F1C15' },
+    ambient: 'greenhat',
+    topbarDeco: 'greenhat',
+    banner: 'greenhat',
+  },
 ]
 
 const THEME_MAP = new Map(SITE_THEMES.map((t) => [t.id, t]))
@@ -55,6 +65,21 @@ const CHRISTMAS_LINES = [
   '松枝与炉火已备好，点右边摇一摇圣诞树试试',
   '愿今年冬天的每一张好图，都能拆出好心情',
   '叮叮当！点左下角小圣诞树随时可以放一场金星雪',
+]
+const GREENHAT_LINES = [
+  '要想生活过得去，头上总得带点绿（实为专业豆沙绿护眼）',
+  '爱是一道光，如此美妙，照亮你的视网膜',
+  '全站群友已统一佩戴护眼绿帽，视疲劳 -99%',
+  '当然是选择原谅她啦——顺便把屏幕蓝光也过滤了',
+  '放眼望去一片呼伦贝尔大草原，看图三小时不费眼',
+  '喝口热绿茶消消气，顺便做套眼保健操',
+]
+const GREENHAT_TOASTS = [
+  '原谅值 +1，视力清晰度 +10% 🍀',
+  '爱是一道光，绿到你发慌 ✨',
+  '已为全站群友续费护眼绿帽 🧢',
+  '呼伦贝尔草原面积 +100㎡，眼睛舒服多了 🌱',
+  '当然是选择原谅她啦（蓝光已过滤）🍵',
 ]
 
 export function getSiteThemeId() {
@@ -158,6 +183,23 @@ function buildFrostTrimMarkup() {
   return `<div class="st-frost-line"></div><ul class="st-frost-drops">${items}</ul>`
 }
 
+function buildVineTrimMarkup() {
+  const count = Math.max(10, Math.min(26, Math.floor((window.innerWidth || 1280) / 68)))
+  const heights = [9, 14, 10, 15, 8, 13, 11]
+  const items = Array.from({ length: count }, (_, i) => {
+    const h = heights[i % heights.length]
+    const delay = ((i * 0.48) % 4).toFixed(2)
+    return `<li style="--drop-h:${h}px;--drop-d:${delay}s"></li>`
+  }).join('')
+  return `<div class="st-vine-line"></div><ul class="st-vine-drops">${items}</ul>`
+}
+
+function buildTopbarMarkup(kind) {
+  if (kind === 'christmas') return buildLightropeMarkup()
+  if (kind === 'greenhat') return buildVineTrimMarkup()
+  return buildFrostTrimMarkup()
+}
+
 let activeTopbarKind = null
 function syncTopbarDeco(kind) {
   const topbar = document.querySelector('header.topbar')
@@ -174,7 +216,7 @@ function syncTopbarDeco(kind) {
   wrap.className = `st-topbar-deco st-topbar-${kind}`
   wrap.dataset.kind = kind
   wrap.setAttribute('aria-hidden', 'true')
-  wrap.innerHTML = kind === 'christmas' ? buildLightropeMarkup() : buildFrostTrimMarkup()
+  wrap.innerHTML = buildTopbarMarkup(kind)
   topbar.appendChild(wrap)
 }
 
@@ -396,6 +438,54 @@ function buildChristmasHorizonSvg() {
     </div>`
 }
 
+function buildGreenhatHorizonSvg() {
+  return `
+    <div class="st-greenlight-wrap">
+      <svg class="st-greenlight-svg" viewBox="0 0 1440 360" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="st-gl-beam" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#58e692" stop-opacity=".46"/>
+            <stop offset="48%" stop-color="#7ef2ab" stop-opacity=".18"/>
+            <stop offset="100%" stop-color="#7ef2ab" stop-opacity="0"/>
+          </linearGradient>
+          <filter id="st-gl-blur" x="-12%" y="-12%" width="124%" height="124%">
+            <feGaussianBlur stdDeviation="20"/>
+          </filter>
+        </defs>
+        <g class="st-greenlight-beam-a" filter="url(#st-gl-blur)">
+          <polygon points="120,0 320,0 160,310 -30,310" fill="url(#st-gl-beam)"/>
+          <polygon points="1040,0 1280,0 1440,320 1190,320" fill="url(#st-gl-beam)"/>
+        </g>
+        <g class="st-greenlight-beam-b" filter="url(#st-gl-blur)" opacity=".75">
+          <polygon points="560,0 820,0 940,280 680,280" fill="url(#st-gl-beam)"/>
+        </g>
+      </svg>
+    </div>
+    <div class="st-horizon">
+      <svg viewBox="0 0 1440 175" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="st-meadow-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--st-snow-top)"/>
+            <stop offset="100%" stop-color="var(--st-snow-bot)"/>
+          </linearGradient>
+        </defs>
+        <!-- 呼伦贝尔护眼大草原：三层柔和起伏绿坡 + 零星小白花点缀 -->
+        <path d="M0,104 C240,68 490,116 770,92 C1040,68 1250,70 1440,98 L1440,175 L0,175 Z" fill="var(--st-hill-far)" opacity=".82"/>
+        <path d="M0,122 C280,92 560,132 850,110 C1120,90 1290,102 1440,116 L1440,175 L0,175 Z" fill="var(--st-hill-mid)" opacity=".90"/>
+        <path d="M0,138 C250,112 510,148 790,136 C1050,124 1250,110 1440,132 L1440,175 L0,175 Z" fill="url(#st-meadow-fill)"/>
+        <path d="M0,138 C250,112 510,148 790,136 C1050,124 1250,110 1440,132" fill="none" stroke="var(--st-snow-rim)" stroke-width="2"/>
+        <!-- 草原零星护眼小白花 -->
+        <g fill="rgba(255,255,255,.78)">
+          <circle cx="236" cy="144" r="2.2"/><circle cx="312" cy="150" r="1.8"/><circle cx="528" cy="152" r="2"/>
+          <circle cx="718" cy="146" r="2.2"/><circle cx="964" cy="144" r="1.9"/><circle cx="1186" cy="140" r="2.2"/>
+        </g>
+        <g fill="rgba(252,226,120,.88)">
+          <circle cx="236" cy="144" r=".9"/><circle cx="528" cy="152" r=".8"/><circle cx="718" cy="146" r=".9"/><circle cx="1186" cy="140" r=".9"/>
+        </g>
+      </svg>
+    </div>`
+}
+
 function buildBottomSceneMarkup(kind) {
   if (kind === 'christmas') {
     return `
@@ -411,6 +501,22 @@ function buildBottomSceneMarkup(kind) {
         <span class="st-fig" style="--sz:82px;--mb:6px;--z:2"><img src="/theme-assets/deer.webp" alt="" loading="lazy"/></span>
         <span class="st-fig" style="--sz:46px;--ml:-18px;--mb:2px;--z:3"><img src="/theme-assets/gift.webp" alt="" loading="lazy"/></span>
         <span class="st-fig st-fig-bob" style="--sz:88px;--ml:-14px;--mb:4px;--z:2"><img src="/theme-assets/santa.webp" alt="" loading="lazy"/></span>
+      </div>`
+  }
+  if (kind === 'greenhat') {
+    return `
+      ${buildGreenhatHorizonSvg()}
+      <div class="st-stage st-stage-left">
+        <span class="st-fig st-fig-air st-fig-float" style="--sz:28px;--fx:74px;--fy:98px"><img src="/theme-assets/sprout.webp" alt="" loading="lazy"/></span>
+        <span class="st-fig st-glow-mint st-fig-sway" style="--sz:96px;--mb:4px;--z:2"><img src="/theme-assets/green-cap.webp" alt="" loading="lazy"/></span>
+        <span class="st-fig st-fig-bob" style="--sz:72px;--ml:-14px;--mb:2px;--z:3"><img src="/theme-assets/turtle.webp" alt="" loading="lazy"/></span>
+        <span class="st-fig" style="--sz:44px;--ml:-10px;--mb:4px;--z:2"><img src="/theme-assets/clover.webp" alt="" loading="lazy"/></span>
+      </div>
+      <div class="st-stage st-stage-right">
+        <span class="st-fig st-fig-air st-fig-float" style="--sz:28px;--fx:106px;--fy:102px"><img src="/theme-assets/clover.webp" alt="" loading="lazy"/></span>
+        <span class="st-fig" style="--sz:56px;--mb:4px;--z:3"><img src="/theme-assets/greentea.webp" alt="" loading="lazy"/></span>
+        <span class="st-fig st-fig-bob" style="--sz:62px;--ml:-10px;--mb:2px;--z:2"><img src="/theme-assets/frog.webp" alt="" loading="lazy"/></span>
+        <span class="st-fig st-fig-sway" style="--sz:102px;--ml:-18px;--mb:4px;--z:1"><img src="/theme-assets/meadow-tree.webp" alt="" loading="lazy"/></span>
       </div>`
   }
   return `
@@ -455,11 +561,12 @@ let lineCursor = 0
 
 function createHeroBanner(kind) {
   const isXmas = kind === 'christmas'
+  const isGreen = kind === 'greenhat'
   const el = document.createElement('section')
   el.id = 'site-theme-banner'
   el.className = `st-hero-banner st-hero-${kind}`
   el.dataset.kind = kind
-  el.setAttribute('aria-label', isXmas ? '圣诞暖夜主题横幅' : '冬日初雪主题横幅')
+  el.setAttribute('aria-label', isXmas ? '圣诞暖夜主题横幅' : isGreen ? '原谅护眼主题横幅' : '冬日初雪主题横幅')
 
   const artHtml = isXmas
     ? `
@@ -467,18 +574,24 @@ function createHeroBanner(kind) {
       <img class="st-art-main" src="/theme-assets/xmas-tree.webp" alt="" loading="lazy" />
       <img class="st-art-sub" src="/theme-assets/santa.webp" alt="" loading="lazy" />
       <img class="st-art-mini" src="/theme-assets/gift.webp" alt="" loading="lazy" />`
-    : `
+    : isGreen
+      ? `
+      <img class="st-art-sub" src="/theme-assets/clover.webp" alt="" loading="lazy" />
+      <img class="st-art-main" src="/theme-assets/green-cap.webp" alt="" loading="lazy" />
+      <img class="st-art-sub" src="/theme-assets/turtle.webp" alt="" loading="lazy" />
+      <img class="st-art-mini" src="/theme-assets/greentea.webp" alt="" loading="lazy" />`
+      : `
       <img class="st-art-sub" src="/theme-assets/snowflake.webp" alt="" loading="lazy" />
       <img class="st-art-main" src="/theme-assets/snowman.webp" alt="" loading="lazy" />
       <img class="st-art-sub" src="/theme-assets/penguin.webp" alt="" loading="lazy" />
       <img class="st-art-mini" src="/theme-assets/cocoa.webp" alt="" loading="lazy" />`
 
-  const title = isXmas ? '圣诞暖夜 · 彩灯已点亮' : '冬日初雪 · 极地霜蓝'
-  const pill = isXmas ? getChristmasBadgeText() : 'Nord 冬日限定'
-  const lines = isXmas ? CHRISTMAS_LINES : WINTER_LINES
+  const title = isXmas ? '圣诞暖夜 · 彩灯已点亮' : isGreen ? '原谅护眼 · 呼伦贝尔大草原' : '冬日初雪 · 极地霜蓝'
+  const pill = isXmas ? getChristmasBadgeText() : isGreen ? 'RGB(199,237,204) 眼科认证' : 'Nord 冬日限定'
+  const lines = isXmas ? CHRISTMAS_LINES : isGreen ? GREENHAT_LINES : WINTER_LINES
   const sub = lines[lineCursor % lines.length]
-  const btnIcon = isXmas ? '/theme-assets/sparkles.webp' : '/theme-assets/snowflake.webp'
-  const btnLabel = isXmas ? '摇一摇圣诞树' : '抖落一场初雪'
+  const btnIcon = isXmas ? '/theme-assets/sparkles.webp' : isGreen ? '/theme-assets/clover.webp' : '/theme-assets/snowflake.webp'
+  const btnLabel = isXmas ? '摇一摇圣诞树' : isGreen ? '原谅一下' : '抖落一场初雪'
 
   el.innerHTML = `
     <div class="st-hero-art" title="点我互动一下" role="button" tabindex="0" aria-label="${btnLabel}">${artHtml}</div>
@@ -506,6 +619,7 @@ function createHeroBanner(kind) {
     lineCursor = (lineCursor + 1) % lines.length
     const subEl = el.querySelector('.st-hero-sub')
     if (subEl) subEl.textContent = lines[lineCursor]
+    if (isGreen) showThemeToast(GREENHAT_TOASTS[lineCursor % GREENHAT_TOASTS.length])
   }
 
   el.querySelector('[data-st-action="burst"]')?.addEventListener('click', (e) => playJingle(e.currentTarget))
@@ -557,8 +671,9 @@ function syncCornerBuddy(kind) {
     return
   }
   const isXmas = kind === 'christmas'
-  const label = isXmas ? '展开圣诞横幅' : '展开冬日横幅'
-  const iconSrc = isXmas ? '/theme-assets/xmas-tree.webp' : '/theme-assets/snowman.webp'
+  const isGreen = kind === 'greenhat'
+  const label = isXmas ? '展开圣诞横幅' : isGreen ? '展开护眼横幅' : '展开冬日横幅'
+  const iconSrc = isXmas ? '/theme-assets/xmas-tree.webp' : isGreen ? '/theme-assets/green-cap.webp' : '/theme-assets/snowman.webp'
 
   if (existing && existing.dataset.kind === kind) return
   if (existing) existing.remove()
@@ -568,7 +683,7 @@ function syncCornerBuddy(kind) {
   btn.type = 'button'
   btn.className = 'st-buddy-btn'
   btn.dataset.kind = kind
-  btn.title = `点击重新展开${isXmas ? '圣诞' : '冬日'}横幅`
+  btn.title = `点击重新展开${isXmas ? '圣诞' : isGreen ? '原谅护眼' : '冬日'}横幅`
   btn.innerHTML = `<img src="${iconSrc}" alt="" /><span>${label}</span>`
   btn.addEventListener('click', () => {
     const r = btn.getBoundingClientRect()
@@ -576,7 +691,7 @@ function syncCornerBuddy(kind) {
     setBannerHidden(kind, false)
     mountBannerIntoWall()
     syncCornerBuddy(kind)
-    showThemeToast(isXmas ? '圣诞暖夜横幅已展开 🎄' : '冬日初雪横幅已展开 ⛄')
+    showThemeToast(isXmas ? '圣诞暖夜横幅已展开 🎄' : isGreen ? '原谅护眼横幅已展开，请放心护眼 🍀' : '冬日初雪横幅已展开 ⛄')
   })
   document.body.appendChild(btn)
 }
@@ -612,34 +727,44 @@ function makeFlake(w, h, mode, randomY) {
     if (roll < 0.20) kind = 'spark'
     else if (roll < 0.30) kind = 'bokeh'
     else if (roll < 0.48) kind = 'crystal'
+  } else if (mode === 'greenhat') {
+    if (roll < 0.38) kind = 'leaf'
+    else if (roll < 0.62) kind = 'clover'
+    else if (roll < 0.84) kind = 'bokeh'
   } else {
     if (roll < 0.32) kind = 'crystal'
     else if (roll < 0.42) kind = 'bokeh'
   }
   const r = kind === 'bokeh'
-    ? 4.0 + Math.random() * 4.2
-    : kind === 'crystal'
-      ? 2.8 + Math.random() * 3.2
-      : kind === 'spark'
-        ? 1.5 + Math.random() * 1.8
-        : 1.3 + Math.random() * 2.5
+    ? 4.2 + Math.random() * 4.5
+    : kind === 'leaf'
+      ? 3.8 + Math.random() * 3.8
+      : kind === 'clover'
+        ? 3.2 + Math.random() * 2.6
+        : kind === 'crystal'
+          ? 2.8 + Math.random() * 3.2
+          : kind === 'spark'
+            ? 1.5 + Math.random() * 1.8
+            : 1.3 + Math.random() * 2.5
   const bokehPalette = mode === 'christmas'
     ? ['255, 224, 138', '242, 118, 126', '92, 206, 148']
-    : ['136, 192, 208', '143, 188, 187', '216, 238, 252']
+    : mode === 'greenhat'
+      ? ['74, 214, 128', '132, 232, 158', '52, 184, 108']
+      : ['136, 192, 208', '143, 188, 187', '216, 238, 252']
   return {
     x: Math.random() * w,
     y: randomY ? Math.random() * h : -14 - Math.random() * 32,
     r,
-    vy: (15 + Math.random() * 26) * (kind === 'bokeh' ? 0.55 : 0.72 + r * 0.14),
-    vx: (Math.random() - 0.35) * 14,
+    vy: (15 + Math.random() * 26) * (kind === 'bokeh' ? 0.52 : kind === 'leaf' || kind === 'clover' ? 0.64 : 0.72 + r * 0.14),
+    vx: (Math.random() - 0.35) * (mode === 'greenhat' ? 18 : 14),
     phase: Math.random() * Math.PI * 2,
-    sway: 6 + Math.random() * 14,
+    sway: mode === 'greenhat' ? 12 + Math.random() * 18 : 6 + Math.random() * 14,
     swayFreq: 0.45 + Math.random() * 0.85,
-    alpha: kind === 'bokeh' ? 0.15 + Math.random() * 0.15 : kind === 'spark' ? 0.48 + Math.random() * 0.36 : 0.34 + Math.random() * 0.44,
+    alpha: kind === 'bokeh' ? 0.16 + Math.random() * 0.16 : kind === 'spark' ? 0.48 + Math.random() * 0.36 : 0.34 + Math.random() * 0.42,
     kind,
     tint: bokehPalette[Math.floor(Math.random() * bokehPalette.length)],
     rot: Math.random() * Math.PI,
-    rotV: (Math.random() - 0.5) * 0.85,
+    rotV: (Math.random() - 0.5) * (mode === 'greenhat' ? 1.25 : 0.85),
   }
 }
 
@@ -650,21 +775,26 @@ export function triggerThemeBurst(originX, originY, mode = snowState.mode) {
   const y0 = Number.isFinite(originY) ? originY : 120
   const palette = mode === 'christmas'
     ? ['255, 214, 102', '242, 92, 104', '82, 214, 146', '255, 248, 232']
-    : ['255, 255, 255', '136, 192, 208', '176, 224, 248', '143, 188, 187']
+    : mode === 'greenhat'
+      ? ['46, 198, 108', '96, 232, 144', '26, 152, 82', '166, 246, 186']
+      : ['255, 255, 255', '136, 192, 208', '176, 224, 248', '143, 188, 187']
   for (let i = 0; i < count; i++) {
     const angle = -Math.PI * 0.1 - Math.random() * Math.PI * 0.8
     const speed = 90 + Math.random() * 190
+    const bKind = mode === 'greenhat'
+      ? (i % 3 === 0 ? 'clover' : i % 2 === 0 ? 'leaf' : 'puff')
+      : (i % 3 === 0 ? 'crystal' : (mode === 'christmas' && i % 2 === 0 ? 'spark' : 'puff'))
     snowState.bursts.push({
       x: x0 + (Math.random() - 0.5) * 24,
       y: y0 + (Math.random() - 0.5) * 12,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed - 40,
-      r: 2.4 + Math.random() * 3.6,
+      r: 2.6 + Math.random() * 3.8,
       rot: Math.random() * Math.PI,
       rotV: (Math.random() - 0.5) * 3.6,
       life: 1,
       decay: 0.55 + Math.random() * 0.45,
-      kind: i % 3 === 0 ? 'crystal' : (mode === 'christmas' && i % 2 === 0 ? 'spark' : 'puff'),
+      kind: bKind,
       tint: palette[i % palette.length],
     })
   }
@@ -715,6 +845,41 @@ function drawCrystal(ctx, x, y, r, rot) {
   ctx.restore()
 }
 
+function drawLeaf(ctx, x, y, r, rot, color, alpha) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  ctx.fillStyle = `rgba(${color}, ${alpha.toFixed(3)})`
+  ctx.beginPath()
+  ctx.moveTo(0, -r)
+  ctx.quadraticCurveTo(r * 0.95, 0, 0, r)
+  ctx.quadraticCurveTo(-r * 0.95, 0, 0, -r)
+  ctx.fill()
+  ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.35).toFixed(3)})`
+  ctx.lineWidth = 0.7
+  ctx.beginPath()
+  ctx.moveTo(0, -r * 0.78)
+  ctx.lineTo(0, r * 0.78)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawClover(ctx, x, y, r, rot, color, alpha) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  ctx.fillStyle = `rgba(${color}, ${alpha.toFixed(3)})`
+  const pr = r * 0.48
+  const d = r * 0.44
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2
+    ctx.beginPath()
+    ctx.arc(Math.cos(a) * d, Math.sin(a) * d, pr, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
 function drawSpark(ctx, x, y, r, color, alpha) {
   ctx.fillStyle = `rgba(${color}, ${alpha.toFixed(3)})`
   ctx.beginPath()
@@ -744,7 +909,9 @@ function stepSnow(ts) {
 
   const snowColor = mode === 'winter'
     ? (isDark ? '224, 240, 252' : '94, 152, 200')
-    : (isDark ? '255, 248, 238' : '206, 148, 114')
+    : mode === 'greenhat'
+      ? (isDark ? '110, 232, 154' : '46, 162, 92')
+      : (isDark ? '255, 248, 238' : '206, 148, 114')
   const sparkColor = isDark ? '255, 224, 138' : '212, 146, 40'
 
   for (let i = 0; i < flakes.length; i++) {
@@ -761,7 +928,7 @@ function stepSnow(ts) {
     if (f.x < -20) f.x = w + 14
     else if (f.x > w + 20) f.x = -14
 
-    const a = isDark ? f.alpha : f.alpha * (f.kind === 'spark' ? 0.78 : f.kind === 'bokeh' ? 0.85 : 0.66)
+    const a = isDark ? f.alpha : f.alpha * (f.kind === 'spark' ? 0.78 : f.kind === 'bokeh' ? 0.85 : 0.68)
     if (f.kind === 'bokeh') {
       const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r)
       grad.addColorStop(0, `rgba(${f.tint}, ${a.toFixed(3)})`)
@@ -770,6 +937,10 @@ function stepSnow(ts) {
       ctx.beginPath()
       ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2)
       ctx.fill()
+    } else if (f.kind === 'leaf') {
+      drawLeaf(ctx, f.x, f.y, f.r, f.rot, f.tint, a * 0.9)
+    } else if (f.kind === 'clover') {
+      drawClover(ctx, f.x, f.y, f.r, f.rot, f.tint, a * 0.88)
     } else if (f.kind === 'spark') {
       const pulse = 0.62 + 0.38 * Math.sin(f.phase * 2.4)
       drawSpark(ctx, f.x, f.y, f.r, sparkColor, a * pulse)
@@ -796,8 +967,12 @@ function stepSnow(ts) {
       bursts.splice(i, 1)
       continue
     }
-    const a = Math.min(1, b.life) * (isDark ? 0.95 : 0.85)
-    if (b.kind === 'crystal') {
+    const a = Math.min(1, b.life) * (isDark ? 0.95 : 0.88)
+    if (b.kind === 'leaf') {
+      drawLeaf(ctx, b.x, b.y, b.r * 1.25, b.rot, b.tint, a)
+    } else if (b.kind === 'clover') {
+      drawClover(ctx, b.x, b.y, b.r * 1.2, b.rot, b.tint, a)
+    } else if (b.kind === 'crystal') {
       ctx.strokeStyle = `rgba(${b.tint}, ${a.toFixed(3)})`
       drawCrystal(ctx, b.x, b.y, b.r * 1.15, b.rot)
     } else if (b.kind === 'spark') {
@@ -839,7 +1014,7 @@ function ensureSnowListeners() {
     resizeTimer = setTimeout(() => {
       if (activeTopbarKind) {
         const existing = document.querySelector('header.topbar .st-topbar-deco')
-        if (existing) existing.innerHTML = activeTopbarKind === 'christmas' ? buildLightropeMarkup() : buildFrostTrimMarkup()
+        if (existing) existing.innerHTML = buildTopbarMarkup(activeTopbarKind)
       }
     }, 180)
   }, { passive: true })

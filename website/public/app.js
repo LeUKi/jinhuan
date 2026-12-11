@@ -69,7 +69,7 @@ import {createChatBubbleVisibility} from '/bubble-visibility.js?v=472f7fbf'
 import {titleSymbol} from '/title-symbols.js?v=472f7fbf'
 // 尽欢前端：无构建、无框架
 import { settingsSections } from '/settings-sections.js?v=472f7fbf'
-import { SITE_THEMES, getSiteThemeId, setSiteThemeId, getThemeFxEnabled, setThemeFxEnabled, syncSiteTheme } from '/site-themes.js?v=20261209j'
+import { SITE_THEMES, getSiteThemeId, setSiteThemeId, getThemeFxEnabled, setThemeFxEnabled, syncSiteTheme } from '/site-themes.js?v=20261211a'
 import {dcoinIcon} from '/dcoin.js?v=472f7fbf'
 import {seenCoverage,seenIntersects,seenPostCoverage} from '/seen-visibility.js?v=472f7fbf'
 import {badgeArt} from '/badge-art.js?v=472f7fbf'
@@ -6887,7 +6887,11 @@ function looksPanel(anchor) {
               h('small', null, th.sub))
           })),
         activeSiteTheme && h('label', { class: 'lk-fx-toggle' },
-          h('span', null, activeSiteTheme === 'christmas' ? '彩灯串、头像圣诞帽与飘雪特效' : '霜晶挂饰、头像冬帽与飘雪特效'),
+          h('span', null, activeSiteTheme === 'christmas'
+            ? '彩灯串、头像圣诞帽与飘雪特效'
+            : activeSiteTheme === 'greenhat'
+              ? '草原藤蔓、头像绿帽与飘叶特效'
+              : '霜晶挂饰、头像冬帽与飘雪特效'),
           h('input', {
             type: 'checkbox',
             checked: fxEnabled,
