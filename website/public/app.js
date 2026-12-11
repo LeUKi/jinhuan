@@ -11407,7 +11407,7 @@ function chatPane(g, { onHead, targetDocument = document, topBarsToggle } = {}) 
     searchEl = h('div', { class: 'cm-search' },
       h('div', { class: 'cms-head' }, icon('search', 'i tiny'), input,
         h('label', { class: 'cms-img' }, onlyImg, '只看图'),
-        h('button', { class: 'cm-x', type: 'button', 'aria-label': '关闭搜索', onclick: close }, icon('close', 'i tiny'))),
+        h('button', { class: 'cm-x', type: 'button', 'aria-label': '关闭搜索', 'data-embed-close': '', onclick: close }, icon('close', 'i tiny'))),
       out)
     el.append(searchEl)
     input.focus()
@@ -11544,14 +11544,19 @@ function chatPane(g, { onHead, targetDocument = document, topBarsToggle } = {}) 
   if(toolItems.length) stage.append(tools)
   let toolsOpen = false
   const toolsOutside = (e) => { if (!tools.contains(e.target)) setToolsOpen(false) }
-  const toolsKey = (e) => { if (e.key === 'Escape') { setToolsOpen(false); toolsBtn.focus() } }
+  // 捕获阶段监听并 preventDefault：客户端的返回键发的 Escape 到不了 document 的冒泡阶段，要靠这两点才知道这里关掉了菜单。
+  // 捕获阶段比别的层都先收到，所以菜单被后开的弹窗、对话框盖住时不处理，先让上面那层关
+  const toolsKey = (e) => {
+    if (e.key !== 'Escape' || tools.closest('[inert]') || tools.ownerDocument.querySelector('dialog:modal')) return
+    e.preventDefault(); setToolsOpen(false); toolsBtn.focus()
+  }
   function setToolsOpen(v) {
     if (v === toolsOpen) return
     toolsOpen = v
     tools.classList.toggle('open', v)
     toolsBtn.setAttribute('aria-expanded', String(v))
     targetDocument[v ? 'addEventListener' : 'removeEventListener']('pointerdown', toolsOutside, true)
-    targetDocument[v ? 'addEventListener' : 'removeEventListener']('keydown', toolsKey)
+    targetDocument[v ? 'addEventListener' : 'removeEventListener']('keydown', toolsKey, true)
   }
   toolsMenu.addEventListener('click', (e) => { if (e.target.closest('button')) setToolsOpen(false) })
   // 收起时把原有的红点（红包袋还有红包、BOT 空间有新动态）挂到「工具」按钮上
@@ -13339,7 +13344,7 @@ function openNotifyMenu(anchor, key, fill) {
   anchor.setAttribute('aria-expanded', 'true')
   POP.cleanup = () => { anchor.classList.remove('open'); anchor.setAttribute('aria-expanded', 'false') }
 }
-const notifyTrigger = (cls, key, fill) => h('button', { class: cls + ' notify-trigger', type: 'button', 'data-pop': key, 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+const notifyTrigger = (cls, key, fill) => h('button', { class: cls + ' notify-trigger', type: 'button', 'data-pop': key, 'data-embed-action': 'notify', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
   onclick: (e) => openNotifyMenu(e.currentTarget, key, fill) })
 const notifyOption = ({ on, busy, iconName, label, hint, onpick }) => h('button', { class: 'notify-opt' + (on ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), disabled: busy, onclick: onpick },
   icon(iconName), h('span', { class: 'notify-opt-text' }, h('b', null, label), h('small', { class: 'muted' }, hint)), on && icon('check', 'i notify-check'))
@@ -13411,7 +13416,7 @@ function chatHead(g, { back, pane } = {}) {
         memberCount(g, (x) => Number.isFinite(x.online) ? `${x.online} 人在线` : '', 'chat-inline-online')),
       memberCount(g, (x) => h('span', null, `${x.members} 人`,
         h('span', { class: 'chat-members-extra' }, `${x.online ? ` · ${x.online} 人在线` : ''}${x.is_default && innerWidth>640 ? ' · 自愿加入' : ''}`)))),
-    pane && h('button', { class: 'btn-icon ghost', title: '搜索聊天记录', 'aria-label': '搜索聊天记录', onclick: () => pane.search() }, icon('search')),
+    pane && h('button', { class: 'btn-icon ghost', title: '搜索聊天记录', 'aria-label': '搜索聊天记录', 'data-embed-action': 'search', onclick: () => pane.search() }, icon('search')),
     h('a', { class: 'btn-icon ghost chat-dm-shortcut', href: '/dm', 'data-link': true, title: '私信', 'aria-label': '私信', 'data-conversation-kind':'dm' }, icon('chat'),dmBadge()),
     pane && !g.abyss && h('button', { class: 'btn-icon ghost', title: '弹出小窗', 'aria-label': '弹出小窗', onclick: () => chatPopout(g) }, icon('popout')),
     g.abyss && h('button',{class:'btn-icon ghost chat-abyss-invite',type:'button',title:'邀请进入地狱修罗','aria-label':'邀请进入地狱修罗',onclick:()=>{
@@ -13419,7 +13424,7 @@ function chatHead(g, { back, pane } = {}) {
       abyssShareDialog(panel,{h,api,groups:CHAT.groups,gid:g.id,toast,close:()=>closeModal()})
     }},icon('link')),
     groupNotifyButton(g),
-    h('button', { class: 'btn btn-ghost sm chat-members', 'aria-label':CHAT.canManage ? '群管理' : '群设置',title:CHAT.canManage ? '群管理：成员、群资料、移出名单、偏好' : '群设置：成员、提醒、图片大小',onclick: () => groupPanel(g) }, icon('gear', 'i tiny'), h('span',{class:'lbl'},CHAT.canManage ? '群管理' : '群设置'),
+    h('button', { class: 'btn btn-ghost sm chat-members', 'data-embed-action': 'members', 'aria-label':CHAT.canManage ? '群管理' : '群设置',title:CHAT.canManage ? '群管理：成员、群资料、移出名单、偏好' : '群设置：成员、提醒、图片大小',onclick: () => groupPanel(g) }, icon('gear', 'i tiny'), h('span',{class:'lbl'},CHAT.canManage ? '群管理' : '群设置'),
       CHAT.canManage && findGroup(g.id)?.reqs > 0 && h('i', { class: 'chat-badge', title: '有人申请加入群聊' }, findGroup(g.id).reqs)))
 }
 
@@ -15258,6 +15263,70 @@ function navigate(path, { replace = false, state } = {}) {
   if (!replace && path === location.pathname + location.search) { S.wallFresh = true; S.bgKey = null }
   history[replace ? 'replaceState' : 'pushState']({ ...state, inApp: true }, '', path)
   route()
+}
+
+// ── 应用内嵌 ──
+// 第三方安卓客户端把本站放进 WebView：标题栏和会话列表是它的原生界面，网页只留消息流和输入区（样式见 chat.css 的 data-jh-embed）。
+// 这里给它几个不依赖类名的入口。只有在它的 WebView 里才有这个对象，浏览器里没有任何变化。约定见 docs/app-embed.md。
+if (window.ReactNativeWebView && /\bJinhuanApp\//.test(navigator.userAgent)) {
+  window.JinhuanEmbed = {
+    version: 1,
+    // 页面内跳到站内地址，不新增历史记录
+    open(path) {
+      if (typeof path !== 'string' || !/^\/(?!\/)/.test(path)) return false
+      navigate(path, { replace: true })
+      return true
+    },
+    // 代点当前会话标题栏上的按钮：search / notify / members
+    act(name) {
+      const el = document.querySelector(`.chat-body [data-embed-action="${CSS.escape(String(name))}"]`)
+      el?.click()
+      return !!el
+    },
+    // 返回键：和按一次 Esc 一样关掉最上面一层；没有可关的返回 false，由客户端自己处理（离开会话等）。
+    // 弹窗走 requestClose，有没发出去的内容会先问，和点 × 一样。
+    dismiss() {
+      // 原生 <dialog>（确认框、站外链接提示）：合成的按键不会让它触发 cancel，替它发一次。
+      // 最上面的不一定是文档里最后一个（最小化的轮盘恢复时会盖住后开的对话框）：先看焦点在哪个里，
+      // 焦点掉到 body 时看屏幕正中是哪个（点在遮罩上也算最上面那个），都不行才按文档顺序取最后一个
+      const dialog = document.activeElement?.closest?.(nativeOverlaySelector)
+        || document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest?.(nativeOverlaySelector)
+        || [...document.querySelectorAll(nativeOverlaySelector)].at(-1)
+      if (dialog) {
+        if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close()
+        return true
+      }
+      // 设置登录密码的提示没有 Esc，返回键当「以后再说」
+      const later = document.querySelector('body > .alp-wrap .later')
+      if (later) { later.click(); return true }
+      if (BOSS) { toggleBoss(); return true }
+      // 自己处理 Esc 的那一层（弹窗上的小确认框、日期面板、搜索框、正在编辑的消息……）：从焦点处发一次 Escape。
+      // 在冒泡到页面全局的 Esc 处理之前截住：那里会把连按两次算成老板键，也没法告诉我们关没关掉东西。
+      const top = topOverlay()
+      const focus = document.activeElement || document.body
+      const target = top?.root.isConnected && !top.root.contains(focus) ? top.root : focus
+      const esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
+      let reached = false
+      const stop = (e) => { if (e === esc) { reached = true; e.stopPropagation() } }
+      document.body.addEventListener('keydown', stop)
+      try { target.dispatchEvent(esc) } finally { document.body.removeEventListener('keydown', stop) }
+      if (!reached || esc.defaultPrevented) return true
+      // 其余和全局 Esc 的顺序一致
+      if (S.viewer) { S.viewer.close(); return true }
+      if (POP) { closePop(); return true }
+      if (S.modal) { requestClose(); return true }
+      if (top?.escape) { top.escape(); return true }
+      if (IM?.thread) { imCloseThread(); return true }
+      if (LD?.comp && !LD.comp.el.hidden) { LD.comp.hide(); return true }
+      // 房间模式下伪装皮肤的聊天栏就是这个会话本身，不在网页里关，交给客户端离开会话
+      if (LD?.chat && document.documentElement.dataset.jhEmbed !== 'room') { ldChatClose(); return true }
+      // 兜底：开着的浮层把关闭按钮标成 data-embed-close（会话里的搜索条），焦点不在里面时也能关
+      const shown = (el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : el.getClientRects().length > 0) && !el.closest('[inert]')
+      const x = [...document.querySelectorAll('[data-embed-close]')].filter(shown).at(-1)
+      if (x) { x.click(); return true }
+      return false
+    },
+  }
 }
 
 function route() {

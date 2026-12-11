@@ -442,10 +442,15 @@ export async function mountPetFloat({ user, api, navigate, toast }) {
     offMenuStore?.()
     offMenuStore = null
     document.removeEventListener('pointerdown', outside, true)
-    document.removeEventListener('keydown', onEsc)
+    document.removeEventListener('keydown', onEsc, true)
   }
   const outside = (e) => { if (menu && !menu.contains(e.target) && !hit.contains(e.target)) closeMenu() }
-  const onEsc = (e) => { if (e.key === 'Escape') { closeMenu(); hit.focus() } }
+  // 捕获阶段监听并 preventDefault：安卓客户端的返回键发的 Escape 到不了 document 的冒泡阶段，要靠这两点才知道这里关掉了菜单。
+  // 捕获阶段比别的层都先收到，所以菜单被后开的弹窗、对话框盖住时不处理，先让上面那层关
+  const onEsc = (e) => {
+    if (e.key !== 'Escape' || menu?.closest('[inert]') || document.querySelector('dialog:modal')) return
+    e.preventDefault(); closeMenu(); hit.focus()
+  }
   function toggleMenu(force) {
     if (menu && !force) return closeMenu()
     closeMenu()
@@ -537,7 +542,7 @@ export async function mountPetFloat({ user, api, navigate, toast }) {
     menu.style.left = left + 'px'
     menu.style.top = top + 'px'
     setTimeout(() => document.addEventListener('pointerdown', outside, true))
-    document.addEventListener('keydown', onEsc)
+    document.addEventListener('keydown', onEsc, true)
     menu.querySelector('button')?.focus({ preventScroll: true })
   }
 
