@@ -1078,34 +1078,7 @@ html:not([data-skin]):not(.bossing)[data-site-theme]:not([data-site-theme-fx="0"
   height: 170px;
   pointer-events: none;
 }
-.st-scene-winter /* 爱是一道光：原谅护眼柔和林间绿光束（极轻不刺眼） */
-.st-greenlight-wrap {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-.st-greenlight-svg {
-  position: absolute;
-  left: -4%;
-  top: 44px;
-  width: 108%;
-  height: 380px;
-  display: block;
-  opacity: .42;
-}
-[data-theme="dark"] .st-greenlight-svg {
-  opacity: .72;
-  mix-blend-mode: screen;
-}
-.st-greenlight-beam-a {
-  animation: st-curtain-sway-a 19s ease-in-out infinite alternate;
-}
-.st-greenlight-beam-b {
-  animation: st-curtain-sway-b 24s ease-in-out infinite alternate;
-}
-
-.st-horizon {
+.st-scene-winter .st-horizon {
   height: 185px;
 }
 .st-horizon svg {
@@ -1440,62 +1413,8 @@ body.lock .st-buddy-btn {
 @media (max-width: 900px) {
   .st-stage,
   .st-buddy-btn { display: none; }
-  /* 爱是一道光：原谅护眼柔和林间绿光束（极轻不刺眼） */
-.st-greenlight-wrap {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-.st-greenlight-svg {
-  position: absolute;
-  left: -4%;
-  top: 44px;
-  width: 108%;
-  height: 380px;
-  display: block;
-  opacity: .42;
-}
-[data-theme="dark"] .st-greenlight-svg {
-  opacity: .72;
-  mix-blend-mode: screen;
-}
-.st-greenlight-beam-a {
-  animation: st-curtain-sway-a 19s ease-in-out infinite alternate;
-}
-.st-greenlight-beam-b {
-  animation: st-curtain-sway-b 24s ease-in-out infinite alternate;
-}
-
-.st-horizon { height: 76px; }
-  .st-scene-winter /* 爱是一道光：原谅护眼柔和林间绿光束（极轻不刺眼） */
-.st-greenlight-wrap {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-.st-greenlight-svg {
-  position: absolute;
-  left: -4%;
-  top: 44px;
-  width: 108%;
-  height: 380px;
-  display: block;
-  opacity: .42;
-}
-[data-theme="dark"] .st-greenlight-svg {
-  opacity: .72;
-  mix-blend-mode: screen;
-}
-.st-greenlight-beam-a {
-  animation: st-curtain-sway-a 19s ease-in-out infinite alternate;
-}
-.st-greenlight-beam-b {
-  animation: st-curtain-sway-b 24s ease-in-out infinite alternate;
-}
-
-.st-horizon { height: 96px; }
+  .st-horizon { height: 76px; }
+  .st-scene-winter .st-horizon { height: 96px; }
 }
 
 @media (max-width: 640px) {
