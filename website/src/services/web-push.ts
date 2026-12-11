@@ -37,20 +37,26 @@ const RECENT=6*3600 // 补推范围
 const SETTLE=15 // 实时路径来不及处理的，定时任务 15 秒后兜底
 const GROUP_GAP=300
 const MERGE_MS=10_000
-const RETRY_DISABLED=6*3600 // 连续失败 3 次停用的设备，6 小时后再试一次
+const RETRY_DISABLED=6*3600 // 连续失败 3 次停用的设备，6 小时后重新启用
 const RETRY_RELAY=300 // 站长信任的自建中继一时连不上（超时、限流、5xx）多半是在重启：停用后 5 分钟就再试
 
-type Device={id:string;user_id:number;session_id:string;endpoint:string;p256dh:string;auth:string;failures:number;scope:number;pushed_at:number;pending_at:number|null;last_message_id:number}
+type Device={id:string;user_id:number;session_id:string;endpoint:string;p256dh:string;auth:string;failures:number;scope:number;pushed_at:number;pending_at:number|null;last_message_id:number;enabled:number;next_check_at:number}
 export type PushPayload={kind:'relevant'|'dm'|'group';body:string;url:string;tag:string;badge:number}
 
 const presenceOf=(env:Env,uid:number)=>env.CHAT_REALTIME?.presence?.of(uid)??null
 // 有页面正在使用：不推到设备（看着那个会话的什么都不需要，其他页面由应用内横幅提醒）。
 const inUse=(env:Env,uid:number)=>!!presenceOf(env,uid)?.active
 
-const DEVICES=`SELECT p.id,p.user_id,p.session_id,p.endpoint,p.p256dh,p.auth,p.failures,p.scope,p.pushed_at,p.pending_at,p.last_message_id
+const DEVICE_ROWS=`SELECT p.id,p.user_id,p.session_id,p.endpoint,p.p256dh,p.auth,p.failures,p.scope,p.pushed_at,p.pending_at,p.last_message_id,p.enabled,p.next_check_at
  FROM web_push_subscriptions p JOIN sessions s ON s.id=p.session_id AND s.user_id=p.user_id JOIN users u ON u.id=p.user_id
- WHERE p.enabled=1 AND s.expires_at>?2 AND u.disabled=0 AND u.kind='user'`
-const devicesOf=async(env:Env,uid:number,t:number)=>(await env.DB.prepare(`${DEVICES} AND p.user_id=?1`).bind(uid,t).all<Device>()).results
+ WHERE s.expires_at>?2 AND u.disabled=0 AND u.kind='user'`
+const DEVICES=`${DEVICE_ROWS} AND p.enabled=1`
+// 用户的可用设备，以及有没有定时任务很快就会重新启用的设备：5 分钟内到点（多半是自建中继在重启）或者已经到点，端点主机也还在白名单里。
+// 没有可用设备时，这种情况消息先不认领，恢复后由定时任务补推。浏览器推送平台停 6 小时的（只有最后 5 分钟算）、主机不在白名单的不等。
+const devicesOf=async(env:Env,uid:number,t:number)=>{
+ const rows=(await env.DB.prepare(`${DEVICE_ROWS} AND p.user_id=?1`).bind(uid,t).all<Device>()).results
+ return {devices:rows.filter(d=>d.enabled),retrying:rows.some(d=>!d.enabled&&d.next_check_at<=t+RETRY_RELAY&&validPushEndpoint(env,d.endpoint))}
+}
 
 // 消息须在当前群成员可见的范围内，包括入群当天、封禁、撤回及 BOT 空间。
 const visibleMessage=()=>`x.deleted=0 AND x.created_at>=cm.joined_at AND x.id>=${CHAT_HISTORY_FLOOR}
@@ -64,22 +70,21 @@ async function deliver(env:Env,device:Device,payload:PushPayload,t:number){
   .bind(device.id,now(),device.user_id,device.session_id,payload.kind==='group'?1:0).first<Device>()
  if(!live||inUse(env,device.user_id))return false
  device=live
- let status=0
- try{
-  if(!validPushEndpoint(env,device.endpoint))status=410
-  else{
-   const ordinary=payload.kind==='group'
-   const details=webpush.generateRequestDetails({endpoint:device.endpoint,keys:{p256dh:device.p256dh,auth:device.auth}},
-    JSON.stringify({...payload,binding:await sha256(device.session_id+device.id)}),
-    {vapidDetails:{subject:'https://52dmeme.com',publicKey:env.PUSH_VAPID_PUBLIC_KEY!,privateKey:env.PUSH_VAPID_PRIVATE_KEY!},
-     TTL:ordinary?GROUP_GAP:RECENT,urgency:ordinary?'normal':'high',contentEncoding:'aes128gcm'})
-   const response=await fetch(details.endpoint,{method:details.method,headers:details.headers,body:details.body as BodyInit,redirect:'manual',signal:AbortSignal.timeout(5000)})
-   status=response.status
-   await response.body?.cancel()
-  }
- }catch{status=0} // No endpoint, keys, message or provider response in logs.
  // 重新绑定到其他会话的设备不受旧任务影响。
  const guard='id=?1 AND session_id=?2'
+ // 端点主机不在白名单了（比如站长暂时没配 PUSH_EXTRA_ENDPOINT_HOSTS）：停用而不删除，主机重新被允许后由定时任务恢复。
+ if(!validPushEndpoint(env,device.endpoint)){await env.DB.prepare(`UPDATE web_push_subscriptions SET enabled=0,next_check_at=?3 WHERE ${guard}`).bind(device.id,device.session_id,t).run();return false}
+ let status=0
+ try{
+  const ordinary=payload.kind==='group'
+  const details=webpush.generateRequestDetails({endpoint:device.endpoint,keys:{p256dh:device.p256dh,auth:device.auth}},
+   JSON.stringify({...payload,binding:await sha256(device.session_id+device.id)}),
+   {vapidDetails:{subject:'https://52dmeme.com',publicKey:env.PUSH_VAPID_PUBLIC_KEY!,privateKey:env.PUSH_VAPID_PRIVATE_KEY!},
+    TTL:ordinary?GROUP_GAP:RECENT,urgency:ordinary?'normal':'high',contentEncoding:'aes128gcm'})
+  const response=await fetch(details.endpoint,{method:details.method,headers:details.headers,body:details.body as BodyInit,redirect:'manual',signal:AbortSignal.timeout(5000)})
+  status=response.status
+  await response.body?.cancel()
+ }catch{status=0} // No endpoint, keys, message or provider response in logs.
  if(status>=200&&status<300){
   if(device.failures)await env.DB.prepare(`UPDATE web_push_subscriptions SET failures=0 WHERE ${guard}`).bind(device.id,device.session_id).run()
   return true
@@ -136,14 +141,16 @@ async function pool<T>(items:T[],size:number,run:(item:T)=>Promise<unknown>){
 
 const userKinds=async(db:D1Database,uid:number)=>relevanceKinds(await db.prepare('SELECT notif_prefs FROM users WHERE id=?').bind(uid).first<{notif_prefs:string|null}>()??{})
 
-// 认领这个群里还没看过、也没推过的「和我有关」，符合条件的合并成一条推出去。认领即记为推过，没有设备的也不再重复检查。
+// 认领这个群里还没看过、也没推过的「和我有关」，符合条件的合并成一条推出去。认领即记为推过，没有设备的也不再重复检查；设备很快就会重试的先不认领。
 async function pushRelevantGroup(env:Env,uid:number,gid:number){
  const t=now()
  if(inUse(env,uid))return
+ const {devices,retrying}=await devicesOf(env,uid,t)
+ if(!devices.length&&retrying)return
  const claimed=(await env.DB.prepare(`UPDATE chat_relevance SET pushed_at=?3
   WHERE user_id=?1 AND group_id=?2 AND seen_at IS NULL AND pushed_at IS NULL AND created_at>?4 RETURNING message_id,kind`)
   .bind(uid,gid,t,t-RECENT).all<{message_id:number;kind:RelevanceKind}>()).results
- if(!claimed.length)return
+ if(!claimed.length||!devices.length)return
  const kinds=await userKinds(env.DB,uid)
  const level=(await env.DB.prepare('SELECT notify_level FROM chat_members WHERE group_id=? AND user_id=?').bind(gid,uid).first<{notify_level:number}>())?.notify_level
  if(level===undefined||level>=2)return
@@ -153,8 +160,6 @@ async function pushRelevantGroup(env:Env,uid:number,gid:number){
   .bind(JSON.stringify(wanted.map(r=>r.message_id)),uid,gid).all<{id:number}>()).results.map(r=>r.id))
  const items=wanted.filter(r=>visible.has(r.message_id)).sort((a,b)=>a.message_id-b.message_id)
  if(!items.length)return
- const devices=await devicesOf(env,uid,t)
- if(!devices.length)return
  const first=items[0]
  let delivered=false
  try{
@@ -169,7 +174,7 @@ async function pushRelevantGroup(env:Env,uid:number,gid:number){
 type Thread={id:number;user_low:number;user_high:number;last_message_id:number;sender:number|null;push_low:number;push_high:number}
 const side=(thread:Thread,uid:number)=>thread.user_low===uid?'low':'high'
 
-// 私信：认领这个会话里还没推过的未读（推送位置记到最后一条），合并成一条。
+// 私信：认领这个会话里还没推过的未读（推送位置记到最后一条），合并成一条。设备很快就会重试的先不推进推送位置。
 async function pushDmThread(env:Env,uid:number,tid:number){
  const t=now()
  if(inUse(env,uid))return
@@ -180,7 +185,8 @@ async function pushDmThread(env:Env,uid:number,tid:number){
   WHERE d.id=?1 AND d.mute_${s}=0 AND m.sender_id<>?2 AND m.id>MAX(d.read_${s},d.push_${s}) AND m.created_at>?3`)
   .bind(tid,uid,t-RECENT).first<{n:number;last:number}>()
  if(!unread?.n)return
- const devices=await devicesOf(env,uid,t)
+ const {devices,retrying}=await devicesOf(env,uid,t)
+ if(!devices.length&&retrying)return
  const claim=await env.DB.prepare(`UPDATE dm_threads SET push_${s}=?2 WHERE id=?1 AND push_${s}=?3 AND read_${s}<?2 AND mute_${s}=0 RETURNING id`)
   .bind(tid,unread.last,previous).first()
  if(!claim||!devices.length)return
@@ -259,8 +265,9 @@ export async function chatPushAway(env:Env,uid:number){
 export async function runWebPush(env:Env,t:number){
  if(!pushConfigured(env))return {relevant:0,dm:0,group:0}
  const db=env.DB
- // 连续失败停用的设备到点再试；再失败会重新停用。
- await db.prepare('UPDATE web_push_subscriptions SET enabled=1 WHERE enabled=0 AND failures>=3 AND next_check_at<=?').bind(t).run()
+ // 停用的设备到点后重新启用，失败次数从头计。端点主机仍不在白名单的不启用；因主机不在白名单而停用的随时到点，站长重新允许后下一分钟就恢复。
+ const off=(await db.prepare('SELECT p.id,p.endpoint FROM web_push_subscriptions p JOIN sessions s ON s.id=p.session_id WHERE p.enabled=0 AND p.next_check_at<=?1 AND s.expires_at>?1').bind(t).all<{id:string;endpoint:string}>()).results.filter(d=>validPushEndpoint(env,d.endpoint))
+ if(off.length)await db.prepare('UPDATE web_push_subscriptions SET enabled=1,failures=0 WHERE enabled=0 AND next_check_at<=?2 AND id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(off.map(d=>d.id)),t).run()
  const [relevant,threads,pending]=await Promise.all([
   db.prepare(`SELECT DISTINCT user_id,group_id FROM chat_relevance INDEXED BY idx_chat_relevance_push
    WHERE seen_at IS NULL AND pushed_at IS NULL AND created_at>?1 AND created_at<=?2 ORDER BY created_at DESC LIMIT 500`).bind(t-RECENT,t-SETTLE).all<{user_id:number;group_id:number}>(),

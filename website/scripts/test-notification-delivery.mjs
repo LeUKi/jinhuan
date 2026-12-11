@@ -182,7 +182,7 @@ await test('badge excludes expired anonymous mentions for an ordinary member, in
 })
 
 const RELAY = 'https://push.example.org/up'
-await test('a relay host the operator listed receives pushes; an unlisted one is dropped as gone', async t => {
+await test('a relay host the operator listed receives pushes; an unlisted one is disabled, not dropped', async t => {
   const trusted = fixture(t, { PUSH_EXTRA_ENDPOINT_HOSTS: 'push.example.org' })
   let recipient = trusted.user(), sender = trusted.user(), d = trusted.device(recipient, RELAY)
   let tid = trusted.thread(recipient, sender)
@@ -195,7 +195,7 @@ await test('a relay host the operator listed receives pushes; an unlisted one is
   tid = plain.thread(recipient, sender)
   await pushDm(plain.env, tid, plain.dm(tid, sender))
   assert.deepEqual(plain.received(), [])
-  assert.equal(plain.row('SELECT 1 AS ok FROM web_push_subscriptions WHERE id=?', d.id), undefined)
+  assert.equal(plain.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id).enabled, 0)
 })
 
 await test('a briefly unreachable relay is re-checked after minutes; a browser push platform still waits hours', async t => {
@@ -208,10 +208,10 @@ await test('a briefly unreachable relay is re-checked after minutes; a browser p
     assert.equal(f.received().length, 3)
     const off = f.row('SELECT enabled,failures,next_check_at FROM web_push_subscriptions WHERE id=?', d.id)
     assert.deepEqual([off.enabled, off.failures, off.next_check_at - f.time()], [0, 3, wait])
-    // 到点之前不碰它，到点后恢复
-    f.setStatus(201); f.advance(wait - 1); await f.tick()
+    // 到点之前不碰它，到点后恢复（两次 tick 隔开 10 秒以上，不落进同一个合并窗口）
+    f.setStatus(201); f.advance(wait - 11); await f.tick()
     assert.equal(f.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id).enabled, 0)
-    f.advance(1); await f.tick()
+    f.advance(11); await f.tick()
     assert.equal(f.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id).enabled, 1)
   }
 })
@@ -224,4 +224,125 @@ await test('a relay that answers 4xx is treated like any other broken subscripti
   for (let strike = 2; strike <= 3; strike++) { f.advance(301); await f.tick() }
   const off = f.row('SELECT enabled,next_check_at FROM web_push_subscriptions WHERE id=?', d.id)
   assert.deepEqual([off.enabled, off.next_check_at - f.time()], [0, 6 * 3600])
+})
+
+await test('a re-enabled device counts failures from zero, so one more failure does not stop it again', async t => {
+  const f = fixture(t, { PUSH_EXTRA_ENDPOINT_HOSTS: 'push.example.org' })
+  const recipient = f.user(), sender = f.user(), d = f.device(recipient, RELAY), tid = f.thread(recipient, sender)
+  const state = () => Object.values(f.row('SELECT enabled,failures FROM web_push_subscriptions WHERE id=?', d.id))
+  f.setStatus(503)
+  await pushDm(f.env, tid, f.dm(tid, sender))
+  for (let strike = 2; strike <= 3; strike++) { f.advance(301); await f.tick() }
+  assert.equal(f.received().length, 3)
+  assert.deepEqual(state(), [0, 3])
+  // 中继刚起来还不稳：重新启用后又失败一次，只记一次，不会马上再停用
+  f.advance(300); await f.tick()
+  assert.equal(f.received().length, 1)
+  assert.deepEqual(state(), [1, 1])
+  f.setStatus(201); f.advance(301); await f.tick()
+  assert.deepEqual(f.received().map(r => [r.uid, r.kind]), [[recipient, 'dm']])
+  assert.deepEqual(state(), [1, 0])
+})
+
+function pausedFixture(t, kind, base, pause) {
+  const f = fixture(t, { PUSH_EXTRA_ENDPOINT_HOSTS: 'push.example.org' })
+  const recipient = f.user(), sender = f.user(), d = f.device(recipient, base)
+  const tid = kind === 'dm' ? f.thread(recipient, sender) : null
+  f.group(8, [recipient, sender])
+  // 设备连续失败 3 次后停用，到点再试
+  f.run('UPDATE web_push_subscriptions SET enabled=0,failures=3,next_check_at=? WHERE id=?', f.time() + pause, d.id)
+  const send = async () => {
+    const mid = tid ? f.dm(tid, sender) : f.message(8, sender)
+    if (tid) await pushDm(f.env, tid, mid)
+    else { f.relevant(8, mid, recipient); await pushChatMessage(f.env, mid) }
+    return mid
+  }
+  const claimed = mid => tid ? f.row('SELECT push_low FROM dm_threads WHERE id=?', tid).push_low >= mid
+    : f.row('SELECT pushed_at FROM chat_relevance WHERE message_id=? AND user_id=?', mid, recipient).pushed_at !== null
+  return { f, d, tid, recipient, send, claimed }
+}
+
+for (const kind of ['relevant', 'dm']) {
+  await test('a mention or DM waits for a relay that is about to be retried, until the tick that re-enables it: ' + kind, async t => {
+    const { f, d, recipient, send, claimed } = pausedFixture(t, kind, RELAY, 300)
+    const first = await send()
+    f.advance(60); await f.tick()
+    assert.deepEqual(f.received(), [])
+    assert.ok(!claimed(first))
+    // 已经到点，定时任务还没跑到推送这一步：这时来的消息也等着，不会把前面压着的一起认领掉
+    f.advance(240)
+    const second = await send()
+    assert.ok(!claimed(first) && !claimed(second))
+    f.advance(20); await f.tick()
+    assert.equal(f.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id).enabled, 1)
+    assert.deepEqual(f.received().map(r => [r.uid, r.kind]), [[recipient, kind]])
+    assert.ok(claimed(first) && claimed(second))
+    f.advance(60); await f.tick()
+    assert.deepEqual(f.received(), [])
+  })
+
+  await test('a mention or DM keeps waiting when the cron is minutes late to re-enable a relay: ' + kind, async t => {
+    const { f, d, recipient, send, claimed } = pausedFixture(t, kind, RELAY, 300)
+    const first = await send()
+    // 到点后定时任务迟迟没跑到推送（被跳过，或者前面的任务拖了几分钟），这时又来一条
+    f.advance(300 + 180)
+    const second = await send()
+    assert.ok(!claimed(first) && !claimed(second))
+    f.advance(20); await f.tick()
+    assert.equal(f.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id).enabled, 1)
+    assert.deepEqual(f.received().map(r => [r.uid, r.kind]), [[recipient, kind]])
+    assert.ok(claimed(first) && claimed(second))
+  })
+
+  await test('a six-hour pause of a browser push platform does not hold mentions or DMs: ' + kind, async t => {
+    const { f, send, claimed } = pausedFixture(t, kind, 'https://fcm.googleapis.com/fcm/send/', 6 * 3600)
+    assert.ok(claimed(await send()))
+    assert.deepEqual(f.received(), [])
+  })
+}
+
+await test('a paused relay taken off the list stops holding DMs at once', async t => {
+  const { f, d, tid, send, claimed } = pausedFixture(t, 'dm', RELAY, 300)
+  const mid = await send()
+  assert.ok(!claimed(mid))
+  // 停用期间站长撤掉了这个中继：定时任务不会再启用它，压着的私信下一分钟就认领，不再等
+  delete f.env.PUSH_EXTRA_ENDPOINT_HOSTS
+  f.advance(60); await f.tick()
+  assert.equal(f.row('SELECT push_low FROM dm_threads WHERE id=?', tid).push_low, mid)
+  f.advance(240); await f.tick()
+  assert.equal(f.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id).enabled, 0)
+  assert.deepEqual(f.received(), [])
+})
+
+await test('a device whose relay host is no longer listed stays disabled until the host is listed again', async t => {
+  const f = fixture(t, { PUSH_EXTRA_ENDPOINT_HOSTS: 'push.example.org' })
+  const recipient = f.user(), sender = f.user(), d = f.device(recipient, RELAY), tid = f.thread(recipient, sender)
+  const enabled = () => f.row('SELECT enabled FROM web_push_subscriptions WHERE id=?', d.id)?.enabled
+  // 站长暂时撤掉了这个中继：不发请求，只停用；定时任务不会重新启用它，也不会绕过白名单去推
+  delete f.env.PUSH_EXTRA_ENDPOINT_HOSTS
+  const missed = f.dm(tid, sender)
+  await pushDm(f.env, tid, missed)
+  assert.equal(enabled(), 0)
+  // 这不算很快会重试：下一分钟照旧认领，恢复后不补推
+  f.advance(60); await f.tick()
+  assert.equal(f.row('SELECT push_low FROM dm_threads WHERE id=?', tid).push_low, missed)
+  for (let i = 0; i < 3; i++) { f.advance(301); await f.tick() }
+  assert.equal(enabled(), 0)
+  assert.deepEqual(f.received(), [])
+  // 主机重新被允许：定时任务启用它之前来的私信也等着，下一分钟恢复时推出
+  f.env.PUSH_EXTRA_ENDPOINT_HOSTS = 'push.example.org'
+  f.advance(60)
+  const back = f.dm(tid, sender)
+  await pushDm(f.env, tid, back)
+  assert.deepEqual(f.received(), [])
+  assert.equal(f.row('SELECT push_low FROM dm_threads WHERE id=?', tid).push_low, missed)
+  f.advance(20); await f.tick()
+  assert.equal(enabled(), 1)
+  assert.deepEqual(f.received().map(r => [r.uid, r.kind]), [[recipient, 'dm']])
+  assert.equal(f.row('SELECT push_low FROM dm_threads WHERE id=?', tid).push_low, back)
+  // 推送平台说订阅已经没了（404 / 410）照旧删除
+  f.setStatus(410); f.advance(11)
+  await pushDm(f.env, tid, f.dm(tid, sender))
+  assert.equal(f.received().length, 1)
+  assert.equal(enabled(), undefined)
 })
