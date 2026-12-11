@@ -21,7 +21,7 @@
       document.documentElement.dataset.themeMode = t
       document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t
       var st = localStorage.getItem('siteTheme')
-      if (st !== 'winter' && st !== 'christmas') st = ''
+      if (st !== 'winter' && st !== 'christmas' && st !== 'greenhat') st = ''
       if (st) document.documentElement.dataset.siteTheme = st
       if (localStorage.getItem('siteThemeFx') === '0') document.documentElement.dataset.siteThemeFx = '0'
       // 伪装：首屏就换好标题和图标，别闪出原样
@@ -37,7 +37,7 @@
           l.setAttribute('type', 'image/svg+xml')
         })
       }
-      var mcMap = { '': ['#F7F6F0', '#14261F'], winter: ['#EEF4FA', '#1B2230'], christmas: ['#FAF5EE', '#121E18'] }
+      var mcMap = { '': ['#F7F6F0', '#14261F'], winter: ['#EEF4FA', '#1B2230'], christmas: ['#FAF5EE', '#121E18'], greenhat: ['#E4F2E6', '#0F1C15'] }
       var mc = (cover ? mcMap[''] : (mcMap[st] || mcMap['']))[document.documentElement.dataset.theme === 'dark' ? 1 : 0]
       document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = mc })
       try {
@@ -48,7 +48,7 @@
   </script>
   <link rel="stylesheet" href="/style.css?v=a3701729" />
   <link rel="stylesheet" href="/skin.css?v=472f7fbf" />
-  <link rel="stylesheet" href="/site-themes.css?v=20261209j" />
+  <link rel="stylesheet" href="/site-themes.css?v=20261211a" />
   <link rel="stylesheet" href="/chat.css?v=3004ee8b" />
   <link rel="stylesheet" href="/chat-abyss.css?v=1" />
   <link rel="stylesheet" href="/official-titles.css?v=472f7fbf" />
