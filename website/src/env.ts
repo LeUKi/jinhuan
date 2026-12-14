@@ -16,6 +16,7 @@ export interface Env {
   PUSH_VAPID_PUBLIC_KEY?: string
   PUSH_VAPID_PRIVATE_KEY?: string
   PUSH_EXTRA_ENDPOINT_HOSTS?: string // 另外信任的推送中继主机名，逗号分隔，精确匹配；不填只认浏览器厂商的推送平台
+  LOCKER_URL?: string // 寄存柜（临时文件寄存）的地址，如 https://drop.example.com；不填不显示入口
   BUCKET: R2Bucket
   ASSETS: Fetcher
   PUBLIC_LINK_FETCH?: (href:string,signal:AbortSignal,kind?:'image')=>Promise<Response>

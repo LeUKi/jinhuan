@@ -59,6 +59,8 @@ OAUTH_ISSUER = "https://52dmeme.com"
 # RATE_LIMIT = "on"
 # 允许代理的外链图域名（历史图兜底用，只走边缘缓存，不落存储）
 EXT_HOSTS = "linux.do,ldstatic.com"
+# 寄存柜（临时文件寄存，接的是「用尽欢账号登录」）的地址，如 https://drop.example.com；留空不显示入口
+LOCKER_URL = ""
 
 # 机密：npx wrangler secret put LINUXDO_CLIENT_SECRET
 

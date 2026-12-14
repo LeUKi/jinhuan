@@ -10301,6 +10301,11 @@ var jinhuanPublicUpdates = (() => {
 // 独立的社区更新页 2026-11-26 下线（导航入口已换成「斗」）；数据接口保留给社区共建 → 更新记录读取
 app.get("/api/community-updates", () => jinhuanPublicUpdates.readSiteUpdates());
 for (const p of ["/community-updates.html", "/community-updates.js", "/community-updates.css"]) app.get(p, (c) => c.text("页面不存在", 404));
+// 寄存柜入口：只认不带路径的 https 地址，不合格当没配
+var lockerUrl = (env) => {
+	const v = String(env.LOCKER_URL ?? "").trim().replace(/\/+$/, "");
+	return /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(v) ? v : null;
+};
 app.get("/api/me", async (c) => {
 	const u = c.get("user");
 	const [limits, badges, officialTitles, linuxdo, unlocks, farmSave] = u ? await Promise.all([
@@ -10321,6 +10326,7 @@ app.get("/api/me", async (c) => {
 	if (u) settleLater(c);
 	return c.json({
 		community_hub_sync: true,
+		locker_url: lockerUrl(c.env),
 		limits,
 		official_titles: OFFICIAL_TITLES,
 		guess_rewards: GUESS_REWARDS,

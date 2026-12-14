@@ -131,6 +131,7 @@ const ICON = {
   dice: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01" stroke-width="3" stroke-linecap="round"/></svg>',
   dislike: '<svg viewBox="0 0 24 24"><path d="M12 20.3s-7.8-4.7-7.8-10.5A4.4 4.4 0 0 1 12 7.1a4.4 4.4 0 0 1 7.8 2.7c0 5.8-7.8 10.5-7.8 10.5Z"/><path d="m12.4 7.4-1.9 4.1 2.8 1.5-1.6 3.8"/></svg>',
   randomDice: '<svg viewBox="0 0 24 24" aria-hidden="true"><image href="/assets/random-dice-20261028.png" x="0" y="0" width="24" height="24"/></svg>',
+  locker: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 12h14M10 7.5h4M10 16.5h4"/></svg>',
  music:'<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/></svg>',
   sprout: '<svg viewBox="0 0 24 24"><path d="M12 21V11M12 13C4 14 3 8 3 5c6-1 9 3 9 8ZM12 10c0-6 4-8 9-7 0 6-3 9-9 9M6 21h12"/></svg>',
   swap: '<svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>',
@@ -2905,6 +2906,7 @@ function renderDetail(panel, meme) {
 function renderActions() {
   const nav = document.getElementById('actions')
   document.querySelectorAll('[data-nav="series"], [data-nav="road"], [data-nav="bottles"], [data-nav="autumn"], [data-nav="draw"]').forEach((el) => { el.hidden = !S.me; el.style.display = S.me ? '' : 'none' })
+  document.querySelectorAll('[data-nav="locker"]').forEach((el) => { const on = !!(S.me && S.lockerUrl); el.hidden = !on; el.style.display = on ? '' : 'none'; if (on) el.href = S.lockerUrl })
   const mode = themeMode(), themeLabel = '主题：' + THEME_LABELS[mode] + '；点击切换'
   const themeBtn = h('button', { class: 'btn-icon theme-btn', title: themeLabel, 'aria-label': themeLabel, onclick: toggleTheme },
     icon(THEME_ICONS[mode]))
@@ -2971,6 +2973,7 @@ function mobileMore(anchor) {
       toast(compact ? '已收起底部导航，可点顶栏页名切换页面' : '已显示底部导航')
     }),
     item('设置','gear',()=>meSettings()),
+    S.me && S.lockerUrl && !document.documentElement.hasAttribute('data-newbie') && h('a',{class:'mobile-more-item',href:S.lockerUrl,target:'_blank',rel:'noopener',onclick:()=>closePop()},icon('locker'),'寄存柜'),
     h('a',{class:'mobile-more-item',href:'/me','data-link':''},icon('contacts'),'我的主页')),{key:'mobilemore',align:'right',cls:'sheet'})
 }
 
@@ -16610,6 +16613,7 @@ async function bootApplication() {
     if(!S.me){location.replace('/');return}
     chatRealtime.syncUser()
     S.communityHubSync = me.community_hub_sync === true
+    S.lockerUrl = me.locker_url || null
     // 注册不满 30 天：只显示图廊、群聊、鱼鱼谷（服务端同样限制）
     document.documentElement.toggleAttribute('data-newbie', !!me.newbie)
     if (S.me) {
