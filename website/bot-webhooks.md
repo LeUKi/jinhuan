@@ -4,7 +4,7 @@
 
 登记时每行填写一个命令及其描述，例如 `/status 查询服务状态`。同群命令名唯一，命令大小写等同。群里发送 `/help` 可查看已启用的命令和描述。群管可以在群机器人设置中填写站内帖子链接，群里发送 `/doc` 即可打开该帖。
 
-已有数据库需依次应用未执行的迁移，包括 `migrations/0222_unified_chat_bots.sql` 和 `migrations/0223_chat_bot_conversation_limits.sql`。新库通过 `schema.sql` 初始化。启用回调时，配置随机签名密钥 `CHAT_BOT_WEBHOOK_KEY` 和站点允许的回调地址。回调必须直接接收 POST，重定向会视为投递失败。
+已有数据库需依次应用未执行的迁移，包括 `migrations/0222_unified_chat_bots.sql`、`migrations/0223_chat_bot_conversation_limits.sql` 和 `migrations/0280_chat_bot_media_origin.sql`。新库通过 `schema.sql` 初始化。启用回调时，配置随机签名密钥 `CHAT_BOT_WEBHOOK_KEY` 和站点允许的回调地址。回调必须直接接收 POST，重定向会视为投递失败。
 
 ## 推送到群聊
 
@@ -47,7 +47,13 @@ curl "$UPLOAD_URL" \
 
 ## 接收和回复指令
 
-群成员发出 `/status api` 时，尽欢向该命令的回调发送 `type` 为 `chat.command` 的 JSON。其他字段有 `event_id`、`installation_id`、`group_id`、`message_id`、`bot_username`、`sender_id`、`sender_username`、`command`、`args` 和 `created_at`。已有的 `@bot_… /status api` 形式也可以使用。
+群成员发出 `/status api` 时，尽欢向该命令的回调发送 `type` 为 `chat.command` 的 JSON。其他字段有 `event_id`、`installation_id`、`group_id`、`message_id`、`bot_username`、`sender_id`、`sender_username`、`command`、`args` 和 `created_at`。已有的 `@bot_… /status api` 形式也可以使用。命令名须写在第一行；`args` 可以从同一行或下一行开始，换行使用 `\n`，首尾空白会被去掉。指令正文最多 2000 字符，包含命令名、显式地址（如有）和分隔空白，因此参数的可用长度随前缀变化；超过正文上限的指令不会投递。
+
+命令消息有附件时，回调另带 `media` 数组；无附件时不含该字段。应用迁移 `0280` 前已排队的旧事件也不会带 `media`。每项包括：
+
+- `url`：站点 `/img/...` 的绝对地址，指向附件本身（视频和实况不是封面）。该地址不带签名，仍受站点访问控制；私有资源可能需要登录，机器人可能无法获取。
+- `kind`：普通图片 `image`、视频 `video`（`v`）、实况照片 `live`（`l`）、GIF `gif`（`g`）、文件 `file`（`f`）。
+- `w`、`h`：宽、高，单位为像素；没有尺寸信息时为 `null`。
 
 想接入对话时，给自己的回调登记「聊天身份名」。每群可以有多个身份。群友发送 `@机器人 你好` 或 `/chat 你好` 时，选中的回调收到同样的 `type: "chat.command"`，其中 `command: "chat"`、`args: "你好"`，并附上 `chat_name` 和 `conversation_id`。接收端以 `conversation_id` 保存上下文。重新选择身份会签发新的会话编号。
 
