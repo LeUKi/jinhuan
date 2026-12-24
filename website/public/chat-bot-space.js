@@ -5,7 +5,7 @@ const POLL_MS = 4000, PEEK_MS = 60000
 const clock = (s) => new Date(s * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
 // live()：群聊 WebSocket 连着时为真。连着时新 BOT 消息靠推送的 bot_space 计数触发 signal()，不再定时请求；断开时才按间隔轮询兜底
-export function createBotSpace({ pane, chat, scroller, opener, group, me, h, icon, api, toast, confirm, render, onJump, live = () => false }) {
+export function createBotSpace({ pane, chat, scroller, opener, group, me, h, icon, api, toast, confirm, registerView, attachSlot, acceptImages, render, onJump, live = () => false }) {
   const doc = pane.ownerDocument, win = doc.defaultView
   const seenKey = `botSpaceSeen:${me?.id || 0}:${group.id}`
   const readSeen = () => { try { return Number(win.localStorage.getItem(seenKey)) || 0 } catch { return 0 } }
@@ -30,6 +30,8 @@ export function createBotSpace({ pane, chat, scroller, opener, group, me, h, ico
   const input = h('textarea', { class: 'input bs-input', rows: 2, maxlength: 2000, 'aria-label': '在「人生得意需尽欢」发言',
     placeholder: '和机器人说点什么，或输入 /help 查看指令',
     onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } } })
+  const att = me ? attachSlot('chat') : null
+  const attachButton = att && h('button', { class: 'btn btn-ghost sm', type: 'button', title: '发图片 / 视频', 'aria-label': '发图片 / 视频', onclick: () => att.pick() }, icon('image'))
   const sendButton = h('button', { class: 'btn btn-primary sm', type: 'submit' }, '发送')
   const help = h('button', { type: 'button', class: 'bs-help', title: '填入 /help，发送后查看本群指令',
     onclick: () => {
@@ -38,7 +40,9 @@ export function createBotSpace({ pane, chat, scroller, opener, group, me, h, ico
       input.focus({ preventScroll: true })
     } }, '/help')
   input.addEventListener('input', () => { help.hidden = !!input.value.trim() })
-  const compose = me ? h('form', { class: 'bs-compose', onsubmit: (e) => { e.preventDefault(); send() } }, replyChip, input, h('div', { class: 'bs-send-row' }, help, status, sendButton)) : status
+  const compose = att ? h('form', { class: 'bs-compose', onsubmit: (e) => { e.preventDefault(); send() } },
+    replyChip, att.el, att.input, input, h('div', { class: 'bs-send-row' }, attachButton, help, status, sendButton)) : status
+  if (att) acceptImages(compose, input, { add: (files) => { if (!att.input.disabled) att.add(files) } })
   const body = h('div', { class: 'gr-current bs-body' }, h('div', { class: 'bs-actions' }, h('span', { class: 'muted bs-hint' }, '机器人消息不计入群聊未读'), h('span', { class: 'grow' }), manageButton), manage, feed, compose)
   const panel = h('section', { class: 'gr-panel bs-panel', hidden: true, 'aria-label': '人生得意需尽欢',
     onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); close(true) } } },
@@ -161,17 +165,30 @@ export function createBotSpace({ pane, chat, scroller, opener, group, me, h, ico
     if (reply) input.focus({ preventScroll: true })
   }
   async function send(text) {
-    const value = (text ?? input.value).trim()
-    if (!value || sendButton.disabled) return
+    const fromCompose = text === undefined
+    const draft = text ?? input.value
+    const value = draft.trim()
+    const tray = fromCompose && att?.items.length ? att : null
+    if (dead || sendButton.disabled || (!value && !tray)) return
+    if (tray?.busy()) { status.textContent = '附件正在上传，请稍等…'; return }
+    const replying = fromCompose ? reply : null
     sendButton.disabled = true; status.textContent = '正在发送…'
+    if (tray) tray.el.inert = tray.input.disabled = attachButton.disabled = true
     try {
-      const d = await api(`/chat/groups/${group.id}/messages`, { method: 'POST', body: { body: value, bot_space: true, ...(reply && text === undefined ? { reply_to: reply.id } : {}) } })
+      const media = tray ? await tray.media() : undefined
       if (dead) return
-      if (text === undefined) { input.value = ''; help.hidden = false; setReply(null) }
+      const d = await api(`/chat/groups/${group.id}/messages`, { method: 'POST', body: { body: value, bot_space: true, media, reply_to: replying?.id } })
+      if (dead) return
+      tray?.clear()
+      if (fromCompose && input.value === draft) { input.value = ''; help.hidden = false }
+      if (fromCompose && reply === replying) setReply(null)
       status.textContent = ''
       if (d.message) { take({ items: [d.message], can_manage: canManage }); toBottom() }
       poll()
-    } catch (e) { if (!dead) status.textContent = e.message } finally { sendButton.disabled = false }
+    } catch (e) { if (!dead) status.textContent = e.message } finally {
+      if (tray) tray.el.inert = tray.input.disabled = attachButton.disabled = false
+      sendButton.disabled = false
+    }
   }
   function atUser(name) {
     const before = input.value.slice(0, input.selectionStart ?? input.value.length)
@@ -248,11 +265,13 @@ export function createBotSpace({ pane, chat, scroller, opener, group, me, h, ico
   function destroy() {
     dead = true; opened = false; win.clearTimeout(timer); win.clearTimeout(peekTimer); observer.disconnect()
     doc.removeEventListener('visibilitychange', onVisible)
+    att?.clear()
     panel.remove(); gutter.remove()
   }
   // 实时连接告诉我们有 BOT 消息时立刻拉一次（没有实时连接时靠轮询）
   function signal() { if (opened) poll(); else peek() }
   const api_ = { open, close, destroy, signal, send, atUser, setReply, jumpTo, refresh: reload, items: () => [...items.values()], get opened() { return opened }, onRouting: null }
+  registerView(list, api_)
   peek()
   return api_
 }
