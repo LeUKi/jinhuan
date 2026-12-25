@@ -6,15 +6,15 @@ import { standard } from './chat-duel-standard.js'
 export const { names, deck, color } = standard
 export const help = {
   wugu: '按座次依次从亮出的牌中挑选一张。',
-  lebu: '放入对方判定区，回合开始时判定，非红桃跳过出牌。',
-  shandian: '放入自己判定区。黑桃 2 至 9 受到 3 点伤害，否则传给下家。',
+  lebu: '贴在对方面前。轮到他时翻一张牌，不是红桃，这回合就不能出牌。',
+  shandian: '贴在自己面前。每次轮到谁就翻一张牌，黑桃 2 至 9 受 3 点伤害，否则传给下家。',
   chitu: '进攻坐骑 · 你到其他人的距离减一。',
   dawan: '进攻坐骑 · 你到其他人的距离减一。',
   zixin: '进攻坐骑 · 你到其他人的距离减一。',
   jueying: '防御坐骑 · 其他人到你的距离加一。',
   dilu: '防御坐骑 · 其他人到你的距离加一。',
   zhuahuang: '防御坐骑 · 其他人到你的距离加一。',
-  bingliang: '放入对方判定区，回合开始时判定，非梅花跳过摸牌。',
+  bingliang: '贴在身边一个人面前。轮到他时翻一张牌，不是梅花，这回合就不能摸牌。',
   cixiong: '武器 · 攻击范围 2。杀异性目标时，其弃一张手牌，否则你摸一张。',
   qinglong: '武器 · 攻击范围 3。杀被闪后可再出一张杀。',
   zhangba: '武器 · 攻击范围 3。可将两张手牌当杀使用或打出。',
@@ -22,28 +22,28 @@ export const help = {
   fangtian: '武器 · 攻击范围 4。若此杀使用了全部手牌，可额外指定至多两名目标。',
   qilin: '武器 · 攻击范围 5。杀造成伤害时可弃置目标一张坐骑。',
   hanbing: '武器 · 攻击范围 2。杀造成伤害时可改为弃置目标两张牌。',
-  jiedao: '令一名有武器的角色对另一名其攻击范围内的角色出杀，否则你获得其武器。',
+  jiedao: '让一个有武器的人对你指定的人出杀，他不出，武器就归你。',
   muniu: '宝物 · 出牌阶段限一次，将一张手牌扣于木牛下，然后可将木牛移动给其他角色。木牛下的牌可当手牌使用或打出。',
   jiu: '每回合限一次，本回合下一张杀伤害 +1。濒死时可当桃自救。',
-  huogong: '目标展示一张手牌，你可弃同花色手牌，对其造成 1 点火焰伤害。',
-  tiesuo: '横置或解除横置至多两名角色，属性伤害会在横置的角色间传导。可重铸。',
+  huogong: '对方亮出一张手牌，你弃一张同花色的手牌，就能让他受 1 点火焰伤害。',
+  tiesuo: '给至多两个人连上锁链，已经连着的就解开。连着的人里有一个受到火焰或雷电伤害，其他人跟着受伤。也可以重铸，弃掉它换一张牌。',
   guding: '武器 · 攻击范围 2。杀无手牌角色时伤害 +1。',
   zhuque: '武器 · 攻击范围 4。普通杀可改为火杀。',
   tengjia: '防具 · 南蛮、万箭和普通杀无效，火焰伤害 +1。',
   baiyin: '防具 · 伤害大于 1 时改为 1 点。失去后回复 1 点体力。',
   hualiu: '防御坐骑 · 其他人到你的距离加一。',
-  huosha: '火杀 · 造成火焰伤害，可传导给横置角色。',
-  leisha: '雷杀 · 造成雷电伤害，可传导给横置角色。',
+  huosha: '和杀一样，造成的是火焰伤害，会顺着铁索传开。',
+  leisha: '和杀一样，造成的是雷电伤害，会顺着铁索传开。',
   sha: '指定攻击范围内一人出闪，否则受到 1 点伤害。每回合限一次。',
   shan: '响应杀或万箭齐发，抵消伤害。',
   tao: '橘（桃） · 自己回复 1 点体力。有人濒死时，也可以用来救人。',
-  juedou: '目标先出杀，交替出杀，先停下的人受到 1 点伤害。',
+  juedou: '对方先出杀，然后你们轮流出杀，先出不了的人受到 1 点伤害。',
   nanman: '其他人分别出杀，否则受到 1 点伤害。',
   wanjian: '其他人分别出闪，否则受到 1 点伤害。',
   taoyuan: '场上每位受伤的玩家回复 1 点体力。',
   wuzhong: '从牌堆摸两张牌。',
-  shunshou: '获得目标一张牌，距离限 1，可选装备、判定牌或背面手牌。',
-  guohe: '弃掉目标一张牌，可选装备、判定牌或背面手牌。',
+  shunshou: '拿走身边一个人的一张牌，装备、判定牌或看不见的手牌都行。',
+  guohe: '弃掉对方一张牌，装备、判定牌或看不见的手牌都行。',
   wuxie: '抵消一张锦囊对一名角色的效果，也能抵消另一张【无懈可击】。',
   renwang: '防具 · 黑色杀无效。',
   bagua: '防具 · 需要闪时自动判定，红色视为出闪。',
@@ -1331,7 +1331,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     if (!hand.length && !gear.length && !zone.length) return null
     const card = await pickCard(
       player,
-      title + ' · ' + target.name,
+      title + ' · ' + (steal ? '拿走 ' : '弃掉 ') + target.name + ' 的哪张牌？',
       [['装备区', gear], ['判定区', zone], ['手牌 · 暗选', hand, true]],
       steal ? '拿走' : '弃掉',
       skip,
@@ -1353,7 +1353,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     const table = order.map(() => pull())
     for (const p of order) {
       if (room.ended || p.dead || (await nullified(player, play, p))) continue
-      const card = await pickCard(p, '五谷丰登', [['亮出的牌', table]], '获得', null, () => cheapest(table, table.length).at(-1))
+      const card = await pickCard(p, '五谷丰登 · 挑一张归你', [['亮出的牌', table]], '获得', null, () => cheapest(table, table.length).at(-1))
       table.splice(table.indexOf(card), 1)
       p.hand.push(card)
       note(p.name + ' 获得【' + names[card.name] + '】')
@@ -1702,7 +1702,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     if (has(target, '享乐')) {
       const pool = player.dead ? [] : player.hand.filter((c) => basics.includes(c.name))
       const [paid] = await chooseCards(player, {
-        label: '享乐 · 弃一张基本牌，否则此【杀】无效', cards: pool, skip: '不弃', ai: () => cheapest(pool.filter((c) => c.name !== 'tao')),
+        label: target.name + ' 的享乐 · 弃一张杀、闪、桃或酒，否则这张【杀】对他无效', cards: pool, skip: '不弃', ai: () => cheapest(pool.filter((c) => c.name !== 'tao')),
       })
       if (paid) return shed(player, [paid])
       aim.off = true

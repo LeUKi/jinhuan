@@ -3408,6 +3408,12 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .room-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .cm-duel .room-row > span { flex: 0 0 68px; font-size: 13px; color: var(--text-2); }
 .cm-duel .room-set .room-row button:not(.cm-ibtn), .cm-duel [data-part=modes] button:not(.cm-ibtn) { min-width: 40px; min-height: 36px; padding: 4px 10px; }
+.cm-duel .room-set { padding: 4px 14px 12px; border-radius: 12px; background: #0b1719c7; }
+.cm-duel .room-say { margin: 0 0 8px; font-size: 15px; text-align: center; }
+.cm-duel .manual { grid-column: 1 / -1; margin-bottom: 10px; }
+.cm-duel .manual h4 { margin: 0 0 4px; color: #ffe0a0; font: 700 18px/1.3 var(--brush); }
+.cm-duel .manual p { margin: 0 0 5px; font-size: 14px; line-height: 1.6; }
+.cm-duel .pick-text em { display: inline-block; white-space: nowrap; margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: #2f7d55; color: #fff; font: 600 12px/1.5 var(--sans, inherit); }
 .cm-duel .room-set p, .cm-duel [data-part=modes] p { margin: 6px 0 0 74px; }
 .cm-duel .room-set.locked button:not([aria-pressed=true]) { display: none; }
 .cm-duel .room-set.locked button[aria-pressed=true]:not(.cm-ibtn) { background: none; box-shadow: none; padding: 0; min-height: 24px; min-width: 0; }

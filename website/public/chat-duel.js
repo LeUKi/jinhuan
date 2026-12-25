@@ -124,6 +124,7 @@ export function createDuelPanel({
 <dialog data-part="guide">
 <button data-part="close">关闭</button>
 <div data-part="tabs">
+<button type="button" data-tab="rules">怎么玩</button>
 <button type="button" data-tab="cards">牌库图鉴</button>
 <button type="button" data-tab="heroes">武将图鉴</button>
 </div>
@@ -697,11 +698,30 @@ export function createDuelPanel({
     }, item)
   }
   // 从群消息里的按钮进来。
-  function visit(id) {
+  async function visit(id) {
     open()
-    if (net?.id === id) return net.link.show()
+    if (net?.id === id && net.frame?.seat >= 0) return net.link.show()
     if (net && net.frame?.seat >= 0) return toast('你还坐在另一桌')
-    plug(id)
+    // 点了「加入牌局」就直接坐下；坐满了或开打了才改成旁观。
+    try {
+      await command(id, { do: 'sit', ...wishBody() })
+    } catch (error) {
+      if (error.status !== 404) toast(error.message)
+    }
+    if (net?.id === id) net.link.show()
+    else plug(id)
+  }
+  // 给没玩过的人看的规则，一屏多一点。
+  function manual() {
+    const part = (title, ...lines) => h('section', { class: 'manual' }, node('h4', title), ...lines.map((line) => node('p', line)))
+    return [
+      part('要做什么', '每人一名武将，有自己的体力和技能。体力扣到 0，又没人出【桃】来救，就离场。', '混战：谁也不帮谁，活到最后的赢。'),
+      part('身份场', '开局每人拿到一个身份，只有主公是公开的，其他人是谁要靠猜。', ...Object.entries(goals).map(([name, goal]) => name + '：' + goal + '。')),
+      part('你的回合', '先摸两张牌，再随便出牌，最后点「结束回合」。手牌比体力多的部分要弃掉。', '点一张牌会说明它的用处；要选人的牌，再点对方的武将，或者直接把牌拖过去。'),
+      part('最常用的牌', '【杀】打一个够得着的人，每回合一般只能出一张。', '【闪】别人对你出【杀】时用来躲。', '【桃】回复 1 点体力，也能救体力到 0 的人。', '【无懈可击】让一张锦囊对某个人失效。', '装备点一下就穿上，武器能让你打得更远。'),
+      part('够不够得着', '座位挨着的人距离是 1，隔一个人是 2，两边取近的算。没有武器时只能打到距离 1 的人，够不着的人会变暗。'),
+      part('中途有事', '超时没选，系统会替你跳过；两次没理就由电脑代打，回来点「自己来」就能接着玩。'),
+    ]
   }
   const seatFace = (seat) => (seat.role ? facePic(seat) : seat.bot ? node('span', '电', 'duel-face bot') : seat.avatar ? avatar(seat.avatar, seat.name, 34) : blank(seat.name, 'duel-face'))
   function hallView() {
@@ -729,7 +749,7 @@ export function createDuelPanel({
     return [
       !offline && h('section', { class: 'hall-main' },
         node('h3', '和群友一起玩'),
-        node('p', '开桌后群里会收到一条邀请。人不够可以补电脑，没位置的群友能旁观。'),
+        node('p', '玩法和三国杀一样。开桌后群里会收到一条邀请，人不够可以补电脑，没位置的群友能旁观。'),
         start,
         hall?.error && node('p', hall.error, 'hall-none'),
         ...(list.length ? list : [node('p', hall ? '现在没人开桌，你来开第一桌吧。' : '正在看有没有人开桌…', 'hall-none')])),
@@ -738,7 +758,7 @@ export function createDuelPanel({
         offline && node('p', '这里还不能联机，先和电脑练练手。', 'hall-none'),
         back,
         h('div', { class: 'hall-solo' }, alone(false, 3, '三人混战', '一局几分钟，最适合上手'), alone(true, 5, '五人身份场', '主公、忠臣、反贼、内奸'))),
-      h('section', { class: 'duel-links' }, button('武将图鉴', () => openGuide('heroes')), button('牌库图鉴', () => openGuide('cards')), !offline && button('战绩榜', openRecord)),
+      h('section', { class: 'duel-links' }, button('怎么玩', () => openGuide('rules')), button('武将图鉴', () => openGuide('heroes')), button('牌库图鉴', () => openGuide('cards')), !offline && button('战绩榜', openRecord)),
     ].filter(Boolean)
   }
   async function openRecord() {
@@ -758,7 +778,7 @@ export function createDuelPanel({
   // ---- 新手提示：每种情况第一次遇到时说一句，看过就不再出现。
   const lessons = {
     hero: '第一次玩：挑技能看得懂的就行。体力是你的命，扣到 0 又没人给【桃】就离场。',
-    play: '你的回合：点一张牌再点对手，或者直接把牌拖过去。每回合一般只能出一张【杀】，出完点「结束回合」。',
+    play: '轮到你时，点一张牌再点对手，或者直接把牌拖过去。每回合一般只能出一张【杀】，出完点「结束回合」。',
     shan: '有人要打你。打出【闪】就能躲开，不出就扣 1 点体力。',
     sha: '这时要打出一张【杀】来应付，不出就会受伤。',
     tao: '有人体力到 0 了。出一张【桃】能救回来，不想救就放弃。',
@@ -781,7 +801,7 @@ export function createDuelPanel({
     const show = key && !seen[key] && lessons[key]
     el('tip').hidden = !show
     if (!show) return
-    el('tipText').textContent = lessons[key]
+    el('tipText').textContent = (key === 'play' && hero().identity ? '你是' + hero().identity + '，要' + goals[hero().identity] + '。' : '') + lessons[key]
     el('tipOk').onclick = () => {
       store('duel-seen', { ...recall('duel-seen', {}), [key]: 1 })
       el('tip').hidden = true
@@ -888,23 +908,25 @@ export function createDuelPanel({
     const main = !mine
       ? null
       : host
-        ? button(free ? '还差 ' + free + ' 人' : slow ? '等 ' + slow.name + ' 准备' : '开局', () => send({ do: 'start' }, main))
-        : button(mine.ready ? '取消准备' : '准备', () => send({ do: 'ready', on: !mine.ready }, main))
+        ? button(slow ? '等 ' + slow.name + ' 准备' : free ? '补 ' + free + ' 个电脑，开局' : '开局', () => attempt(async () => {
+            if (free) await command(f.id, { do: 'bot', seat: 'all' })
+            await command(f.id, { do: 'start' })
+          }, main))
+        : button(mine.ready ? '等一下，我还没好' : '准备', () => send({ do: 'ready', on: !mine.ready }, main))
     if (main) {
       main.className = host || !mine.ready ? 'primary big' : 'big'
-      main.disabled = host && !!(free || slow)
+      main.disabled = host && !!slow
     }
     const want = mine && button('', () => setupRoom({ wish: true }))
     if (want) {
       want.className = 'room-want'
       want.append(mine.want ? facePic(mine.want) : node('span', '？', 'duel-face bot'), h('span', null, node('b', mine.want ? '想玩 ' + mine.want : '随机候选'), node('small', mine.want ? '选将时一定有这张，别人也点了就看手气' : '点这里可以点名想玩的武将')))
     }
-    const fill = host && free > 0 && button('空位都补电脑', () => send({ do: 'bot', seat: 'all' }, fill))
     const call = mine && free > 0 && button('再喊一次群友', () => attempt(async () => { await command(f.id, { do: 'call' }); toast('已经在群里喊了', 'ok') }, call))
     const quit = button(mine ? '离开这桌' : '不看了', leaveTable)
     return [
       h('section', { class: 'room-people' }, ...people),
-      !mine && node('p', f.kicked ? '房主把你请出了这桌。你还能在这里看他们打，也可以自己开一桌。' : '你在旁观这桌。点空位就能加入。', 'hall-none'),
+      !mine && node('p', f.kicked ? '房主把你请出了这桌。你还能在这里看他们打，也可以自己开一桌。' : free ? '你在旁观这桌。点空位就能加入。' : '这桌坐满了，你可以旁观。', 'hall-none'),
       want,
       h('section', { class: 'room-set' + (host ? '' : ' locked') },
         chips('玩法', [true, false], f.options.identity, (v) => (v ? '身份场' : '混战'), 'identity'),
@@ -912,7 +934,9 @@ export function createDuelPanel({
         f.options.identity && node('p', rolesText(f.options.size)),
         chips('候选武将', [3, 5, 8], f.options.choices, (v) => v + ' 选 1', 'choices'),
         chips('出牌时间', ['fast', 'normal', 'slow'], f.options.pace, (v) => paceName[v], 'pace')),
-      h('section', { class: 'room-go' }, main, h('div', { class: 'room-row' }, fill, call, quit)),
+      h('section', { class: 'room-go' },
+        mine && node('p', host ? (free ? '还差 ' + free + ' 人。可以等群友来，也可以现在就开。' : '人齐了。') : mine.ready ? '坐好了，等 ' + f.seats[f.host]?.name + ' 开局。' : '准备好了就点一下。', 'room-say'),
+        main, h('div', { class: 'room-row' }, call, button('怎么玩', () => openGuide('rules')), quit)),
       mine && node('p', '等人的时候可以收起牌桌去群里聊天，座位给你留着，开局会叫你。', 'hall-none'),
     ].filter(Boolean)
   }
@@ -945,13 +969,14 @@ export function createDuelPanel({
     if (room.link.kind === 'solo') return playAlone(room.link.setup)
     return attempt(() => command(net.id, { do: 'again' }))
   }
+  const ending = { 反贼获胜: '主公离场了。', 主忠获胜: '反贼和内奸都离场了。', 内奸获胜: '内奸活到了最后。' }
   // 终局：身份和武将都亮出来。
   function showResult() {
     if (!room?.ended || panel.hidden || el('over').open) return
     const me_ = hero()
     const won = room.result.winners
     el('overTitle').textContent = room.result.text
-    el('overText').textContent = me_ ? (won.includes(me_.playerid) ? '你赢了这局' : '你输了这局') + (me_.identity ? '，身份是' + me_.identity : '') : '旁观结束'
+    el('overText').textContent = me_ ? (ending[room.result.text] || '') + (won.includes(me_.playerid) ? '你赢了这局' : '你输了这局') + (me_.identity ? '，身份是' + me_.identity : '') : ending[room.result.text] || '旁观结束'
     el('overList').replaceChildren(...room.players.map((p) => {
       const item = h('div', { class: 'over-row' + (won.includes(p.playerid) ? ' won' : '') }, facePic(p), h('span', null, node('b', p.role), node('small', p.name + (p === me_ ? '（你）' : ''))), p.identity && node('em', p.identity), node('strong', won.includes(p.playerid) ? '胜' : p.quitting ? '投降' : '负'))
       return item
@@ -988,6 +1013,7 @@ export function createDuelPanel({
         syncAsk()
         toast(askFirst() ? '之后这类技能发动前都会先问你' : '之后这类技能会自动发动')
       })
+    add('怎么玩', () => openGuide('rules'))
     if (link?.kind === 'solo') {
       add('电脑出牌：' + (quick.on ? '快' : '正常') + '，点一下切换', () => (quick.on = !quick.on))
       add('重新开一桌', () => setupRoom(link.setup))
@@ -1066,6 +1092,8 @@ export function createDuelPanel({
     }
     if (!panel.hidden) el('choice').showModal()
   }
+  // 技能简单、不用看时机的武将，选将时标出来。
+  const easy = new Set(['张飞', '关羽', '赵云', '马超', '黄忠', '吕布', '许褚', '周瑜', '孙权', '黄月英', '甘宁', '华佗', '曹操'])
   function pickHero(pending) {
     const box = openChoice(pending, '点一名武将')
     const me_ = hero()
@@ -1077,7 +1105,10 @@ export function createDuelPanel({
       el('choiceNote').hidden = false
       el('choiceNote').append(node('em', lessons.hero))
     }
-    pending.choices.forEach((role, i) => {
+    // 第一次玩的人先看到好上手的。
+    const order = pending.choices.map((role, i) => [role, i])
+    if (!recall('duel-seen', {}).hero) order.sort(([a], [b]) => easy.has(b) - easy.has(a))
+    order.forEach(([role, i]) => {
       const info = heroByName(role)
       const option = button('', () => box.take(option, '就用 ' + role, i))
       option.className = 'pick-hero'
@@ -1085,6 +1116,7 @@ export function createDuelPanel({
       art.append(crop(role, 4 / 3, 1.85, 0.25), node('b', role))
       const text = node('span', '', 'pick-text')
       text.append(node('small', info.group + ' · ' + info.hp + ' 体力' + (me_.identity === '主公' && room.players.length > 4 ? '，主公再加 1' : '')))
+      if (easy.has(role)) text.append(node('em', '好上手'))
       for (const skill of info.skills) {
         const line = node('p')
         const idle = lordSkills.has(skill.name) && me_.identity !== '主公'
@@ -2289,7 +2321,7 @@ export function createDuelPanel({
     else if (selected) {
       const title = '【' + names[selected.name] + '】'
       hint = (selected.skill ? selected.skill + ' · 【' + names[inspect.name] + '】当' + title : title) +
-        (aiming ? '对谁使用？' : selected.skill ? '' : help[selected.name] || '')
+        (selected.skill || (aiming && selected.name === 'sha') ? '' : help[selected.name] || '') + (aiming ? '对谁使用？' : '')
     } else if (inspect) hint = '【' + names[inspect.name] + '】可以重铸：弃掉它，摸一张牌'
     else if (myTurn) hint = '轮到你了。点一张牌，或直接拖上桌'
     else hint = waitingFor()
@@ -2411,6 +2443,11 @@ export function createDuelPanel({
     el('detailArt').replaceChildren()
     for (const btn of el('tabs').querySelectorAll('button'))
       btn.setAttribute('aria-pressed', btn.dataset.tab === tab)
+    if (tab === 'rules') {
+      el('counts').textContent = ''
+      catalog.append(...manual())
+      return
+    }
     if (tab === 'cards') {
       el('counts').textContent = '牌库图鉴 · ' + Object.keys(names).length + ' 种 ' + deck.length + ' 张' +
         (room ? ' · 待摸 ' + room.pile.length + ' · 弃牌 ' + room.discard.length : '')

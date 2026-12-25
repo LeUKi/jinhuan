@@ -85,7 +85,7 @@ export function createDuelHub({ store, speed = 1 }) {
   const humans = (table) => table.seats.filter((seat) => seat?.uid != null && !seat.left)
   const seated = (uid) => [...tables.values()].find((table) => table.state !== 'ended' && table.seats.some((seat) => seat?.uid === uid && !seat.left))
   function newSeat(user, wish = {}) {
-    return { uid: user.id, name: user.name, avatar: user.avatar || '', ready: false, want: cleanWant(wish.want), skin: cleanSkin(wish.skin), missed: 0 }
+    return { uid: user.id, name: user.name, avatar: user.avatar || '', ready: true, want: cleanWant(wish.want), skin: cleanSkin(wish.skin), missed: 0 }
   }
   const newBot = (table) => {
     const used = new Set(table.seats.map((seat) => seat?.name))
@@ -127,6 +127,8 @@ export function createDuelHub({ store, speed = 1 }) {
     if (table.state !== 'waiting') refuse(table.state === 'playing' ? '已经开打了，先旁观一会儿吧' : '这局刚打完，等再来一局')
     if (table.kicked.has(user.id)) refuse('房主把你请出了这桌', 403)
     const from = seatOf(table, user.id)
+    // 已经坐着的人再点一次群里的邀请，就当是回来看看。
+    if (from >= 0 && !Number.isInteger(seat)) return
     const free = Number.isInteger(seat) && seat >= 0 && seat < table.seats.length && !table.seats[seat] ? seat : from >= 0 ? -1 : table.seats.indexOf(null)
     if (free < 0) refuse(from >= 0 ? '那个位置有人了' : '这桌坐满了')
     const old = from < 0 && seated(user.id)
@@ -527,7 +529,7 @@ export function createDuelStore(db) {
     save: (id, gid, data) => db.prepare(`INSERT INTO chat_duel_tables(id,group_id,data,updated_at) VALUES(?1,?2,?3,?4)
       ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`).bind(id, gid, data, now()).run(),
     remove: (id) => db.prepare('DELETE FROM chat_duel_tables WHERE id=?').bind(id).run(),
-    call: ({ id, gid, uid, name, options, open, fresh }) => post(gid, uid, fresh ? `${name} 开了一桌群聊牌局，来坐` : `${name} 的群聊牌局：${duelMode(options)}，${open ? '还差 ' + open + ' 人' : '人齐了，可以来旁观'}`, 'duel_open', id).run(),
+    call: ({ id, gid, uid, name, options, open, fresh }) => post(gid, uid, fresh ? `${name} 开了一桌牌局，玩法和三国杀一样，来坐` : `${name} 的群聊牌局：${duelMode(options)}，${open ? '还差 ' + open + ' 人' : '人齐了，可以来旁观'}`, 'duel_open', id).run(),
     async result({ table, rows, text, winners }) {
       const at = now()
       const list = rows.map((r) => db.prepare(`INSERT OR IGNORE INTO chat_duel_results(match_id,group_id,user_id,hero,identity,players,humans,won,finished_at)
