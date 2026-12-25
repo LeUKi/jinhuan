@@ -1929,14 +1929,17 @@ export function createDuelPanel({
   }
   function renderHand(items) {
     const host = el('hand')
-    // 牌多时自动叠紧，始终一屏放得下。
+    // 牌多时自动叠紧。再叠就不好点了，改成左右滑动，每张至少露出这么宽。
     const width = 74
+    const least = matchMedia('(pointer: coarse)').matches ? 40 : 34
     const span = (host.clientWidth || 360) - 20 - width
-    const step = items.length > 1 ? Math.min(width + 4, span / (items.length - 1)) : 0
+    const tight = items.length > 1 ? Math.min(width + 4, span / (items.length - 1)) : 0
+    const many = items.length > 1 && tight < least
+    const step = many ? least : tight
     const middle = (items.length - 1) / 2
     // 选中一张牌时，后面的牌让开，露出它的整张牌面。
     const picked = items.filter((item) => item.getAttribute('aria-pressed') === 'true')
-    const spread = (span - width - 4) / (items.length - 2)
+    const spread = many ? step : (span - width - 4) / (items.length - 2)
     const open = picked.length === 1 && step < width && spread >= 19 && items.indexOf(picked[0]) < items.length - 1 ? picked[0] : null
     const strips = items.map((item, i) => (i === items.length - 1 || item === open ? width : Math.min(open ? spread : step, width)))
     items.forEach((item, i) => {
@@ -1945,10 +1948,12 @@ export function createDuelPanel({
       // 叠紧时只露出左边一条，牌名跟着收窄，不被下一张盖住。
       item.style.setProperty('--strip', strips[i])
       item.style.setProperty('--lean', (i - middle) * lean + 'deg')
-      item.style.setProperty('--drop', (i - middle) ** 2 * (12 / Math.max(9, middle ** 2)) + 'px')
+      item.style.setProperty('--drop', (i - middle) ** 2 * ((many ? 4 : 12) / Math.max(9, middle ** 2)) + 'px')
     })
     const before = new Map([...host.children].map((item) => [item, item.offsetLeft]))
+    host.classList.toggle('many', many)
     sync(host, items)
+    if (many) showCard(host, items, before)
     let dealt = 0
     for (const item of items) {
       const old = before.get(item)
@@ -1966,6 +1971,35 @@ export function createDuelPanel({
         animate(item, [{ transform: `translateX(${old - item.offsetLeft}px)` }, { transform: 'none' }], 260)
     }
   }
+  // 要滑动才放得下时，自动滑到该看的牌：刚摸到的、选中的，或者这一步唯一能用的。
+  let shownStep = null
+  let shownPick = null
+  function showCard(host, items, before) {
+    const left = (item) => item.offsetLeft - host.offsetLeft
+    const seen = (item, wide = 40) => left(item) >= host.scrollLeft - 4 && left(item) + wide <= host.scrollLeft + host.clientWidth
+    const usable = items.filter((item) => !item.classList.contains('dim'))
+    const step = room.pending || room.playId || null
+    const picked = items.find((item) => item.getAttribute('aria-pressed') === 'true') || null
+    let item = before.size ? items.findLast((one) => !before.has(one)) : null
+    if (step !== shownStep && usable.length && !usable.some((one) => seen(one))) item = usable[0]
+    if (picked && picked !== shownPick) item = picked
+    shownStep = step
+    shownPick = picked
+    if (item && !seen(item, item === picked ? 74 : 40)) host.scrollTo({ left: left(item) - (host.clientWidth - 74) / 2, behavior: calm.matches ? 'auto' : 'smooth' })
+    edges()
+  }
+  // 哪边还有牌，哪边就淡出，让人知道能滑。
+  function edges() {
+    const host = el('hand')
+    host.classList.toggle('more-left', host.scrollLeft > 6)
+    host.classList.toggle('more-right', host.scrollLeft + host.clientWidth < host.scrollWidth - 6)
+  }
+  el('hand').addEventListener('scroll', edges, { passive: true })
+  el('hand').addEventListener('wheel', (event) => {
+    if (!el('hand').classList.contains('many') || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+    event.preventDefault()
+    el('hand').scrollLeft += event.deltaY
+  }, { passive: false })
   // 拖牌：任何牌都能拿起。放回手牌区是理牌，放到对手身上或桌面是出牌。
   let drag = null
   let dragEnded = 0
@@ -2040,7 +2074,7 @@ export function createDuelPanel({
     let to = 0
     for (const c of others) {
       const item = cardEls.get(c)
-      if (item && x > host.left + item.offsetLeft - el('hand').offsetLeft + 26) to++
+      if (item && x > host.left + item.offsetLeft - el('hand').offsetLeft - el('hand').scrollLeft + 26) to++
     }
     if (to === from) return
     others.splice(to, 0, drag.card)
@@ -2054,6 +2088,8 @@ export function createDuelPanel({
     const dy = event.clientY - drag.y
     if (!drag.ghost) {
       if (Math.hypot(dx, dy) < 6) return
+      // 手牌能滑动时，手指横着走是在翻牌，往上才是拿起来。
+      if (event.pointerType === 'touch' && el('hand').classList.contains('many') && -dy <= Math.abs(dx)) return
       if (!lift()) return void (drag = null)
     }
     drag.tilt = drag.tilt * 0.8 + Math.max(-14, Math.min(14, (event.clientX - drag.lastX) * 0.9)) * 0.2
@@ -2546,6 +2582,7 @@ export function createDuelPanel({
     if (held && (held.width !== width || height > held.height)) held = null
     if (!held) {
       panel.classList.toggle('mid', height <= 800)
+      panel.classList.toggle('tiny', height <= 600)
       const short = panel.classList.contains('short')
       if (panel.classList.toggle('short', height <= 740) !== short && room) render()
       panel.style.setProperty('--dock', Math.max(74, Math.min(168, height * 0.17)) + 'px')

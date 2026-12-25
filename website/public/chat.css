@@ -3472,7 +3472,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel.watching :is([data-part=hand],.duel-bar) { display: none; }
 
 /* 手机上打牌时占满整屏，手牌和对手才放得下。 */
-@media (max-width: 640px) {
+@media (max-width: 640px), (max-height: 500px) {
   .gr-open > .cm-duel { position: fixed; inset: 0; z-index: 70; padding-top: env(safe-area-inset-top); }
 }
 .cm-duel .duel-card.masked { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: repeating-linear-gradient(45deg, #7c2418 0 6px, #6b1d13 6px 12px); color: #ffe6b0; box-shadow: inset 0 0 0 3px #d9ad5c; }
@@ -3501,3 +3501,23 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-head [data-part=sound]:not(.cm-ibtn) { flex: none; width: 36px; padding: 0; background: none; box-shadow: none; font-size: 20px; line-height: 36px; }
 .cm-duel .duel-head [data-part=sound]:not([aria-pressed=true]) { opacity: .6; text-decoration: line-through; }
 .cm-duel .duel-head [data-part=sound][aria-pressed=true]:not(.cm-ibtn) { color: var(--gold); }
+
+/* 手牌永远贴在底边。屏幕再矮，也是上面的牌桌去滚动，不把手牌挤出去。 */
+.cm-duel.short .duel-mine { position: sticky; bottom: 0; z-index: 4; padding-bottom: env(safe-area-inset-bottom); background: linear-gradient(#0a1b1f00, #0a1b1fe6 16px, #0a1b1f); }
+.cm-duel.short [data-part=log].open { z-index: 5; }
+.cm-duel.tiny [data-part=slot] { min-height: 46px; }
+.cm-duel.tiny [data-part=roster] .seat-face { width: min(100% - 10px, 68px); }
+.cm-duel.tiny [data-part=roster] button { padding-top: 2px; gap: 2px; }
+.cm-duel.tiny [data-part=roster][data-count="4"] button:is(:first-child,:last-child) { margin-top: 2px; }
+.cm-duel.tiny .duel-centre { min-height: 52px; }
+.cm-duel.tiny [data-part=stage] { scale: .42; margin-block: -46px; }
+.cm-duel.tiny .duel-tray { min-height: 56px; }
+/* 牌太多时左右滑动，往上拖才是出牌。 */
+.cm-duel [data-part=hand].many { justify-content: flex-start; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; margin-top: -14px; height: 148px; padding-top: 34px; pointer-events: none; }
+.cm-duel.short [data-part=hand].many { height: 121px; padding-top: 19px; }
+.cm-duel [data-part=hand].many::-webkit-scrollbar { display: none; }
+.cm-duel [data-part=hand].many::after { content: ""; flex: 0 0 10px; }
+.cm-duel [data-part=hand].many button:not(.cm-ibtn) { touch-action: pan-x; pointer-events: auto; }
+.cm-duel [data-part=hand].many.more-left { -webkit-mask: linear-gradient(90deg, #0004, #000 34px); mask: linear-gradient(90deg, #0004, #000 34px); }
+.cm-duel [data-part=hand].many.more-right { -webkit-mask: linear-gradient(270deg, #0004, #000 34px); mask: linear-gradient(270deg, #0004, #000 34px); }
+.cm-duel [data-part=hand].many.more-left.more-right { -webkit-mask: linear-gradient(90deg, #0004, #000 34px calc(100% - 34px), #0004); mask: linear-gradient(90deg, #0004, #000 34px calc(100% - 34px), #0004); }
