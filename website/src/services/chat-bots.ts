@@ -200,10 +200,10 @@ function groupHelpInsert(db: D1Database, groupId: number, at: number, doc: boole
 // Bare commands require a unique enabled receiver. The old explicit address still works.
 export function botCommandInsert(db: D1Database, groupId: number, body: string, at: number, webhookReady: boolean, origin: string) {
   const normalizedBody = body.replace(/\r/g, '')
+  if (normalizedBody.trimEnd().length > BOT_COMMAND_BODY_LIMIT) return null
   const command = /^(?:@(bot_[a-f0-9]{12})[ \t]+)?\/([^\s/]+)(?:[ \t\n]([\s\S]*))?$/i.exec(normalizedBody)
   let name = '', target: string|null, args: string
   if (command && command[0] === normalizedBody && BOT_COMMAND.test(command[2].toLowerCase())) {
-    if (normalizedBody.trimEnd().length > BOT_COMMAND_BODY_LIMIT) return null
     name = command[2].toLowerCase()
     target = command[1]?.toLowerCase() ?? null
     args = command[3]?.trim() ?? ''
@@ -212,7 +212,7 @@ export function botCommandInsert(db: D1Database, groupId: number, body: string, 
     if (!mention) return null
     target = mention[1].toLowerCase()
     args = mention[2].trim()
-    if (!args || args.startsWith('/') || args.length > BOT_TEXT_LIMIT) return null
+    if (!args || args.startsWith('/')) return null
     name = 'chat'
   }
   if (!target && (name === 'help' || name === 'doc') && !args) {

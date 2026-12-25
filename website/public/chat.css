@@ -2091,6 +2091,8 @@ html[data-bubble-motion=pause] .guess-frame::before,html[data-page-hidden=true] 
 .cm-pane{min-width:0;container:chat-pane / inline-size}
 .cm-guess-bar{box-sizing:border-box;max-width:100%;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain}
 .cm-guess-bar>button{flex:0 0 auto;white-space:nowrap}
+/* Keep the first tool reachable when the toolbar overflows. */
+.cm-pane > .cm-guess-bar { justify-content:safe flex-end; }
 .cm-guess-bar .cm-guess-label{white-space:nowrap}
 @container chat-pane (max-width:560px){
  .cm-guess-bar{justify-content:flex-end;gap:8px;padding:5px 8px}
@@ -3009,6 +3011,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel [data-part=heroList] button { white-space:normal; text-align:left; max-width:100%; }
 .cm-duel [data-part=catalog] { display: grid; grid-template-columns: repeat(auto-fit,minmax(94px,1fr)); gap: 4px; }
 .cm-duel [data-part=catalog] [data-seated=true] { border-color: var(--primary); }
+.cm-duel [data-part=catalog] button:not(.cm-ibtn) { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .cm-duel .duel-group { display:inline-block; margin-right:4px; padding:0 4px; border-radius:4px; color:#fff; font-size:10px; }
 .cm-duel .duel-group.魏 { background:#3b6ea5; }
 .cm-duel .duel-group.蜀 { background:#c45c4a; }

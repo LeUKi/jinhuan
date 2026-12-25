@@ -99,7 +99,7 @@ try {
 
   // 管理员登记一个带指令的回调机器人
   const install = await api(`/chat/groups/${GID}/bots`, 201, { who: admin, method: 'POST',
-    body: { name: '值班机器人', callback_url: `http://127.0.0.1:${hook.address().port}/hook`, commands: ['ping'], descriptions: { ping: '测试' } } })
+    body: { name: '值班机器人', callback_url: `http://127.0.0.1:${hook.address().port}/hook`, commands: ['ping'], descriptions: { ping: '测试' }, chat_name: '值班' } })
   const pushPath = new URL(install.push_url).pathname
   const botPush = body => api(pushPath, 201, { token: install.push_token, method: 'POST', body })
 
@@ -154,6 +154,7 @@ try {
   const uploaded = await fetch(origin + '/api/uploads', { method: 'POST', headers: { origin, cookie: member.cookie }, body: form })
   assert.equal(uploaded.status, 200, await uploaded.clone().text())
   const { key: imageKey } = await uploaded.json()
+  await api(`/chat/groups/${GID}/messages`, 400, { who: other, method: 'POST', body: { body: '/ping x', media: [{ key: imageKey }] } })
   const withImage = await send(member, '/ping x', { media: [{ key: imageKey, w: 144, h: 129 }] })
   const imagePayload = await callbackFor(withImage.id)
   assert.equal(imagePayload.args, 'x')
@@ -242,6 +243,15 @@ try {
   const loneCr = await send(member, '/ping\rx')
   assert.equal(storedBody.get(loneCr.id).body, '/pingx')
   assert.equal(botEvent.get(loneCr.id), undefined)
+
+  const address = `@${install.username} `
+  const addressed = await send(member, address + '/PiNg\n第一行\n第二行')
+  assert.equal((await callbackFor(addressed.id)).args, '第一行\n第二行')
+  const turn = await send(member, address + '你好\n今天谁值班')
+  assert.equal((await callbackFor(turn.id)).command, 'chat')
+  assert.equal((await callbackFor(turn.id)).args, '你好\n今天谁值班')
+  const overflow = await send(member, address + 'c'.repeat(2001 - address.length))
+  assert.equal(botEvent.get(overflow.id), undefined)
 
   // 不在群里的人不能被标记
   db.prepare('DELETE FROM chat_members WHERE group_id=? AND user_id=?').run(GID, other.id)

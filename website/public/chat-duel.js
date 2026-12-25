@@ -21,7 +21,7 @@ const help = {
   qilin: '武器 · 攻击范围 5。杀造成伤害时可弃置目标一张坐骑。',
   hanbing: '武器 · 攻击范围 2。杀造成伤害时可改为弃置目标两张牌。',
   jiedao: '令一名有武器的角色对另一名其攻击范围内的角色出杀，否则你获得其武器。',
-  muniu: '宝物 · 出牌阶段限一次，将一张手牌扣于木牛下，然后可将木牛移动给其他角色。木牛下的牌可当手牌使用或打出。',
+  muniu: '宝物 · 出牌阶段限一次，自动将第一张手牌扣于木牛下，可当手牌使用或打出。模拟桌暂不支持转移木牛。',
   jiu: '本回合下一张杀伤害 +1。濒死时可当桃对自己使用。',
   huogong: '目标展示一张手牌，你可弃同花色手牌，对其造成 1 点火焰伤害。',
   tiesuo: '横置或解除横置至多两名角色。可重铸。',
@@ -211,7 +211,7 @@ const atlas = [
   {name:"左慈",pack:"风林火山",group:"群",sex:"男",hp:3,lord:false,skills:[{name:"化身",info:"①游戏开始时，你随机将武将牌堆中的两张牌扣置于武将牌上（均称为“化身牌”），选择并亮出一张“化身牌”并声明该武将牌上的一个技能，你拥有该技能且同时将性别和势力属性变成与该武将相同直到该化身被替换（你不可声明限定技、觉醒技、隐匿技、使命技、主公技等特殊技能）。②回合开始时或回合结束时，你重新可以选择一张“化身牌”并声明该武将牌上的一个技能。"},{name:"新生",info:"当你受到1点伤害后，你可以获得一张“化身牌”。"}]}
 ]
 const multi = ['wugu', 'taoyuan', 'nanman', 'wanjian']
-const targeted = ['lebu', 'sha', 'huosha', 'leisha', 'juedou', 'shunshou', 'guohe', 'bingliang', 'huogong', 'jiedao', 'jieyin', 'fanjian', 'lijian', 'qiangxi', 'tiaoxin', 'tianyi', 'zhijian', 'quhu', 'rende', 'qingnang']
+const targeted = ['lebu', 'sha', 'huosha', 'leisha', 'juedou', 'shunshou', 'guohe', 'bingliang', 'huogong', 'jiedao', 'tiesuo', 'jieyin', 'fanjian', 'lijian', 'qiangxi', 'tiaoxin', 'tianyi', 'zhijian', 'quhu', 'rende', 'qingnang']
 
 export function createDuelPanel({
   pane,
@@ -497,6 +497,7 @@ export function createDuelPanel({
     return room.players.filter((p) => p.hp)
   }
   function clearCards(player) {
+    for (const card of player.judge) delete card.viewedAs
     room.discard.push(
       ...player.hand.splice(0),
       ...(player.cargo || []).splice(0),
@@ -739,7 +740,7 @@ export function createDuelPanel({
     return out
   }
   function convertName(player, card) {
-    return conversions(player, card)[0] || card.name
+    return conversions(player, card).find((name) => nativeUse(player, viewed(card, name))) || card.name
   }
   function canUse(player, card) {
     if (nativeUse(player, card)) return true
@@ -861,7 +862,7 @@ export function createDuelPanel({
     return player.hand.concat(player.cargo || [])
   }
   function canTarget(player, card, target) {
-    if (!target.hp || player === target) return false
+    if (!target.hp || (player === target && card.name !== 'tiesuo')) return false
     if (hasSkill(target, '空城') && !target.hand.length && (shaNames.includes(card.name) || card.name === 'juedou'))
       return false
     if (hasSkill(target, '谦逊') && (card.name === 'shunshou' || card.name === 'lebu'))
@@ -871,16 +872,16 @@ export function createDuelPanel({
     if (card.name === 'jieyin' || card.name === 'fanjian' || skillNames[card.name])
       return canSkill(player, card.name, target)
     if (card.name === 'lebu')
-      return !target.judge.some((c) => c.name === 'lebu')
+      return !target.judge.some((c) => (c.viewedAs || c.name) === 'lebu')
     if (card.name === 'bingliang') {
-      if (target.judge.some((c) => c.name === 'bingliang')) return false
+      if (target.judge.some((c) => (c.viewedAs || c.name) === 'bingliang')) return false
       const distance = distanceTo(player, target)
-      return distance <= 1 || target.hand.length >= player.hand.length
+      return distance <= 1 || (hasSkill(player, '断粮') && target.hand.length >= player.hand.length)
     }
     const distance = distanceTo(player, target)
     if (shaNames.includes(card.name)) {
       const range = weaponRange[player.weapon?.name] || 1
-      if (distance <= range) return true
+      if (distance <= range || (player.tianyi && !player.tianyi.blocked)) return true
       return hasSkill(player, '烈弓') && distance <= card.rank
     }
     if (card.name === 'huogong') return target.hand.length > 0
@@ -895,7 +896,6 @@ export function createDuelPanel({
       )
     if (card.name === 'tiesuo') return true
     if (card.name === 'shunshou' && distance > 1 && !hasSkill(player, '奇才')) return false
-    if (player.tianyi && shaNames.includes(card.name)) return true
     if (['shunshou', 'guohe'].includes(card.name))
       return Boolean(
         target.hand.length || equipment(target).length || target.judge.length,
@@ -1332,6 +1332,7 @@ export function createDuelPanel({
         ? '一张手牌'
         : '【' + face(card) + ' ' + names[card.viewedAs || card.name] + '】'
     note(player.name + ' ' + verb + '了 ' + target.name + ' 的' + label)
+    delete card.viewedAs
   }
   function orderedAfter(player) {
     const i = player.playerid
@@ -1683,16 +1684,13 @@ export function createDuelPanel({
     discard(player, dumped)
     await target.damage(player, 'fire')
   }
-  async function borrowedBlade(player, holder) {
+  async function borrowedBlade(player, holder, secondTarget) {
     const options = alive().filter(
       (p) =>
         p !== holder &&
         distanceTo(holder, p) <= attackRange(holder),
     )
-    const victim =
-      player === hero()
-        ? room.secondTarget || options[0]
-        : options[0]
+    const victim = options.includes(secondTarget) ? secondTarget : options[0]
     if (!victim) return
     const sha = holder.hand.find((c) => shaNames.includes(c.name))
     const used =
@@ -1708,9 +1706,9 @@ export function createDuelPanel({
       note(player.name + ' 获得 ' + holder.name + ' 的【' + names[weapon.name] + '】')
     }
   }
-  async function use(player, card, target, asName) {
+  async function use(player, card, target, asName, choice) {
     const played = asName && asName !== card.name ? viewed(card, asName) : card
-    await resolveCard(player, played, target, card)
+    await resolveCard(player, played, target, card, choice)
   }
   function unequip(player, card) {
     if (card.name === 'muniu') room.discard.push(...(player.cargo || []).splice(0))
@@ -1724,26 +1722,24 @@ export function createDuelPanel({
       note(player.name + ' 发动「枭姬」，摸两张牌')
     }
   }
-  async function resolveCard(player, card, target, raw = card) {
+  async function resolveCard(player, card, target, raw = card, { secondTarget, zhangbaPair, extraTargets = [] } = {}) {
     room.source = player
     const key = card.name
-    const extras = shaNames.includes(key) ? room.extraTargets || [] : []
+    const extras = shaNames.includes(key) ? extraTargets : []
     const targets = multi.includes(key)
       ? alive().filter(
           (p) => key === 'taoyuan' || key === 'wugu' || p !== player,
         )
       : [target || player, ...extras].filter((p, i, arr) => p && arr.indexOf(p) === i)
-    room.extraTargets = []
     remove(player, raw)
-    if (room.zhangbaPair && player.hand.includes(room.zhangbaPair)) {
-      discard(player, room.zhangbaPair)
-      note(player.name + ' 发动「丈八蛇矛」，两张手牌当杀')
-      room.zhangbaPair = null
+    if (zhangbaPair && player.hand.includes(zhangbaPair)) {
+      discard(player, zhangbaPair)
+      note(player.name + (key === 'wanjian' ? ' 发动「乱击」，两张手牌当万箭齐发' : ' 发动「丈八蛇矛」，两张手牌当杀'))
     }
     playLog(player, card, targets)
     room.damageCard = raw
     room.jianxiongTaken = false
-    if (card.viewedAs) note(player.name + ' 将【' + names[raw.name] + '】当【' + names[key] + '】使用')
+    if (card.viewedAs && !zhangbaPair) note(player.name + ' 将【' + names[raw.name] + '】当【' + names[key] + '】使用')
     if (hasSkill(player, '集智') && tricks.includes(key)) {
       player.draw(1)
       note(player.name + ' 发动「集智」，摸一张牌')
@@ -1784,7 +1780,7 @@ export function createDuelPanel({
       const marks = []
       if (target) marks.push(target)
       else marks.push(player)
-      if (room.secondTarget && room.secondTarget !== marks[0]) marks.push(room.secondTarget)
+      if (secondTarget && secondTarget !== marks[0]) marks.push(secondTarget)
       for (const victim of marks) {
         if (victim !== player) {
           const counter = await request(victim, 'wuxie', player)
@@ -1793,7 +1789,6 @@ export function createDuelPanel({
         victim.linked = !victim.linked
         note(victim.name + (victim.linked ? ' 横置' : ' 解除横置'))
       }
-      room.secondTarget = null
       room.discard.push(raw)
       return
     }
@@ -1854,7 +1849,7 @@ export function createDuelPanel({
       if (key === 'guohe' || key === 'shunshou')
         await takeCard(player, victim, key === 'shunshou')
       else if (key === 'huogong') await fireAttack(player, victim)
-      else if (key === 'jiedao') await borrowedBlade(player, victim)
+      else if (key === 'jiedao') await borrowedBlade(player, victim, secondTarget)
       else if (strike) await slash(player, victim, card, nature)
       else {
         const event = { card, target: victim }
@@ -2118,9 +2113,12 @@ export function createDuelPanel({
         )
         .find(Boolean)
       if (!card) break
+      const asName = nativeUse(player, card) ? null : convertName(player, card)
+      const played = asName ? viewed(card, asName) : card
       let target = null
-      if (targeted.includes(card.name)) {
-        const options = alive().filter((p) => canTarget(player, card, p))
+      if (targeted.includes(played.name)) {
+        const options = alive().filter((p) => p !== player && canTarget(player, played, p))
+        if (!options.length) break
         if (room.identity) {
           const enemy = options.filter((p) => {
             if (player.identity === '反贼')
@@ -2136,8 +2134,7 @@ export function createDuelPanel({
             options.find((p) => p.playerid === (player.playerid + 1) % 3) ||
             options[0]
       }
-      const asName = nativeUse(player, card) ? null : convertName(player, card)
-      await use(player, card, target, asName && asName !== card.name ? asName : null)
+      await use(player, card, target, asName)
       render()
       await new Promise((resolve) => setTimeout(resolve, 350))
     }
@@ -2195,7 +2192,7 @@ export function createDuelPanel({
       if (hurt) await launchSkill(player, 'qingnang', hurt)
     }
   }
-  async function launchSkill(player, skill, target) {
+  async function launchSkill(player, skill, target, secondTarget) {
     if (skill === 'jieyin') return jieyin(player, target)
     if (skill === 'fanjian') return fanjian(player, target)
     if (skill === 'kurou') {
@@ -2232,7 +2229,7 @@ export function createDuelPanel({
     if (skill === 'lijian') {
       const pay = cardsOf(player)[0]
       if (pay) discard(player, pay)
-      const second = room.secondTarget || alive().find((p) => p !== target && p.sex === 'male' && p !== player)
+      const second = secondTarget || alive().find((p) => p !== target && p.sex === 'male' && p !== player)
       player.usedSkill.lijian = true
       note(player.name + ' 发动「离间」，' + target.name + ' 对 ' + second.name + ' 决斗')
       await useVirtual(target, 'juedou', second)
@@ -2315,7 +2312,7 @@ export function createDuelPanel({
       const win = await pindian(player, target)
       if (win) {
         const victim =
-          room.secondTarget ||
+          secondTarget ||
           alive().find(
             (p) =>
               p !== target &&
@@ -2386,7 +2383,7 @@ export function createDuelPanel({
             '随机花色',
           )
         : null
-    const suit = guess?.suit || ['spade', 'heart', 'club', 'diamond'][0]
+    const suit = guess?.suit || ['spade', 'heart', 'club', 'diamond'][Math.floor(Math.random() * 4)]
     const card = player.hand[0]
     remove(player, card)
     target.hand.push(card)
@@ -2482,9 +2479,9 @@ export function createDuelPanel({
             player.group = hero.group
             player.skills = hero.skills
             const bonus = player.identity === '主公' ? 1 : 0
+            const lostHp = Math.max(0, player.maxHp - player.hp)
             player.maxHp = hero.hp + bonus
-            player.hp = Math.min(player.hp, player.maxHp) || player.maxHp
-            if (!player.hand.length) player.hp = player.maxHp
+            player.hp = player.hp > 0 ? Math.max(1, player.maxHp - lostHp) : 0
             note(player.name + ' 选为 ' + hero.name)
             index = (index + 1) % room.players.length
             if (index === 0) {
@@ -2535,7 +2532,8 @@ export function createDuelPanel({
     }
   }
   function node(tag, text = '', className = '') {
-    const item = pane.ownerDocument.createElement(tag)
+    // Keep new nodes in the same window as h(), including in chat pop-outs.
+    const item = h(tag)
     item.textContent = text
     item.className = className
     return item
@@ -2554,6 +2552,7 @@ export function createDuelPanel({
   }
   const illustrated = { sha: 'sha', shan: 'shan', tao: 'ju' }
   function icon(name) {
+    if (name === 'muniu') return node('b', '木', 'duel-fallback')
     const shown = name === 'huosha' || name === 'leisha' ? 'sha' : name
     const img = node('img')
     img.alt = names[name] || ''
@@ -2772,7 +2771,7 @@ export function createDuelPanel({
             p === room.target ||
             distanceTo(room.target, p) > attackRange(room.target)
         else if (room.selected.name === 'tiesuo' && room.target)
-          seat.disabled = false
+          seat.disabled = !p.hp
         else
           seat.disabled =
             !targeted.includes(room.selected.name) ||
@@ -2897,6 +2896,8 @@ export function createDuelPanel({
       el('targets').append(
         button('丈八当杀', () => {
           const other = hero().hand.find((c) => c !== inspect)
+          resetChoice()
+          room.inspect = inspect
           room.selected = viewed(inspect, 'sha')
           room.rawCard = inspect
           room.zhangbaPair = other
@@ -2918,6 +2919,8 @@ export function createDuelPanel({
         if (nativeUse(hero(), inspect) || convertName(hero(), inspect) !== asName) {
           el('targets').append(
             button('当' + names[asName], () => {
+              resetChoice()
+              room.inspect = inspect
               room.selected = viewed(inspect, asName)
               room.rawCard = inspect
               room.picking = targeted.includes(asName)
@@ -2939,6 +2942,8 @@ export function createDuelPanel({
       if (pair) {
         el('targets').append(
           button('乱击当万箭', () => {
+            resetChoice()
+            room.inspect = inspect
             room.selected = viewed(inspect, 'wanjian')
             room.rawCard = inspect
             room.zhangbaPair = pair
@@ -2952,6 +2957,7 @@ export function createDuelPanel({
       const act = (skill, picking = true) => {
         el('targets').append(
           button(skillNames[skill] || skill, () => {
+            resetChoice()
             room.selected = { name: skill }
             room.picking = picking
             room.inspect = null
@@ -2991,11 +2997,11 @@ export function createDuelPanel({
     }
     const aimed =
       selected &&
-      (targeted.includes(selected.name) || Boolean(skillNames[selected.name]))
+      (targeted.includes(selected.name) || (!room.rawCard && Boolean(skillNames[selected.name])))
     el('at').hidden = !!selected && !aimed
     el('send').disabled = !selected || (aimed && !target)
     el('send').title = selected
-      ? skillNames[selected.name] || '打出' + names[selected.name]
+      ? (!room.rawCard && skillNames[selected.name]) || '打出' + names[selected.name]
       : '请先选择手牌'
   }
   el('pass').onclick = () => {
@@ -3019,24 +3025,25 @@ export function createDuelPanel({
     render()
   }
   el('send').onclick = () => {
-    const { selected, target, rawCard } = room
-    if (selected && skillNames[selected.name]) {
+    // Snapshot the choices before run() clears the UI. A card and its skill can share a name.
+    const { selected, target, rawCard, secondTarget, zhangbaPair, extraTargets } = room
+    if (selected && !rawCard && skillNames[selected.name]) {
       if (['kurou', 'zhiheng', 'luanwu', 'muniu'].includes(selected.name)) {
         run(() => launchSkill(hero(), selected.name))
         return
       }
       if (!canSkill(hero(), selected.name, target)) return
-      run(() => launchSkill(hero(), selected.name, target))
+      run(() => launchSkill(hero(), selected.name, target, secondTarget))
       return
     }
     const actual = rawCard || selected
-    if (!nativeUse(hero(), selected) && !canUse(hero(), actual)) return
+    if (!nativeUse(hero(), selected)) return
     if (
       targeted.includes(selected.name) &&
       (!target || !canTarget(hero(), selected, target))
     )
       return
-    run(() => use(hero(), actual, target, selected.name))
+    run(() => use(hero(), actual, target, selected.name, { secondTarget, zhangbaPair, extraTargets }))
   }
   let atlasTab = 'cards'
   function showAtlas(tab) {
