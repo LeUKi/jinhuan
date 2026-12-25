@@ -2926,6 +2926,20 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
   display: flex; align-items: center; justify-content: center; gap: 3px;
   min-height: 17px; font-size: 11px;
 }
+.cm-duel .duel-general {
+  display: inline-block; padding: 1px 5px; margin-block: 1px; border-radius: 4px;
+  background: #edf5ff; border: 1px solid #b7d3ed; color: #265889;
+  font-size: 11px; font-weight: 600; line-height: 15px; vertical-align: middle;
+}
+.cm-duel [data-part=roster] .duel-general { width: fit-content; margin-inline: auto; }
+.cm-duel [data-part=send]:enabled:not(.btn) { color: white; background: var(--primary); }
+.cm-duel [data-part=timer] {
+  display: flex; align-items: center; gap: 8px; flex: none; padding: 0 10px;
+  color: var(--primary); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.cm-duel [data-part=timer].urgent { color: #d64a38; }
+.cm-duel [data-part=timer] span { flex: 1; background: var(--line); border-radius: 4px; overflow: hidden; }
+.cm-duel [data-part=remaining] { display: block; height: 4px; background: currentColor; transform-origin: left; }
 .cm-duel .lord-badge {
   background: #922d20; color: #ffeaac; border-radius: 4px; padding: 1px 3px;
 }

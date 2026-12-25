@@ -91,14 +91,21 @@ export function createDuelPanel({
  <div data-part="rooms" aria-label="本地模拟牌桌"></div>
  <div data-part="roster"></div>
  <div class="cm-scroll" data-part="feed" role="log" aria-label="牌局消息"></div>
- <div class="duel-row"><small data-part="hint" aria-live="polite"></small><button type="button" data-part="pass"></button></div>
+ <div class="duel-row">
+   <small data-part="hint" aria-live="polite"></small>
+   <button type="button" data-part="send">出牌</button>
+   <button type="button" data-part="pass"></button>
+ </div>
+ <div data-part="timer" role="timer" hidden>
+   <span><i data-part="remaining"></i></span><b data-part="seconds"></b>
+ </div>
  <div data-part="hand" aria-label="我的手牌"></div>
  <div data-part="targets"></div>
  <form class="cm-compose" data-part="chat">
    <textarea data-part="draft" rows="1" aria-label="牌桌发言" maxlength="300" placeholder="在模拟牌桌发言…"></textarea>
    <div class="cm-bar">
      <button type="button" class="cm-ibtn" data-part="at" aria-label="选择群友"></button>
-     <span class="grow"></span><button type="submit" class="btn btn-primary sm" data-part="send"></button>
+     <span class="grow"></span><button type="submit" class="cm-ibtn" data-part="chatSend" aria-label="发送到模拟牌桌"></button>
    </div>
  </form>
 <dialog data-part="talents">
@@ -140,6 +147,7 @@ export function createDuelPanel({
     ]),
   )
   const el = (key) => parts[key]
+  el('chatSend').append(glyph('send'))
   el('at').append(glyph('at'))
   el('back').append(glyph('close'))
   el('back').onclick = () => close(true)
@@ -185,6 +193,7 @@ export function createDuelPanel({
   }
   function close(focus = false) {
     if (panel.hidden) return
+    stopTimer()
     observer.disconnect()
     for (const dialog of panel.querySelectorAll('dialog[open]')) dialog.close()
     panel.hidden = true
@@ -496,6 +505,7 @@ export function createDuelPanel({
     const pending = room.pending
     if (!pending || (card && !pending.choices.includes(card))) return
     room.pending = null
+    stopTimer()
     pending.resolve(card)
   }
   async function request(player, type, source) {
@@ -946,7 +956,7 @@ export function createDuelPanel({
           'div',
           { class: 'cm-head' },
           name,
-          node('span', player.role, 'role-tag'),
+          node('span', player.role, 'duel-general'),
           node('span', hearts(player), 'duel-hp'),
         ),
         body,
@@ -1021,7 +1031,7 @@ export function createDuelPanel({
       seat.append(
         info,
         node('span', p.name),
-        node('span', p.role),
+        node('span', p.role, 'duel-general'),
         node('span', hearts(p), 'duel-hp'),
       )
       if (room.talentsEnabled) seat.append(node('em', talents[p.role].name))
@@ -1041,6 +1051,42 @@ export function createDuelPanel({
     feed.scrollTop = feed.scrollHeight
     if (el('draft').value !== room.draft) el('draft').value = room.draft
     controls()
+  }
+  const actionSeconds = 30
+  let timerId
+  let timedAction
+  function stopTimer() {
+    clearInterval(timerId)
+    timedAction = null
+    el('timer').hidden = true
+  }
+  function updateTimer() {
+    const action = room.pending || (room.playPhase && !room.busy && room)
+    if (!action || room.ended || !hero().hp) return stopTimer()
+    if (action === timedAction) return
+    stopTimer()
+    timedAction = action
+    const timer = el('timer')
+    timer.hidden = false
+    timer.title = '超时自动' + el('pass').textContent
+    let remaining = actionSeconds * 1000
+    let last = performance.now()
+    function tick() {
+      const now = performance.now()
+      if (!panel.querySelector('dialog[open]')) remaining -= now - last
+      last = now
+      if (remaining <= 0) {
+        stopTimer()
+        el('pass').click()
+        return
+      }
+      const seconds = Math.ceil(remaining / 1000)
+      timer.classList.toggle('urgent', seconds <= 5)
+      el('seconds').textContent = seconds + ' 秒'
+      el('remaining').style.transform = 'scaleX(' + remaining / (actionSeconds * 1000) + ')'
+    }
+    timerId = setInterval(tick, 200)
+    tick()
   }
   function controls() {
     const { selected, target, pending, inspect } = room
@@ -1066,7 +1112,8 @@ export function createDuelPanel({
     el('hint').textContent = hint
     const pass = el('pass')
     pass.disabled = room.busy && !pending
-    pass.textContent = room.ended ? '再开一桌' : pending?.skip || '结束回合'
+    pass.textContent = room.ended ? '再开一桌' : pending?.skip || '结束出牌'
+    updateTimer()
     el('hand').replaceChildren()
     for (const card of hero().hand) {
       const item = button('', () => select(card))
@@ -1089,17 +1136,8 @@ export function createDuelPanel({
     }
     const aimed = selected && targeted.includes(selected.name)
     el('at').hidden = !!selected && !aimed
-    el('draft').hidden = !!selected
-    const send = el('send')
-    send.className = selected ? 'btn btn-primary sm' : 'cm-ibtn'
-    send.setAttribute(
-      'aria-label',
-      selected ? '打出' + names[selected.name] : '发送到模拟牌桌',
-    )
-    send.replaceChildren(
-      selected ? '打出' + names[selected.name] : glyph('send'),
-    )
-    el('send').disabled = !!aimed && !target
+    el('send').disabled = !selected || (aimed && !target)
+    el('send').title = selected ? '打出' + names[selected.name] : '请先选择手牌'
   }
   el('pass').onclick = () => {
     if (room.pending) return answer(null)
@@ -1116,15 +1154,13 @@ export function createDuelPanel({
   }
   el('chat').onsubmit = (event) => {
     event.preventDefault()
+    if (!room.draft.trim()) return
+    room.messages.push({ from: hero(), text: room.draft.trim() })
+    room.draft = ''
+    render()
+  }
+  el('send').onclick = () => {
     const { selected, target } = room
-    if (!selected) {
-      if (!room.draft.trim()) return
-      room.messages.push({ from: hero(), text: room.draft.trim() })
-      room.draft = ''
-      room.picking = false
-      render()
-      return
-    }
     if (!canUse(hero(), selected)) return
     if (
       targeted.includes(selected.name) &&
