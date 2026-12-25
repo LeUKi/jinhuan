@@ -6,6 +6,7 @@ import {
   shaNames, slots, targeted, tricks, weaponRange,
 } from '/chat-duel-rules.js'
 import { cards, skins } from '/chat-duel-heroes.js'
+import { rate, render as renderSound } from '/chat-duel-sound.js'
 
 // 快捷回应。都是给这里写的闲话，不是任何游戏的台词；点了会当成一条群消息发出去。
 const commonLines = ['轮到你啦，快点快点', '别打我，我是好人', '谁有桃，救一下', '这波我站你', '先记你一笔', '下一把一定赢']
@@ -260,6 +261,7 @@ export function createDuelPanel({
   function destroy() {
     destroyed = true
     close()
+    audio?.close().catch(() => {})
     unplug()
     solo?.stop()
     clearInterval(quietTimer)
@@ -290,6 +292,7 @@ export function createDuelPanel({
   function apply(game, { clock = [], left } = {}) {
     // 牌一离手就找不到它原来的位置，先记下来，打出的牌从那里飞出去。
     const known = new Map(room.table.map((entry) => [entry.id, entry]))
+    const had = { hand: hero()?.hand.length || 0, pile: room.pile.length }
     const spots = new Map()
     for (const { id, by, card } of game.table)
       if (!known.has(id)) spots.set(id, by === room.seat ? dragBox || boxOf(cardEls.get(room.cards.get(card.no))) : null)
@@ -360,7 +363,9 @@ export function createDuelPanel({
     }
     if (view === 'table') {
       render()
-      if (game.table.some(({ id }) => !known.has(id))) sound('card')
+      const fresh = room.table.filter(({ id }) => !known.has(id))
+      if (fresh.length) cardSound(fresh)
+      else if ((hero()?.hand.length || 0) > had.hand && room.pile.length < had.pile) sound('draw')
       if (!panel.hidden) for (const entry of effects) perform(entry, at, real)
       if (strikes.length) setTimeout(() => strikes.forEach(({ by, to, card }) => {
         for (const p of to) strike(seatBox(p), card.name)
@@ -397,7 +402,7 @@ export function createDuelPanel({
           pickCard(pending)
         }
         if (data.kind === 'hero') pickHero(pending)
-        else sound('ask')
+        else sound('ask', 0.35)
       }
       if (panel.hidden) nudge()
     }
@@ -426,6 +431,10 @@ export function createDuelPanel({
         if (player === hero()) {
           banner()
           sound('turn')
+          if (!loud && !recall('duel-sound-told', {}).on) {
+            store('duel-sound-told', { on: true })
+            toast('点右上角的 ♪ 可以打开声音')
+          }
         }
         return
       case 'fly': {
@@ -854,54 +863,48 @@ export function createDuelPanel({
     // 选过一次就算看过了。
     room.taught = key
   }
-  // ---- 声音：现场合成，不用下载文件。默认关，牌桌右上角可以开。
+  // ---- 声音：用代码现算，不用下载文件。默认关，牌桌右上角可以开。
   let audio = null
+  let speaker = null
   let loud = recall('duel-sound', { on: false }).on
-  function tone(freq, at, long, type = 'triangle', volume = 0.12, to = freq) {
-    const osc = audio.createOscillator()
-    const gain = audio.createGain()
-    const t = audio.currentTime + at
-    osc.type = type
-    osc.frequency.setValueAtTime(freq, t)
-    osc.frequency.exponentialRampToValueAtTime(to, t + long)
-    gain.gain.setValueAtTime(volume, t)
-    gain.gain.exponentialRampToValueAtTime(0.0008, t + long)
-    osc.connect(gain).connect(audio.destination)
-    osc.start(t)
-    osc.stop(t + long)
-  }
-  function rustle(at, long, freq, volume) {
-    const size = Math.ceil(audio.sampleRate * long)
-    const data = audio.createBuffer(1, size, audio.sampleRate)
-    const wave = data.getChannelData(0)
-    for (let i = 0; i < size; i++) wave[i] = (Math.random() * 2 - 1) * (1 - i / size) ** 2
-    const src = audio.createBufferSource()
-    const filter = audio.createBiquadFilter()
-    const gain = audio.createGain()
-    src.buffer = data
-    filter.type = 'bandpass'
-    filter.frequency.value = freq
-    gain.gain.value = volume
-    src.connect(filter).connect(gain).connect(audio.destination)
-    src.start(audio.currentTime + at)
-  }
-  const sounds = {
-    card: () => rustle(0, 0.09, 2600, 0.5),
-    hurt: () => { rustle(0, 0.16, 700, 0.9); tone(150, 0, 0.22, 'sine', 0.3, 55) },
-    heal: () => { tone(660, 0, 0.18); tone(990, 0.09, 0.3) },
-    turn: () => { tone(523, 0, 0.25); tone(784, 0.12, 0.45) },
-    ask: () => tone(880, 0, 0.16, 'sine', 0.1),
-    fall: () => { tone(196, 0, 0.9, 'sine', 0.3, 65); rustle(0, 0.5, 300, 0.5) },
-    win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.12, 0.5)),
-    lose: () => [392, 330, 262].forEach((f, i) => tone(f, i * 0.2, 0.6)),
-  }
-  function sound(name) {
-    if (!loud || panel.hidden) return
+  const clips = new Map()
+  const played = new Map()
+  // 浏览器要等人点过页面才肯出声，切出去再回来也可能停掉。每次点牌桌顺手叫醒它。
+  function wake() {
+    if (!loud || destroyed) return
     try {
-      audio ||= new (pane.ownerDocument.defaultView.AudioContext)()
-      if (audio.state === 'suspended') void audio.resume()
-      sounds[name]()
+      if (!audio) {
+        audio = new (pane.ownerDocument.defaultView.AudioContext)()
+        // 几个声音撞在一起时压一压，不炸耳朵。
+        speaker = audio.createDynamicsCompressor()
+        speaker.connect(audio.destination)
+      }
+      if (audio.state !== 'running') return audio.resume()
     } catch {}
+  }
+  function sound(name, wait = 0) {
+    // 没醒就不排队，否则一醒过来会一起响。
+    if (!loud || panel.hidden || audio?.state !== 'running') return
+    const now = audio.currentTime
+    if (now - (played.get(name) ?? -1) < 0.12) return
+    played.set(name, now)
+    if (!clips.has(name)) {
+      const wave = renderSound(name)
+      const clip = audio.createBuffer(1, wave.length, rate)
+      clip.copyToChannel(wave, 0)
+      clips.set(name, clip)
+    }
+    const src = audio.createBufferSource()
+    src.buffer = clips.get(name)
+    src.connect(speaker)
+    src.start(now + (calm.matches ? 0 : wait))
+  }
+  // 桌上新出现的牌各有各的声音，同时出现好几张只响最要紧的一个。
+  function cardSound(list) {
+    const has = (test) => list.some(({ card, verdict }) => !verdict && test(card.name))
+    if (has((name) => shaNames.includes(name))) return sound('sha', 0.2)
+    if (has((name) => name === 'shan')) return sound('shan')
+    sound(has((name) => tricks.includes(name)) ? 'trick' : 'card')
   }
   function drawSound() {
     el('sound').textContent = '♪'
@@ -913,8 +916,9 @@ export function createDuelPanel({
     loud = !loud
     store('duel-sound', { on: loud })
     drawSound()
-    sound('turn')
+    void Promise.resolve(wake()).then(() => sound('turn'))
   }
+  for (const type of ['pointerup', 'keydown']) panel.addEventListener(type, () => void wake())
   drawSound()
   // ---- 等人的房间。
   function seatRoom() {
