@@ -90,7 +90,7 @@ const T = {
     async 无懈逐个目标都问(){
       const n=()=>labels.filter(l=>l.includes('要抵消吗')).length
       const nulls=C('s',11,'wuxie')
-      for(const [name,mine,other] of [['wugu',3,3],['taoyuan',3,3],['nanman',2,2],['wanjian',2,2]]){
+      for(const [name,mine,other] of [['wugu',2,3],['taoyuan',2,3],['nanman',2,2],['wanjian',2,2]]){
         for(const own of [true,false]){
           const p=await setup(['许褚','赵云','关羽']);for(const q of p)q.hp=2
           const w=C('h',1,name);p[0].hand=[nulls];p[own?0:1].hand.push(w);labels=[];await go(p[own?0:1],w)
@@ -229,6 +229,10 @@ const T = {
     async 结算顺序按座次(){const[a,b,c]=await setup(['关羽','张飞','赵云']);const s=C('s',7,'sha');a.hand=[s];await go(a,s,[c,b]);const hits=D.room.log.filter(e=>/受到 1 点/.test(e.text||'')).map(e=>e.text.slice(0,2));eq(hits.slice(-2),['P1','P2'])},
     // ---- 每种牌
     async 五谷丰登按顺序拿(){const[a,b,c]=await setup(['关羽','张飞','赵云']);const w=C('h',3,'wugu');a.hand=[w];await go(a,w);eq([a,b,c].map(p=>p.hand.length),[1,1,1])},
+    async 不问自己要不要抵消自己的好牌(){const[a]=await setup(['关羽','张飞','赵云']);const w=C('h',7,'wuzhong');a.hand=[w,C('s',11,'wuxie')];await go(a,w);eq([labels.some(l=>l.includes('抵消')),a.hand.length],[false,3])},
+    async 别人的好牌仍可抵消(){const[a,b]=await setup(['关羽','张飞','赵云']);const w=C('h',7,'wuzhong');b.hand=[w];a.hand=[C('s',11,'wuxie')];script=[first];await go(b,w);eq([labels.some(l=>l.includes('抵消')),b.hand.length],[true,0])},
+    async 响应再多群体锦囊也留在桌上(){const p=await setup(['关羽','张飞','赵云','马超','孙权'],{five:true});const w=C('s',7,'nanman');p[0].hand=[w];for(const q of p.slice(1))q.hand=[C('s',7,'sha')];await go(p[0],w);const t=D.room.table;eq([t[0].card.name,t.length<=3],['nanman',true])},
+    async 五谷亮出的牌全桌可见(){const[a]=await setup(['关羽','张飞','赵云']);const w=C('h',3,'wugu');a.hand=[w];let over=false,seen=0;const done=go(a,w).then(()=>{over=true});while(!over){const n=[0,1,2,null].map(i=>D.view(i).spread?.length);if(n.every(x=>x===3))seen++;await tick()}await done;eq([seen>0,D.room.spread],[true,null])},
     async 无中生有(){const[a]=await setup(['关羽','张飞','赵云']);const w=C('h',7,'wuzhong');a.hand=[w];await go(a,w);eq(a.hand.length,2)},
     async 桃园结义(){const p=await setup(['关羽','张飞','赵云']);for(const q of p)q.hp=2;const w=C('h',1,'taoyuan');p[0].hand=[w];await go(p[0],w);eq(p.map(q=>q.hp),[3,3,3])},
     async 桃和满血(){const[a]=await setup(['张飞','关羽','赵云']);const t=C('h',7,'tao');a.hand=[t];eq(D.uses(a,t).length,0);a.hp=2;await go(a,t);eq(a.hp,3)},
