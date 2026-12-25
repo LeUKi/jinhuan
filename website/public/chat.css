@@ -3019,9 +3019,9 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-pile { display: flex; gap: 5px; width: 100%; min-height: 112px; padding: 6px; border: 1.5px dashed #ffdf9d4d; border-radius: 12px; }
 .cm-duel .duel-pile button:not(.cm-ibtn) { zoom: .8; min-height: 0; background: none; }
 .cm-duel .taken { position: relative; }
-.cm-duel .taken .duel-card { filter: grayscale(.8) brightness(.42); }
-.cm-duel .taken small { position: absolute; inset: auto 3px 5px; padding: 1px 0; border-radius: 6px; background: #0b1719e6; text-align: center; color: #ffe9b8; font-size: 13px; overflow: hidden; white-space: nowrap; }
-.cm-duel [data-part=spread] .taken small { font-size: 19px; }
+.cm-duel .taken .duel-card { filter: grayscale(.8) brightness(.5); }
+.cm-duel .taken > small { position: absolute; inset: auto 3px 5px; padding: 1px 0; border-radius: 6px; background: #0b1719e6; text-align: center; color: #ffe9b8; font-size: 13px; overflow: hidden; white-space: nowrap; }
+.cm-duel [data-part=spread] .taken > small { font-size: 19px; }
 .cm-duel [data-part=spread] { position: absolute; left: 50%; top: 50%; z-index: 2; display: none; flex-wrap: wrap; justify-content: center; width: 326px; gap: 6px; zoom: .62; translate: -50% -50%; pointer-events: none; }
 .cm-duel.spreading [data-part=spread] { display: flex; }
 .cm-duel.spreading [data-part=stage] { opacity: 0; }
@@ -3617,3 +3617,28 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .room-seat .room-team.team-1, .cm-duel .seat-role.team-1 { background: #2c5fa8; color: #fff; }
 .cm-duel .room-seat .room-team.team-2, .cm-duel .seat-role.team-2 { background: #2f7d4f; color: #fff; }
 .cm-duel .room-seat .room-team.team-3, .cm-duel .seat-role.team-3 { background: #a67a12; color: #fff; }
+
+/* 电脑上聊天和记录放在牌桌左边。群聊那一栏太窄时让出位置，牌桌不动。 */
+.cm-pane.gr-wide.duel-sided { grid-template-columns: minmax(0, 1fr) var(--duel-side) var(--guess-w); }
+.cm-pane.gr-wide.duel-cover { grid-template-columns: 0 minmax(0, 1fr) var(--guess-w); }
+.cm-pane.duel-cover > .cm-chat-column { display: none; }
+.gr-wide > .cm-duel.duel-side { grid-area: 1 / 2; border-right: 1px solid #c9a35a47; box-shadow: none; background: #101c1e; }
+.cm-duel.duel-side::before, .cm-duel.duel-side::after { display: none; }
+.gr-wide > .cm-duel .duel-head { gap: 0; }
+.gr-wide > .cm-duel .duel-head strong { font-size: 15px; letter-spacing: 0; }
+.gr-wide > .cm-duel .duel-head button:not(.cm-ibtn) { padding-inline: 7px; }
+.duel-side .duel-head { border-bottom: 1px solid #c9a35a2e; }
+.cm-duel.duel-side [data-part=log].open { position: static; flex: 1; min-height: 0; height: auto; border-radius: 0; background: none; box-shadow: none; transition: none; }
+.duel-side [data-part=grip] { display: none; }
+.cm-duel.duel-side [data-part=lines] { padding: 10px 2px; }
+.cm-duel .duel-head [data-part=sideOpen].fresh { color: #ffd98a; font-weight: 700; }
+.cm-duel .duel-head [data-part=sideOpen][aria-expanded=true] { color: #f3dfae; background: #ffffff14; }
+
+/* 快捷回应。 */
+.cm-duel .cm-compose [data-part=quick]:not(.cm-ibtn) { flex: none; min-width: 48px; min-height: 34px; padding: 0 10px; border-radius: 17px; background: #c9a35a2b; color: #f3dfae; font-size: 13px; white-space: nowrap; }
+.cm-duel .cm-compose [data-part=quick]:disabled { opacity: .55; }
+.cm-duel .cm-compose [data-part=quick] { order: 3; }
+.cm-duel .duel-quips { position: absolute; z-index: 8; right: 12px; left: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; max-width: 420px; margin-left: auto; max-height: 56%; overflow-y: auto; padding: 10px 12px 12px; border-radius: 14px; background: #132123f7; box-shadow: 0 0 0 1px #c9a35a66, 0 12px 40px #000a; }
+.cm-duel .duel-quips small { grid-column: 1 / -1; color: #c9b88f; font-size: 13px; }
+.cm-duel .duel-quips button:not(.cm-ibtn) { min-height: 44px; padding: 6px 10px; background: #ffffff12; color: #f3ead2; font-size: 14px; line-height: 1.35; text-align: left; }
+.cm-duel .duel-quips button:hover { background: #ffffff22; }
