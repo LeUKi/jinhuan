@@ -2927,6 +2927,17 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .cm-head { flex-wrap: wrap; gap: 4px; }
 .cm-duel .cm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
 .cm-duel .duel-aim { color: var(--primary); font-size: 13px; text-align: center; }
+.cm-duel.my-turn { position: relative; }
+.cm-duel.my-turn .duel-row { background: var(--primary-soft); }
+.cm-duel.my-turn [data-part=hint] { color: var(--primary); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .cm-duel.my-turn::after {
+    content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    box-shadow: inset 0 0 0 3px var(--primary), inset 0 0 24px var(--primary);
+    opacity: 0; animation: duel-turn-pulse 850ms ease-in-out 2;
+  }
+}
+@keyframes duel-turn-pulse { 40% { opacity: .85; } }
 .cm-duel .duel-row { border-top: 1px solid var(--line); }
 .cm-duel [data-part=hint] { flex: 1; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
 .cm-duel [data-part=hand] { align-items: stretch; }

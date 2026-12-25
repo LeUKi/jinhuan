@@ -328,6 +328,7 @@ export function createDuelPanel({
       messages: [],
       round: 1,
       turn: 0,
+      playPhase: false,
       ended: false,
       busy: false,
       pending: null,
@@ -412,6 +413,7 @@ export function createDuelPanel({
       return
     }
     room.lordStarted = true
+    room.playPhase = true
     note('第 1 轮 · 你先出牌')
     render()
   }
@@ -785,7 +787,10 @@ export function createDuelPanel({
           if (current.hp) {
             current.draw(2)
             note('第 ' + room.round + ' 轮 · 你摸了两张牌')
-            if (!skip) return
+            if (!skip) {
+              room.playPhase = true
+              return
+            }
             await trim(current)
           }
         } else {
@@ -943,6 +948,7 @@ export function createDuelPanel({
   }
   function render() {
     if (destroyed || panel.hidden) return
+    panel.classList.toggle('my-turn', room.playPhase && hero().hp > 0 && !room.ended)
     const open = button('＋ 三人桌', () => openRoom())
     const identity = button('＋ 五人身份场', identityRoom)
     identity.disabled = room.busy
@@ -1002,7 +1008,7 @@ export function createDuelPanel({
   function controls() {
     const { selected, target, pending, inspect } = room
     let hint =
-      '第 ' + room.round + ' 轮 · 我的手牌 ' + hero().hand.length + ' 张'
+      '第 ' + room.round + ' 轮 · 轮到你出牌 · 手牌 ' + hero().hand.length + ' 张'
     if (room.ended) hint = '本桌已结束'
     else if (pending) hint = pending.label
     else if (!hero().hp) hint = '已离场 · 观战中'
@@ -1061,6 +1067,7 @@ export function createDuelPanel({
   el('pass').onclick = () => {
     if (room.pending) return answer(null)
     if (room.ended) return room.identity ? identityRoom() : openRoom()
+    room.playPhase = false
     run(finishTurn)
   }
   el('at').onclick = () => {
