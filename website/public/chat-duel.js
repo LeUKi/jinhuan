@@ -147,7 +147,10 @@ export function createDuelPanel({
   el('toHall').append(glyph('chevL'))
   el('back').onclick = () => close(true)
   sendOnEnter(el('draft'), () => el('chat').requestSubmit())
+  let keyed = false
+  panel.addEventListener('pointerdown', () => { keyed = false }, true)
   panel.addEventListener('keydown', (e) => {
+    keyed = e.key === 'Tab' || e.key === 'Enter' || e.key === ' ' || keyed
     if (e.key === 'Escape' && (drag?.ghost || room?.inspect) && !panel.querySelector('dialog[open]')) {
       e.preventDefault()
       e.stopPropagation()
@@ -846,7 +849,7 @@ export function createDuelPanel({
     const people = f.seats.map((seat, i) => {
       if (!seat) {
         const item = host ? button('＋ 电脑', () => send({ do: 'bot', seat: i }, item)) : button(mine ? '坐这里' : '坐下', () => (mine ? send({ do: 'sit', seat: i }, item) : attempt(() => command(f.id, { do: 'sit', seat: i, ...wishBody() }), item)))
-        return h('div', { class: 'room-seat empty' }, node('span', '', 'duel-face'), node('b', '空位'), item)
+        return h('div', { class: 'room-seat empty' }, node('span', '', 'duel-face'), node('b', '空位'), !f.kicked && item)
       }
       const face = seat.want ? facePic({ role: seat.want, skin: seat.skin }) : seatFace(seat)
       const state = seat.bot ? '电脑' : !seat.online ? '离线' : i === f.host ? '房主' : seat.ready ? '已准备' : '未准备'
@@ -889,7 +892,7 @@ export function createDuelPanel({
     const quit = button(mine ? '离开这桌' : '不看了', leaveTable)
     return [
       h('section', { class: 'room-people' }, ...people),
-      !mine && node('p', '你在旁观这桌。点空位就能加入。', 'hall-none'),
+      !mine && node('p', f.kicked ? '房主把你请出了这桌。你还能在这里看他们打，也可以自己开一桌。' : '你在旁观这桌。点空位就能加入。', 'hall-none'),
       want,
       h('section', { class: 'room-set' + (host ? '' : ' locked') },
         chips('玩法', [true, false], f.options.identity, (v) => (v ? '身份场' : '混战'), 'identity'),
@@ -2172,6 +2175,14 @@ export function createDuelPanel({
     el('draft').placeholder = room.link.kind === 'online' ? '说一句，群里也看得到' : '说点什么…'
     controls()
     teach()
+    keepFocus()
+  }
+  // 用键盘玩时，弹窗关掉或按钮被换掉后焦点会掉回页面开头，这里接住它。
+  function keepFocus() {
+    const doc = pane.ownerDocument
+    if (!keyed || doc.activeElement !== doc.body || panel.querySelector('dialog[open]')) return
+    const spot = panel.querySelector('[data-part=hand] button:not([aria-disabled=true])') || (el('pass').hidden ? el('menuOpen') : el('pass'))
+    spot.focus({ preventScroll: true })
   }
   // 现在在等谁，让不该动的人也看得懂。
   function waitingFor() {

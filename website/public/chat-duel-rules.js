@@ -472,11 +472,15 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
         cast(player, '枭姬', '，摸两张牌')
       }
     }
-    if (hand && !player.hand.length && has(player, '连营')) {
+    if (hand || gear.length) await parted(player, hand && !player.hand.length)
+  }
+  // 失去手牌或装备之后的技能。emptied 表示失去的是最后的手牌。
+  async function parted(player, emptied) {
+    if (emptied && has(player, '连营')) {
       player.draw(1)
       cast(player, '连营', '，摸一张牌')
     }
-    if ((hand || gear.length) && has(player, '屯田') && player.playerid !== room.turn && !room.ended)
+    if (has(player, '屯田') && player.playerid !== room.turn && !room.ended)
       await judge(player, '屯田', (c) => c.suit !== 'heart', (c) => c.suit !== 'heart' && 'fields')
   }
   function suitOf(player, card) {
@@ -2143,8 +2147,14 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
         if (cards.length < cost) return false
         p.used.dimeng = true
         if (cost) await shed(p, cards)
-        ;[a.hand, b.hand] = [b.hand, a.hand]
+        // 两人都先失去全部手牌再拿到对方的，连营和屯田照常触发。
+        const [mine, yours] = [a.hand.slice(), b.hand.slice()]
         cast(p, '缔盟', '，' + a.name + ' 与 ' + b.name + ' 交换手牌')
+        a.hand = []
+        b.hand = []
+        a.hand.push(...yours)
+        b.hand.push(...mine)
+        for (const [who, gone] of [[a, mine], [b, yours]]) if (gone.length) await parted(who, true)
         return true
       },
     },

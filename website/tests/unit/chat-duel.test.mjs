@@ -143,6 +143,8 @@ const T = {
     async 行殇放逐(){const[a,b,c]=await setup(['曹丕','张飞','赵云']);script=[()=>b];await D.hurt(a,{source:c});eq([b.facedown,b.hand.length],[true,1]);c.hp=1;c.hand=[C('s',1,'sha')];c.weapon=C('c',1,'zhuge');await D.hurt(c,{source:a});eq([c.dead,a.hand.length],[true,2])},
     async 好施(){const[a,b,c]=await setup(['鲁肃','张飞','赵云']);a.hand=[C('s',1,'sha'),C('s',1,'sha')];b.hand=[C('s',1,'sha')];script=[yes];await D.draw(a);eq([a.hand.length,c.hand.length],[3,3])},
     async 缔盟(){const[a,b,c]=await setup(['鲁肃','张飞','赵云']);a.hand=[C('s',1,'sha'),C('s',1,'sha')];b.hand=[C('h',1,'tao'),C('h',1,'tao')];script=[()=>b,()=>c,P=>P.choices.slice(0,2)];await D.skills.dimeng.run(a);eq([a.hand.length,b.hand.length,c.hand.length],[0,0,2])},
+    async 缔盟触发连营(){const[a,b,c]=await setup(['鲁肃','陆逊','赵云']);b.hand=[C('h',1,'tao')];c.hand=[C('s',1,'sha')];script=[()=>b,()=>c];await D.skills.dimeng.run(a);eq([b.hand.length,b.hand.some(x=>x.name==='sha'),c.hand.map(x=>x.name)],[2,true,['tao']])},
+    async 缔盟触发屯田(){const[a,b,c]=await setup(['鲁肃','邓艾','赵云']);b.hand=[C('h',1,'tao')];c.hand=[C('s',1,'sha')];script=[()=>b,()=>c];await D.skills.dimeng.run(a);eq([b.fields.length,b.hand.length],[1,1])},
     async 英魂(){const[a,b]=await setup(['孙坚','张飞','赵云']);a.hp=1;script=[()=>b,()=>true];await D.begin(a);eq(b.hand.length,2)},
     async 肉林酒池(){const[a,b]=await setup(['董卓','孙尚香','赵云']);const s=C('s',7,'sha');a.hand=[s];b.hand=[C('d',2,'shan')];eq(D.forms(a,s).map(f=>f.name),['sha','jiu']);await go(a,s,b);eq([b.hp,b.hand.length],[2,0])},
     async 崩坏(){const[a,b]=await setup(['董卓','孙尚香','赵云']);script=[()=>false];await D.endPhase(a);eq([a.hp,a.maxHp],[7,7])},

@@ -310,7 +310,7 @@ export function createDuelHub({ store, speed = 1 }) {
   function frame(table, uid, after = 0, epoch = '') {
     const seat = seatOf(table, uid)
     const out = {
-      id: table.id, rev: table.rev, state: table.state, options: table.options, seat, broken: table.broken || undefined, watching: watching(table),
+      id: table.id, rev: table.rev, state: table.state, options: table.options, seat, kicked: table.kicked.has(uid) || undefined, broken: table.broken || undefined, watching: watching(table),
       host: table.seats.findIndex((s) => s?.uid === table.host), games: table.games,
       seats: table.seats.map((s) => s && { name: s.name, avatar: s.avatar, bot: s.bot, ready: s.ready, want: s.want, skin: s.skin, online: s.bot || online(s.uid), away: s.away || s.left, idle: s.idle }),
     }
