@@ -3433,7 +3433,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel [data-part=pool] .pick-hero:not(.cm-ibtn) { display: flex; align-items: stretch; width: 100%; padding: 0; overflow: hidden; border-radius: 10px; background: #ffffff12; color: var(--text); text-align: left; }
 .cm-duel [data-part=pool] .pick-hero.picked:not(.cm-ibtn) { background: #a62c1d8c; }
 .cm-duel .pick-art { position: relative; flex: 0 0 92px; }
-.cm-duel .pick-art .duel-art { height: 100%; min-height: 122px; }
+.cm-duel .pick-art .duel-art { height: 100%; min-height: 122px; background-size: cover !important; background-position-y: 12% !important; }
 .cm-duel .pick-art b { position: absolute; inset: auto 0 0; padding: 16px 4px 5px; background: linear-gradient(#0000, #000c); color: #fff4d6; font: 700 18px/1.2 var(--brush); text-align: center; }
 .cm-duel .pick-text { flex: 1; min-width: 0; padding: 8px 12px; }
 .cm-duel .pick-text small { color: var(--text-2); font-size: 12px; }

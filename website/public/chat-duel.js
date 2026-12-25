@@ -1113,7 +1113,7 @@ export function createDuelPanel({
       const option = button('', () => box.take(option, '就用 ' + role, i))
       option.className = 'pick-hero'
       const art = node('span', '', 'pick-art')
-      art.append(crop(role, 4 / 3, 1.85, 0.25), node('b', role))
+      art.append(crop(role, 2, 9), node('b', role))
       const text = node('span', '', 'pick-text')
       text.append(node('small', info.group + ' · ' + info.hp + ' 体力' + (me_.identity === '主公' && room.players.length > 4 ? '，主公再加 1' : '')))
       if (easy.has(role)) text.append(node('em', '好上手'))
