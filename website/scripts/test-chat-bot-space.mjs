@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -31,8 +31,22 @@ const freePort = async () => {
 }
 const port = await freePort()
 const origin = `http://127.0.0.1:${port}`
-// 机器人回调地址：只需要能收到请求，回复不经过回调
-const hook = createHttpServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}') }) })
+// 记录收到的命令；回复仍走原有推送接口。
+const callbacks = new Map()
+const hook = createHttpServer(async (req, res) => {
+  req.setEncoding('utf8')
+  let body = ''
+  for await (const chunk of req) body += chunk
+  const payload = JSON.parse(body)
+  callbacks.set(payload.message_id, payload)
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end('{}')
+})
+async function callbackFor(id) {
+  for (let i = 0; i < 100 && !callbacks.has(id); i++) await delay(50)
+  assert.ok(callbacks.has(id), `expected a webhook for message ${id}`)
+  return callbacks.get(id)
+}
 hook.on('connection', socket => socket.on('error', () => {}))
 hook.listen(0, '127.0.0.1')
 await once(hook, 'listening')
@@ -122,6 +136,31 @@ try {
   const ping = await send(member, '/ping 在吗')
   assert.equal(ping.bot_space, true, 'command message is routed to bot space')
   assert.ok(db.prepare('SELECT 1 FROM chat_bot_events WHERE message_id=?').get(ping.id))
+  const pingPayload = await callbackFor(ping.id)
+  assert.deepEqual(Object.keys(pingPayload).sort(), [
+    'args', 'bot_username', 'command', 'created_at', 'event_id', 'group_id',
+    'installation_id', 'message_id', 'sender_id', 'sender_username', 'type',
+  ])
+  assert.equal(pingPayload.args, '在吗')
+
+  const multiline = await send(member, '/ping a\nb')
+  const multilinePayload = await callbackFor(multiline.id)
+  assert.equal(multilinePayload.command, 'ping')
+  assert.equal(multilinePayload.args, 'a\nb')
+
+  const form = new FormData()
+  form.set('for', 'chat')
+  form.set('file', new File([readFileSync(join(website, 'public/chat-abyss/badge.webp'))], 'fixture.webp', { type: 'image/webp' }))
+  const uploaded = await fetch(origin + '/api/uploads', { method: 'POST', headers: { origin, cookie: member.cookie }, body: form })
+  assert.equal(uploaded.status, 200, await uploaded.clone().text())
+  const { key: imageKey } = await uploaded.json()
+  const withImage = await send(member, '/ping x', { media: [{ key: imageKey, w: 144, h: 129 }] })
+  const imagePayload = await callbackFor(withImage.id)
+  assert.equal(imagePayload.args, 'x')
+  assert.deepEqual(imagePayload.media, [{ url: `${origin}/img/${imageKey}`, kind: 'image', w: 144, h: 129 }])
+  const imageURL = new URL(imagePayload.media[0].url)
+  assert.equal(imageURL.origin, origin)
+
   const reply = await botPush({ text: 'pong', reply_to: ping.id })
   list = await main(other)
   assert.ok(!list.some(m => m.id === ping.id || m.id === reply.message_id))
@@ -168,7 +207,7 @@ try {
 
   // 5. 实时投递：主消息流的帧里没有 BOT 空间消息，只带数量提示
   const visibleIds = new Set([plain.id, helperOld.id, humanReply.id])
-  const botIds = new Set([pushed.message_id, ping.id, reply.message_id, panel.id, help.id])
+  const botIds = new Set([pushed.message_id, ping.id, multiline.id, withImage.id, reply.message_id, panel.id, help.id])
   for (let i = 0; i < 100 && !frames.some(f => f.type === 'batch' && f.items.some(m => m.id === helperNew.id) || f.bot_space); i++) await delay(50)
   await delay(500)
   const batches = frames.filter(f => f.type === 'batch')
@@ -189,11 +228,26 @@ try {
   // 侧栏里发的、触发指令的消息不受标记影响，仍在侧栏
   view = await space(other)
   for (const id of [panel.id, ping.id, reply.message_id, pushed.message_id]) assert.ok(view.items.some(m => m.id === id))
+  // 指令不能向机器人发送入库时会被截掉的参数；回车按入库口径处理。
+  const storedBody = db.prepare('SELECT body FROM chat_messages WHERE id=?')
+  const botEvent = db.prepare('SELECT 1 FROM chat_bot_events WHERE message_id=?')
+  const prefix = '/ping\n'
+  const limitArgs = 'a'.repeat(2000 - prefix.length)
+  const atLimit = await send(member, '/ping\r\n' + limitArgs)
+  assert.equal(storedBody.get(atLimit.id).body, prefix + limitArgs)
+  assert.equal((await callbackFor(atLimit.id)).args, limitArgs)
+  const tooLong = await send(member, prefix + 'b'.repeat(limitArgs.length + 1))
+  assert.equal(storedBody.get(tooLong.id).body, prefix + 'b'.repeat(limitArgs.length))
+  assert.equal(botEvent.get(tooLong.id), undefined)
+  const loneCr = await send(member, '/ping\rx')
+  assert.equal(storedBody.get(loneCr.id).body, '/pingx')
+  assert.equal(botEvent.get(loneCr.id), undefined)
+
   // 不在群里的人不能被标记
   db.prepare('DELETE FROM chat_members WHERE group_id=? AND user_id=?').run(GID, other.id)
   await api(`/chat/groups/${GID}/bot-space/members/${other.id}`, 404, { who: admin, method: 'PUT' })
 
-  console.log('BOT 空间：机器人推送、指令与回复、侧栏发言、成员标记 / 移回（含历史）、权限、未读 / @ / 预览 / 通知、实时投递过滤均通过')
+  console.log('BOT 空间：机器人推送、指令与回复、多行参数与附件回调、指令长度与回车边界、侧栏发言、成员标记 / 移回（含历史）、权限、未读 / @ / 预览 / 通知、实时投递过滤均通过')
 } catch (error) {
   if (logs) console.error(logs)
   throw error
