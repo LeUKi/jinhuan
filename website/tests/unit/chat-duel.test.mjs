@@ -86,6 +86,21 @@ const T = {
     async 青龙连杀(){const[a,b]=await setup(['许褚','张飞','马超']);a.weapon=C('s',5,'qinglong');const s=C('s',4,'sha'),s2=C('c',4,'sha');a.hand=[s,s2];b.hand=[C('d',2,'shan')];script=[first];await go(a,s,b);eq([b.hp,a.attacks],[3,1])},
     async 丈八(){const[a,b]=await setup(['许褚','张飞','马超']);a.weapon=C('s',12,'zhangba');a.hand=[C('s',2,'shan'),C('h',3,'tao')];script=[P=>P.choices.slice(0,2),P=>b];await D.skills.zhangba.run(a);eq([b.hp,a.hand.length],[3,0])},
     async 借刀(){const[a,b,c]=await setup(['许褚','张飞','马超']);b.weapon=C('c',1,'zhuge');const j=C('c',12,'jiedao');a.hand=[j];const p=D.make(a,[j]);script=[P=>c];const t=await D.aimMore(a,p,b);await D.use(a,p,t);eq([a.hand[0]?.name,b.weapon],['zhuge',null])},
+    // 手里有无懈的人，对每一名受影响的角色都要单独问到；自己用的群体锦囊也一样。
+    async 无懈逐个目标都问(){
+      const n=()=>labels.filter(l=>l.includes('要抵消吗')).length
+      const nulls=C('s',11,'wuxie')
+      for(const [name,mine,other] of [['wugu',3,3],['taoyuan',3,3],['nanman',2,2],['wanjian',2,2]]){
+        for(const own of [true,false]){
+          const p=await setup(['许褚','赵云','关羽']);for(const q of p)q.hp=2
+          const w=C('h',1,name);p[0].hand=[nulls];p[own?0:1].hand.push(w);labels=[];await go(p[own?0:1],w)
+          eq(n(),own?mine:other,name+(own?' 自己用':' 别人用'))
+        }
+      }
+      for(const kind of ['lebu','bingliang','shandian']) for(const who of [0,1]){const p=await setup(['许褚','赵云','关羽']);p[0].hand=[nulls];p[who].judge=[C('s',3,kind)];top(C('h',5,'sha'));top(C('h',5,'sha'));labels=[];await D.judgment(p[who]);eq(n(),1,kind+who)}
+      for(const kind of ['guohe','shunshou','juedou','huogong']){const p=await setup(['许褚','赵云','关羽']);const w=C('h',3,kind);p[0].hand=[nulls];p[1].hand=[w];p[2].hand=[C('s',4,'shan')];labels=[];await go(p[1],w,p[2]);eq(n(),1,kind)}
+      const p=await setup(['许褚','赵云','关羽']);const w=C('h',3,'wugu');p[0].cargo=[nulls];p[0].treasure=C('d',5,'muniu');p[1].hand=[w];labels=[];await go(p[1],w);eq(n(),3,'木牛里的无懈')
+    },
     async 无懈可被反制(){const[a,b]=await setup(['许褚','张飞','马超']);const w=C('h',7,'wuzhong');const g=C('s',3,'guohe');a.hand=[g,C('c',12,'wuxie')];b.hand=[C('s',11,'wuxie'),C('d',2,'shan')];script=[first];await go(a,g,b);eq([a.hand.length,b.hand.length],[0,0])},
     async 帷幕含群体(){const[a,b]=await setup(['许褚','贾诩','马超']);const n=C('s',7,'nanman');a.hand=[n];await go(a,n);eq(b.hp,3);eq(D.canTarget(a,D.make(a,[C('s',3,'guohe')]),Object.assign(b,{hand:[C('h',2,'shan')]})),false)},
     async 祸首来源(){const[a,b,c]=await setup(['许褚','孟获','夏侯惇']);top(C('s',9,'sha'));const n=C('s',7,'nanman');a.hand=[n];await go(a,n);eq([b.hp,c.hp,b.hp+a.hp<8],[3,3,true],'刚烈反伤应落在孟获')},
@@ -160,8 +175,12 @@ const T = {
     async 直谏(){const[a,b]=await setup(['张昭张纮','赵云','张飞']);const w=C('c',1,'zhuge');a.hand=[w];script=[first,()=>b];await D.skills.zhijian.run(a);eq([b.weapon===w,a.hand.length],[true,1])},
     async 固政(){const[a,b]=await setup(['张昭张纮','赵云','张飞']);b.hand=Array.from({length:7},()=>C('s',1,'shan'));script=[first];await D.discardPhase(b);eq([b.hand.length,a.hand.length],[5,2])},
     async 悲歌断肠(){const[a,b,c]=await setup(['蔡琰','赵云','张飞']);const s=C('s',7,'sha');b.hand=[s];a.hand=[C('s',2,'shan')];top(C('s',5,'sha'));script=[()=>null,first];await go(b,s,a);eq([a.hp,b.facedown],[2,true]);await D.hurt(a,{source:b,num:5});eq([a.dead,b.skills.length],[true,0])},
-    async 不屈(){const[a]=await setup(['周泰','赵云','张飞']);a.hp=1;top(C('s',5,'sha'));await D.hurt(a,{});eq([a.dead,a.hp,a.wounds.length],[false,0,1]);top(C('s',5,'sha'));await D.hurt(a,{});eq(a.dead,true)},
-    async 据守翻面(){const[a]=await setup(['曹仁','赵云','张飞']);script=[yes];await D.endPhase(a);eq([a.hand.length,a.facedown],[3,true]);eq(await D.begin(a),'over')},
+    async 不屈(){const[a]=await setup(['周泰','赵云','张飞']);a.hp=1;top(C('s',5,'sha'));await D.hurt(a,{});eq([a.dead,a.hp,a.wounds.length],[false,1,1]);a.hp=0;top(C('s',6,'sha'));a.hp=1;await D.hurt(a,{num:3});eq([a.dead,a.hp,a.wounds.length,D.handLimit(a)],[false,1,2,2]);top(C('s',5,'sha'));await D.hurt(a,{});eq([a.dead,a.wounds.length],[true,0])},
+    async 奋激(){const[a,b,c]=await setup(['周泰','赵云','张飞']);b.hand=[C('s',1,'sha')];script=[yes];await D.takeFrom(c,b,{title:'测试'});eq([a.hp,b.hand.length],[3,2]);c.weapon=C('c',1,'zhuge');script=[yes];await D.takeFrom(b,c,{title:'测试'});eq([a.hp,c.hand.length],[3,0])},
+    async 据守翻面(){const[a]=await setup(['曹仁','赵云','张飞']);for(let i=0;i<4;i++)top(C('s',i+2,'sha'));script=[yes,first];await D.endPhase(a);eq([a.hand.length,a.facedown],[3,true]);eq(await D.begin(a),'over');eq(a.facedown,false)},
+    async 据守装上装备(){const[a]=await setup(['曹仁','赵云','张飞']);for(const c of [C('s',2,'sha'),C('s',3,'sha'),C('s',4,'sha'),C('c',1,'zhuge')])top(c);script=[yes,(p)=>p.choices.filter((c)=>c.name==='zhuge')];await D.endPhase(a);eq([a.hand.length,a.weapon?.name,a.facedown],[3,'zhuge',true])},
+    async 解围移牌(){const[a,b,c]=await setup(['曹仁','赵云','张飞']);b.weapon=C('c',1,'zhuge');a.facedown=true;a.hand=[C('s',1,'sha')];script=[first,()=>b,()=>c];eq(await D.begin(a),'over');eq([a.hand.length,b.weapon,c.weapon?.name],[0,null,'zhuge'])},
+    async 解围当无懈(){const[a,b]=await setup(['曹仁','赵云','张飞']);const w=C('s',3,'guohe');a.weapon=C('c',1,'zhuge');a.hand=[C('h',2,'tao')];b.hand=[w];script=[first];await go(b,w,a);eq([a.hand.length,a.weapon],[1,null])},
     async 神速(){const[a,b]=await setup(['夏侯渊','赵云','张飞']);script=[()=>b];a.judge=[C('s',1,'lebu')];const s=await D.begin(a);eq([s,b.hp,a.hand.length,a.judge.length],['play',3,0,1])},
     async 突袭(){const[a,b,c]=await setup(['张辽','赵云','张飞']);b.hand=[C('s',1,'sha')];c.hand=[C('s',1,'sha')];script=[()=>b,()=>c];await D.draw(a);eq([a.hand.length,b.hand.length,c.hand.length],[2,0,0])},
     async 巧变移动(){const[a,b,c]=await setup(['张郃','赵云','张飞']);b.weapon=C('c',1,'zhuge');a.hand=[C('s',1,'sha')];script=[()=>null,first,()=>b,()=>c];await D.begin(a);eq([b.weapon,c.weapon?.name],[null,'zhuge'])},
@@ -189,7 +208,7 @@ const T = {
     async 木牛被拆里面的牌一起弃掉(){const[a,b]=await setup(['孙权','张飞','赵云']);b.treasure=C('d',5,'muniu');b.cargo=[C('s',7,'sha')];await go(a,C('s',3,'guohe'),b).catch(()=>{});b.treasure&&await D.shed(b,[b.treasure]);eq([b.cargo.length,D.room.discard.some(c=>c.name==='sha')],[0,true])},
     async 行殇不拿判定区(){const[a,b,c]=await setup(['曹丕','张飞','赵云']);c.hp=1;c.hand=[C('s',1,'sha')];const l=C('h',6,'lebu');c.judge=[l];c.treasure=C('d',5,'muniu');const k=C('s',9,'shandian');c.cargo=[k];script=[null];b.hand=[];await D.hurt(c,{source:a});eq([c.dead,a.hand.length,D.room.discard.includes(l),D.room.discard.includes(k)],[true,2,true,true])},
     async 克己只看出牌阶段(){const[a,b]=await setup(['吕蒙','张飞','赵云']);D.room.playPhase=false;const s=C('s',7,'sha');a.hand=[s,...Array.from({length:6},()=>C('s',1,'shan'))];await go(a,s,b);eq(a.slashed,false);await D.discardPhase(a);eq(a.hand.length,6);D.room.playPhase=true;const t=C('s',8,'sha');a.hand.push(t);await go(a,t,b);eq(a.slashed,true)},
-    async 不屈回复选哪张创(){const[a]=await setup(['周泰','张飞','赵云']);a.hp=-1;const x=C('s',5,'sha'),y=C('s',9,'sha');a.wounds=[x,y];let kinds;script=[];await D.recover(a);eq([a.hp,a.wounds.length,labels.some(l=>l.includes('移去哪张'))],[0,1,true])},
+    async 不屈回复不丢创(){const[a]=await setup(['周泰','张飞','赵云']);a.hp=1;a.wounds=[C('s',5,'sha')];await D.recover(a);eq([a.hp,a.wounds.length,D.handLimit(a)],[2,1,1])},
     async 火攻能对自己(){const[a]=await setup(['周瑜','张飞','赵云']);const f=C('h',2,'huogong'),k=C('h',3,'shan');a.hand=[f];eq(D.canTarget(a,D.make(a,[f]),a),false);a.hand=[f,k];eq(D.canTarget(a,D.make(a,[f]),a),true);script=[()=>[k],()=>[k]];await go(a,f,a);eq([a.hp,a.hand.length],[2,0])},
     async 悲歌管铁索传导(){const[a,b,c]=await setup(['蔡琰','张飞','赵云']);b.linked=c.linked=true;a.hand=[C('s',1,'shan'),C('s',2,'shan')];b.hp=c.hp=3;script=[first,first];top(C('h',2,'tao'),C('h',3,'tao'));const s=C('h',4,'huosha');await D.hurt(b,{source:c,nature:'fire',card:D.make(c,[s])});eq([a.hand.length,b.hp],[0,3])},
     async 巧变跳过摸牌触发截辎(){const[a,b]=await setup(['张郃','徐晃','赵云']);a.hand=[C('s',1,'shan')];b.hand=[];script=[first,null];await D.draw(a);eq([a.hand.length,b.hand.length],[0,1])},
@@ -269,7 +288,6 @@ const T = {
       p=await ask(['吕蒙','张飞','赵云'],async(a)=>{a.hand=Array.from({length:6},()=>C('s',1,'shan'));await D.discardPhase(a)},'克己');eq(p[0].hand.length,4,'克己')
       p=await ask(['魏延','张飞','赵云'],(a,b)=>D.hurt(b,{source:a}),'狂骨');eq(p[0].hand.length,0,'狂骨')
       p=await ask(['孙策','张飞','赵云'],async(a,b)=>{const d=C('s',1,'juedou');a.hand=[d];b.hand=[];await go(a,d,b)},'激昂');eq(p[0].hand.length,0,'激昂')
-      p=await ask(['周泰','张飞','赵云'],async(a)=>{a.hp=1;await D.hurt(a,{})},'不屈');eq(p[0].dead,true,'不屈')
       p=await ask(['左慈','张飞','赵云'],(a,b)=>D.hurt(a,{source:b}),'新生');eq(p[0].masks.length,2,'新生')
       p=await ask(['曹丕','张飞','赵云'],async(a,b,c)=>{c.hp=1;c.hand=[C('s',1,'sha')];await D.hurt(c,{source:b})},'行殇');eq(p[0].hand.length,0,'行殇')
       p=await ask(['邓艾','张飞','赵云'],async(a)=>{D.room.turn=1;a.hand=[C('s',1,'shan'),C('s',2,'shan')];await D.shed(a,[a.hand[0]])},'屯田');eq(p[0].fields.length,0,'屯田')
