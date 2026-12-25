@@ -549,7 +549,7 @@ export function createDuelHub({ store, speed = 1 }) {
   return { ready, open, lobbyLook, look, command, stop, tables, sweep }
 }
 
-export const duelMode = (options) => (modeOf(options) === 'landlord' ? '三人斗地主' : options.size + ' 人' + { identity: '身份场', melee: '混战', team: '组队' }[modeOf(options)])
+export const duelMode = (options) => (modeOf(options) === 'landlord' ? '三人斗D主' : options.size + ' 人' + { identity: '身份场', melee: '混战', team: '组队' }[modeOf(options)])
 
 export function createDuelStore(db) {
   const now = () => Math.floor(Date.now() / 1000)

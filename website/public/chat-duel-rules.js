@@ -243,7 +243,7 @@ export function face(card) {
 // mode：'team' 按 seats 里的 team 分队，打到只剩一队；'landlord' 是三人斗地主。两种玩法里身份都公开。
 // 不传 seats 时只提供规则查询，界面用它判断哪些牌能用、能打谁。
 export function createDuel({ seats = [], identity = false, mode = '', roles = [], choices = 5, random = Math.random, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), onChange = () => {} } = {}) {
-  if (mode === 'landlord' && seats.length !== 3) throw Error('斗地主要三个人')
+  if (mode === 'landlord' && seats.length !== 3) throw Error('斗D主要三个人')
   if (mode) identity = false
   let room = {
     identity,

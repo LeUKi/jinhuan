@@ -158,7 +158,7 @@ export function createDuelPanel({
 <p data-part="counts"></p>
 <div data-part="catalog"></div>
 <div class="duel-intro foot"><div data-part="detailArt"></div><p data-part="detail"></p></div>
-<p>组队时同一队的人一起赢，打到场上只剩一队为止。斗地主是一个地主打两个农民。</p>
+<p>组队时同一队的人一起赢，打到场上只剩一队为止。斗D主是一个地主打两个农民。</p>
 <p>混战里活到最后就赢。身份场里，主公和忠臣要消灭反贼和内奸；主公阵亡时，内奸独活则内奸赢，否则反贼赢。电脑只看场上公开的表现判断敌友。</p>
 <small>适配自 <a href="https://github.com/libnoname/noname/tree/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core">无名杀标准包 / 神华 / 军争</a> · <a href="/chat-duel/GPL.txt">GPL-3.0</a> · <a href="/chat-duel-rules.js">规则源码</a> · <a href="/chat-duel-standard.js">牌堆源码</a> · <a href="/chat-duel.js">界面源码</a></small>
 </dialog>
@@ -696,9 +696,9 @@ export function createDuelPanel({
   const recall = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) } } catch { return fallback } }
   const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }
   // 玩法：身份场、混战、自由组队、三人斗地主。
-  const modes = { identity: '身份场', melee: '混战', team: '组队', landlord: '斗地主' }
+  const modes = { identity: '身份场', melee: '混战', team: '组队', landlord: '斗D主' }
   const modeOf = (options) => (modes[options.mode] ? options.mode : options.identity === false ? 'melee' : 'identity')
-  const modeName = (options) => (modeOf(options) === 'landlord' ? '三人斗地主' : options.size + ' 人' + modes[modeOf(options)])
+  const modeName = (options) => (modeOf(options) === 'landlord' ? '三人斗D主' : options.size + ' 人' + modes[modeOf(options)])
   const modeNote = (options) => ({
     identity: () => rolesText(options.size),
     melee: '谁也不帮谁，活到最后的赢。',
@@ -775,7 +775,7 @@ export function createDuelPanel({
       part('要做什么', '每人一名武将，有自己的体力和技能。体力扣到 0，又没人出【桃】来救，就离场。', '混战：谁也不帮谁，活到最后的赢。'),
       part('身份场', '开局每人拿到一个身份，只有主公是公开的，其他人是谁要靠猜。', ...identities[8].filter((name, i, list) => list.indexOf(name) === i).map((name) => name + '：' + goals[name] + '。')),
       part('组队', '几个人都能开。开局前每人在自己的座位上选队，最多四队，怎么分自己商量，两边人数不用一样。', '队伍是公开的。打到场上只剩一队，这一队的人都算赢，先离场的也算。'),
-      part('斗地主', '固定三人。开局随机一人当地主，另外两人是农民，身份公开。地主先手，多 1 点体力，选将时多看三张候选。', '地主多两个技能。飞扬：判定阶段开始时，可以弃两张牌，把自己判定区的牌全弃掉。跋扈：准备阶段多摸一张牌，出牌阶段可以多出一张【杀】。', '一个农民离场时，另一个农民可以选摸两张牌或回复 1 点体力。地主离场农民赢，两个农民都离场地主赢。'),
+      part('斗D主', '就是三国杀的斗地主，名字是群友起的。固定三人。开局随机一人当地主，另外两人是农民，身份公开。地主先手，多 1 点体力，选将时多看三张候选。', '地主多两个技能。飞扬：判定阶段开始时，可以弃两张牌，把自己判定区的牌全弃掉。跋扈：准备阶段多摸一张牌，出牌阶段可以多出一张【杀】。', '一个农民离场时，另一个农民可以选摸两张牌或回复 1 点体力。地主离场农民赢，两个农民都离场地主赢。'),
       part('你的回合', '先摸两张牌，再随便出牌，最后点「结束回合」。手牌比体力多的部分要弃掉。', '点一张牌会说明它的用处；要选人的牌，再点对方的武将，或者直接把牌拖过去。'),
       part('最常用的牌', '【杀】打一个够得着的人，每回合一般只能出一张。', '【闪】别人对你出【杀】时用来躲。', '【桃】回复 1 点体力，也能救体力到 0 的人。', '【无懈可击】让一张锦囊对某个人失效。', '装备点一下就穿上，武器能让你打得更远。'),
       part('够不够得着', '座位挨着的人距离是 1，隔一个人是 2，两边取近的算。没有武器时只能打到距离 1 的人，够不着的人会变暗。'),
@@ -816,7 +816,7 @@ export function createDuelPanel({
         node('h3', '自己和电脑打'),
         offline && node('p', '这里还不能联机，先和电脑练练手。', 'hall-none'),
         back,
-        h('div', { class: 'hall-solo' }, alone(false, 3, '三人混战', '一局几分钟，最适合上手'), alone(true, 5, '五人身份场', '主公、忠臣、反贼、内奸'), alone(false, 3, '三人斗地主', '一个地主打两个农民', 'landlord'))),
+        h('div', { class: 'hall-solo' }, alone(false, 3, '三人混战', '一局几分钟，最适合上手'), alone(true, 5, '五人身份场', '主公、忠臣、反贼、内奸'), alone(false, 3, '三人斗D主', '一个地主打两个农民', 'landlord'))),
       h('section', { class: 'duel-links' }, button('怎么玩', () => openGuide('rules')), button('武将图鉴', () => openGuide('heroes')), button('牌库图鉴', () => openGuide('cards')), !offline && button('战绩榜', openRecord)),
     ].filter(Boolean)
   }
@@ -1355,7 +1355,7 @@ export function createDuelPanel({
         row('玩法',
           pill('身份场', identity, () => { identity = true; mode = ''; role = '随机'; draw() }),
           pill('混战', !identity && !mode, () => { identity = false; mode = ''; role = '随机'; draw() }),
-          pill('斗地主', !!mode, () => { identity = false; mode = 'landlord'; size = 3; seat = Math.min(seat, 2); role = '随机'; draw() })),
+          pill('斗D主', !!mode, () => { identity = false; mode = 'landlord'; size = 3; seat = Math.min(seat, 2); role = '随机'; draw() })),
         ...(mode ? [] : [row('人数', ...[2, 3, 4, 5, 6, 7, 8].map((n) => pill(String(n), size === n, () => { size = n; seat = Math.min(seat, n - 1); if (!identities[n].includes(role)) role = '随机'; draw() })))]),
         ...(identity || mode ? [node('p', mode ? noteOf({ mode }) : rolesText(size))] : []),
       )
