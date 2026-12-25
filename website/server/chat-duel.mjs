@@ -384,7 +384,7 @@ export function createDuelHub({ store, speed = 1 }) {
         const m = body.move
         if (!m || typeof m !== 'object') refuse('操作无效', 400)
         const move = { id: m.id }
-        for (const key of ['skip', 'extra', 'pick', 'card', 'name', 'target', 'skill', 'recast']) if (m[key] !== undefined) move[key] = m[key]
+        for (const key of ['skip', 'extra', 'pick', 'card', 'name', 'target', 'skill', 'recast', 'top']) if (m[key] !== undefined) move[key] = m[key]
         try { feed(table, { k: 'act', p: i, m: move }) } catch (error) { if (error.refused) refuse(error.message); throw error }
         seat.missed = 0
         if (m.skin !== undefined) feed(table, { k: 'skin', p: i, skin: (seat.skin = cleanSkin(m.skin)) })
