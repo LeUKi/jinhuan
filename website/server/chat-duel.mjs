@@ -174,10 +174,13 @@ export function createDuelHub({ store, speed = 1 }) {
     changed(table)
   }
   function deal(table, sleep = (ms) => wait(ms / speed)) {
+    table.naps = 0
     clearTimers(table)
     table.epoch = randomBytes(4).toString('hex')
     const duel = createDuel({
-      identity: table.options.identity, choices: table.options.choices, random: seeded(table.seed), sleep,
+      identity: table.options.identity, choices: table.options.choices, random: seeded(table.seed),
+      // 数一数停顿了几回，重放时靠它把每个操作放回原来的时刻。
+      sleep: (ms) => sleep(ms).then(() => { table.naps++ }),
       seats: table.seats.map(({ name, bot, want, skin }) => ({ name, human: !bot, want, skin })),
       onChange: () => { if (table.duel === duel && !table.gone) { if (table.live) clock(table); touch(table) } },
     })
@@ -235,13 +238,17 @@ export function createDuelHub({ store, speed = 1 }) {
   }
   function feed(table, input) {
     if (!table.duel || !table.live || table.duel.room.ended) return
-    input.s = table.duel.room.step
+    input.n = table.naps
+    // 同一口气里连着来的几个操作，重放时也要连着做，中间不能让牌局往前走。
+    if (table.breath) input.b = 1
     apply(table.duel, input)
+    table.breath = true
+    queueMicrotask(() => { table.breath = false })
     table.inputs.push(input)
     table.dirty = true
   }
   async function replay(table) {
-    const { step, asked, inputs } = table.saved
+    const { naps, step, asked, inputs } = table.saved
     const held = []
     table.inputs = []
     table.live = false
@@ -257,12 +264,13 @@ export function createDuelHub({ store, speed = 1 }) {
       throw Error('重放太久')
     }
     for (const input of inputs) {
-      await forward(() => duel.room.step === input.s && (input.k !== 'act' || duel.room.players[input.p].pending?.id === input.m.id))
+      if (!input.b) await forward(() => table.naps === input.n)
+      if (input.k === 'act' && duel.room.players[input.p].pending?.id !== input.m.id) throw Error('重放对不上')
       apply(duel, input)
       table.inputs.push(input)
     }
-    await forward(() => duel.room.step === step)
-    if (duel.room.asked !== asked || duel.room.ended) throw Error('重放对不上')
+    await forward(() => table.naps === naps)
+    if (duel.room.step !== step || duel.room.asked !== asked || duel.room.ended) throw Error('重放对不上')
     table.saved = null
     table.live = true
     for (const go of held.splice(0)) go()
@@ -477,7 +485,7 @@ export function createDuelHub({ store, speed = 1 }) {
     const room = table.live && table.duel?.room
     await store.save(id, gid, JSON.stringify({
       rules: RULES, id, gid, host, state, options, seats, games, match, seed, started, kicked: [...table.kicked],
-      ...(state === 'playing' ? { inputs, step: room.step, asked: room.asked } : {}),
+      ...(state === 'playing' ? { inputs, naps: table.naps, step: room.step, asked: room.asked } : {}),
     })).catch((error) => { table.dirty = true; console.error('牌桌没存上', error?.message) })
   }
   async function restore() {
