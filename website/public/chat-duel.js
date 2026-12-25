@@ -13,6 +13,24 @@ const help = {
   dilu: '防御坐骑 · 其他人到你的距离加一。',
   zhuahuang: '防御坐骑 · 其他人到你的距离加一。',
   bingliang: '放入对方判定区，回合开始时判定，非梅花跳过摸牌。',
+  cixiong: '武器 · 攻击范围 2。杀异性目标时，其弃一张手牌，否则你摸一张。',
+  qinglong: '武器 · 攻击范围 3。杀被闪后可再出一张杀。',
+  zhangba: '武器 · 攻击范围 3。可将两张手牌当杀使用或打出。',
+  guanshi: '武器 · 攻击范围 3。杀被闪后可弃两张牌令此杀仍造成伤害。',
+  fangtian: '武器 · 攻击范围 4。若此杀使用了全部手牌，可额外指定至多两名目标。',
+  qilin: '武器 · 攻击范围 5。杀造成伤害时可弃置目标一张坐骑。',
+  hanbing: '武器 · 攻击范围 2。杀造成伤害时可改为弃置目标两张牌。',
+  jiedao: '令一名有武器的角色对另一名其攻击范围内的角色出杀，否则你获得其武器。',
+  jiu: '本回合下一张杀伤害 +1。濒死时可当桃对自己使用。',
+  huogong: '目标展示一张手牌，你可弃同花色手牌，对其造成 1 点火焰伤害。',
+  tiesuo: '横置或解除横置至多两名角色。可重铸。',
+  guding: '武器 · 攻击范围 2。杀无手牌角色时伤害 +1。',
+  zhuque: '武器 · 攻击范围 4。普通杀可改为火杀。',
+  tengjia: '防具 · 南蛮、万箭和普通杀无效，火焰伤害 +1。',
+  baiyin: '防具 · 伤害大于 1 时改为 1 点。失去后回复 1 点体力。',
+  hualiu: '防御坐骑 · 其他人到你的距离加一。',
+  huosha: '火杀 · 造成火焰伤害，可传导给横置角色。',
+  leisha: '雷杀 · 造成雷电伤害，可传导给横置角色。',
   sha: '指定一人出闪，否则扣 1 点体力。每回合限一次。',
   shan: '响应杀或万箭齐发，抵消伤害。',
   tao: '橘（桃） · 自己回复 1 点体力，濒危时自动使用。',
@@ -44,6 +62,18 @@ const slots = {
   renwang: 'armor',
   zhuge: 'weapon',
   qinggang: 'weapon',
+  cixiong: 'weapon',
+  qinglong: 'weapon',
+  zhangba: 'weapon',
+  guanshi: 'weapon',
+  fangtian: 'weapon',
+  qilin: 'weapon',
+  hanbing: 'weapon',
+  guding: 'weapon',
+  zhuque: 'weapon',
+  tengjia: 'armor',
+  baiyin: 'armor',
+  hualiu: 'defense',
 }
 const suits = { spade: '♠', heart: '♥', diamond: '♦', club: '♣' }
 const heroes = {
@@ -91,8 +121,67 @@ const skillNames = {
   fanjian: '反间',
   duanliang: '断粮',
 }
+const atlas = [
+  {name:"曹操",pack:"标准",group:"魏",sex:"男",hp:4,lord:true,skills:[{name:"奸雄",info:"当你受到伤害后，你可以获得对你造成伤害的牌。"},{name:"护驾",info:"主公技，当你需要使用或打出一张【闪】时，你可以令其他魏势力角色选择是否打出一张【闪】。若有角色响应，则你视为使用或打出了一张【闪】。"}]},
+  {name:"司马懿",pack:"标准",group:"魏",sex:"男",hp:3,lord:false,skills:[{name:"反馈",info:"当你受到伤害后，你可以获得伤害来源的一张牌。"},{name:"鬼才",info:"一名角色的判定牌生效前，你可以打出一张手牌代替之。"}]},
+  {name:"夏侯惇",pack:"标准",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"刚烈",info:"当你受到伤害后，你可以判定。若结果不为红桃，则伤害来源须弃置两张手牌，否则其受到来自你的1点伤害。"}]},
+  {name:"张辽",pack:"标准",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"突袭",info:"摸牌阶段，你可以改为获得至多两名其他角色的各一张手牌。"}]},
+  {name:"许褚",pack:"标准",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"裸衣",info:"摸牌阶段，你可以少摸一张牌。若如此做，当你本回合内使用【杀】或【决斗】造成伤害时，此伤害+1。"}]},
+  {name:"郭嘉",pack:"标准",group:"魏",sex:"男",hp:3,lord:false,skills:[{name:"天妒",info:"当你的判定牌生效后，你可以获得之。"},{name:"遗计",info:"当你受到1点伤害后，你可以观看牌堆顶的两张牌，然后将其分配给任意角色。"}]},
+  {name:"甄宓",pack:"标准",group:"魏",sex:"女",hp:3,lord:false,skills:[{name:"洛神",info:"准备阶段，你可以判定。若结果为黑色，你获得判定牌。你可重复此流程，直到出现红色的判定结果。"},{name:"倾国",info:"你可以将一张黑色手牌当做【闪】使用或打出。"}]},
+  {name:"刘备",pack:"标准",group:"蜀",sex:"男",hp:4,lord:true,skills:[{name:"仁德",info:"出牌阶段，你可以将任意张手牌交给其他角色。当你以此法于一回合内给出第二张牌时，你回复1点体力。"},{name:"激将",info:"主公技，当你需要使用或打出【杀】时，你可以令其他蜀势力角色依次选择是否打出一张【杀】。若有角色响应，则你视为使用或打出了此【杀】。"}]},
+  {name:"关羽",pack:"标准",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"武圣",info:"你可以将一张红色牌当做【杀】使用或打出。"}]},
+  {name:"张飞",pack:"标准",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"咆哮",info:"锁定技，出牌阶段，你使用【杀】没有数量限制。"}]},
+  {name:"诸葛亮",pack:"标准",group:"蜀",sex:"男",hp:3,lord:false,skills:[{name:"观星",info:"准备阶段，你可以观看牌堆顶的X张牌，并将其以任意顺序置于牌堆顶或牌堆底（X为存活角色数且至多为5）。"},{name:"空城",info:"锁定技，当你没有手牌时，你不能成为【杀】或【决斗】的目标。"}]},
+  {name:"赵云",pack:"标准",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"龙胆",info:"你可以将【杀】当做【闪】，或将【闪】当做【杀】使用或打出。"}]},
+  {name:"马超",pack:"标准",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"马术",info:"锁定技，你计算与其他角色的距离时-1。"},{name:"铁骑",info:"当你使用【杀】指定目标后，你可以进行判定。若结果为红色，则此【杀】不可被闪避。"}]},
+  {name:"黄月英",pack:"标准",group:"蜀",sex:"女",hp:3,lord:false,skills:[{name:"集智",info:"当你使用普通锦囊牌时，你可以摸一张牌。"},{name:"奇才",info:"锁定技，你使用锦囊牌无距离限制。"}]},
+  {name:"孙权",pack:"标准",group:"吴",sex:"男",hp:4,lord:true,skills:[{name:"制衡",info:"出牌阶段限一次，你可以弃置任意张牌，然后摸等量的牌。"},{name:"救援",info:"主公技，锁定技，其他吴势力角色对你使用的【桃】的回复值+1。"}]},
+  {name:"甘宁",pack:"标准",group:"吴",sex:"男",hp:4,lord:false,skills:[{name:"奇袭",info:"你可以将一张黑色牌当做【过河拆桥】使用。"}]},
+  {name:"吕蒙",pack:"标准",group:"吴",sex:"男",hp:4,lord:false,skills:[{name:"克己",info:"弃牌阶段开始时，若你于本回合的出牌阶段内没有使用或打出过【杀】，则你可以跳过此阶段。"}]},
+  {name:"黄盖",pack:"标准",group:"吴",sex:"男",hp:4,lord:false,skills:[{name:"苦肉",info:"出牌阶段，你可以失去1点体力，然后摸两张牌。"}]},
+  {name:"周瑜",pack:"标准",group:"吴",sex:"男",hp:3,lord:false,skills:[{name:"英姿",info:"摸牌阶段，你可以多摸一张牌。"},{name:"反间",info:"出牌阶段限一次。你可以令一名角色选择一种花色，然后其获得你的一张手牌。若其以此法选择的花色与其得到的牌花色不同，则你对其造成1点伤害。"}]},
+  {name:"大乔",pack:"标准",group:"吴",sex:"女",hp:3,lord:false,skills:[{name:"国色",info:"你可以将一张方片牌当做【乐不思蜀】使用。"},{name:"流离",info:"当你成为【杀】的目标时，你可以弃置一张牌并将此【杀】转移给攻击范围内的一名其他角色（不能是此【杀】的使用者）。"}]},
+  {name:"陆逊",pack:"标准",group:"吴",sex:"男",hp:3,lord:false,skills:[{name:"谦逊",info:"锁定技，你不能成为【顺手牵羊】和【乐不思蜀】的目标。"},{name:"连营",info:"当你失去最后的手牌时，你可以摸一张牌。"}]},
+  {name:"孙尚香",pack:"标准",group:"吴",sex:"女",hp:3,lord:false,skills:[{name:"枭姬",info:"当你失去一张装备区内的牌后，你可以摸两张牌。"},{name:"结姻",info:"出牌阶段限一次，你可以弃置两张手牌并选择一名已经受伤的男性角色。你与其各回复1点体力。"}]},
+  {name:"华佗",pack:"标准",group:"群",sex:"男",hp:3,lord:false,skills:[{name:"青囊",info:"出牌阶段限一次，你可以弃置一张手牌并令一名角色回复1点体力。"},{name:"急救",info:"你的回合外，你可以将一张红色牌当做【桃】使用。"}]},
+  {name:"吕布",pack:"标准",group:"群",sex:"男",hp:4,lord:false,skills:[{name:"无双",info:"锁定技，①当你使用【杀】指定一名角色为目标后，其需使用两张【闪】才能抵消；②当你使用【决斗】指定其他角色为目标后，或成为其他角色使用【决斗】的目标后，其每次响应需打出两张【杀】。"}]},
+  {name:"貂蝉",pack:"标准",group:"群",sex:"女",hp:3,lord:false,skills:[{name:"离间",info:"出牌阶段限一次，你可以弃置一张牌，视为一名男性角色对另一名男性角色使用一张【决斗】（不可被【无懈可击】响应）。"},{name:"闭月",info:"结束阶段，你可以摸一张牌。"}]},
+  {name:"黄忠",pack:"风林火山",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"烈弓",info:"①你使用【杀】可以选择你距离不大于此【杀】点数的角色为目标。②当你使用【杀】指定一个目标后，你可以根据下列条件执行相应的效果：1.其手牌数小于等于你的手牌数，此【杀】不可被响应，2.其体力值大于等于你的体力值，此【杀】伤害+1。"}]},
+  {name:"周泰",pack:"风林火山",group:"吴",sex:"男",hp:4,lord:false,skills:[{name:"不屈",info:"①当你扣减1点体力时，若你的体力值小于1，你可以将牌堆顶的一张牌置于你的武将牌上，称为“创”。②当你回复1点体力时，你移去一张“创”。③若你有“创”且点数均不相同，则你不结算濒死流程。"}]},
+  {name:"曹仁",pack:"风林火山",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"据守",info:"结束阶段，你可以摸三张牌并翻面。"}]},
+  {name:"徐晃",pack:"风林火山",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"断粮",info:"你可以将一张黑色基本牌或装备牌当做【兵粮寸断】使用；若一名角色的手牌数大于或等于你的手牌数，则你对其使用【兵粮寸断】没有距离限制。"},{name:"截辎",info:"锁定技，其他角色跳过摸牌阶段后，你摸一张牌。"}]},
+  {name:"庞德",pack:"风林火山",group:"群",sex:"男",hp:4,lord:false,skills:[{name:"马术",info:"锁定技，你计算与其他角色的距离时-1。"},{name:"鞬出",info:"当你使用【杀】指定一名角色为目标后，你可以弃置其一张牌，若以此法弃置的牌为装备牌，此【杀】不可被【闪】响应，若不为装备牌，该角色获得此【杀】。"}]},
+  {name:"夏侯渊",pack:"风林火山",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"神速",info:"你可以选择一至三项：1. 跳过判定阶段和摸牌阶段；2. 跳过出牌阶段并弃置一张装备牌；3. 跳过弃牌阶段并将你的武将牌翻面。你每选择一项，视为你对一名其他角色使用一张没有距离限制的【杀】。"}]},
+  {name:"魏延",pack:"风林火山",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"狂骨",info:"当你造成1点伤害后，若受伤角色受到此伤害时你与其的距离不大于1，则你可以回复1点体力或摸一张牌。"},{name:"奇谋",info:"限定技，出牌阶段，你可以失去任意点体力，然后直到回合结束，你计算与其他角色的距离时-X，且你可以多使用X张【杀】（X为你失去的体力值）。"}]},
+  {name:"小乔",pack:"风林火山",group:"吴",sex:"女",hp:3,lord:false,skills:[{name:"天香",info:"当你受到伤害时，你可以弃置一张红桃手牌，防止此次伤害并选择一名其他角色，然后你选择一项：1.令其受到伤害来源对其造成的1点伤害，然后摸X张牌（X为其已损失体力值且至多为5）；2.令其失去1点体力，然后获得你弃置的牌。"},{name:"红颜",info:"锁定技，你区域内的黑桃牌和黑桃判定牌均视为红桃。"}]},
+  {name:"张角",pack:"风林火山",group:"群",sex:"男",hp:3,lord:true,skills:[{name:"雷击",info:"当你使用或打出一张【闪】时，你可令一名其他角色进行一次判定：若结果为梅花，你回复1点体力，并对其造成1点雷电伤害；若结果为黑桃，你对其造成2点雷电伤害。"},{name:"鬼道",info:"一名角色的判定牌生效前，你可以打出一张黑色牌替换之。"},{name:"黄天",info:"主公技，其他群势力角色的出牌阶段限一次，其可以交给你一张【闪】或【闪电】。"}]},
+  {name:"于吉",pack:"风林火山",group:"群",sex:"男",hp:3,lord:false,skills:[{name:"蛊惑",info:"每回合限一次。你可以扣置一张手牌当做一张基本牌或普通锦囊牌使用或打出，其他角色依次选择是否质疑。当有角色质疑时，你终止质疑流程并展示此牌：若为假，此牌作废；若为真，该角色获得【chanyuan】。"}]},
+  {name:"卧龙",pack:"风林火山",group:"蜀",sex:"男",hp:3,lord:false,skills:[{name:"八阵",info:"锁定技，若你的防具栏内没有牌且没有被废除，则你视为装备着【八卦阵】。"},{name:"火计",info:"你可以将一张红色手牌当作【火攻】使用。"},{name:"看破",info:"你可以将你的任意一张黑色手牌当做【无懈可击】使用。"}]},
+  {name:"庞统",pack:"风林火山",group:"蜀",sex:"男",hp:3,lord:false,skills:[{name:"连环",info:"你可以将♣手牌当作【铁索连环】使用或重铸。"},{name:"涅槃",info:"限定技，当你处于濒死状态时，你可以弃置你区域内的所有牌并复原你的武将牌，然后摸三张牌并将体力回复至3点。"}]},
+  {name:"荀彧",pack:"风林火山",group:"魏",sex:"男",hp:3,lord:false,skills:[{name:"驱虎",info:"出牌阶段限一次，你可以与一名体力值大于你的角色拼点，若你赢，则该角色对其攻击范围内另一名由你指定的角色造成1点伤害。若你没赢，该角色对你造成1点伤害。"},{name:"节命",info:"当你受到1点伤害后，你可令一名角色将手牌摸至X张（X为其体力上限且至多为5）。"}]},
+  {name:"典韦",pack:"风林火山",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"强袭",info:"出牌阶段限两次，你可以失去1点体力或弃置一张武器牌，然后对一名本阶段内未成为过此技能的目标的其他角色造成1点伤害。"}]},
+  {name:"太史慈",pack:"风林火山",group:"吴",sex:"男",hp:4,lord:false,skills:[{name:"天义",info:"出牌阶段限一次，你可以和一名其他角色拼点。若你赢，你获得以下技能效果直到回合结束：你使用【杀】没有距离限制；可额外使用一张【杀】；使用【杀】时可额外指定一个目标。若你没赢，你不能使用【杀】直到回合结束。"}]},
+  {name:"颜良文丑",pack:"风林火山",group:"群",sex:"男",hp:4,lord:false,skills:[{name:"双雄",info:"摸牌阶段，你可以改为进行一次判定：你获得此判定牌，且你可以于此回合内将任意一张与此判定牌不同颜色的手牌当做【决斗】使用。"}]},
+  {name:"袁绍",pack:"风林火山",group:"群",sex:"男",hp:4,lord:true,skills:[{name:"乱击",info:"出牌阶段，你可以将任意两张相同花色的手牌当做【万箭齐发】使用。"},{name:"血裔",info:"主公技，锁定技，场上每有一名其他群雄角色存活，你的手牌上限便+2。"}]},
+  {name:"孟获",pack:"风林火山",group:"蜀",sex:"男",hp:4,lord:true,skills:[{name:"祸首",info:"锁定技，【南蛮入侵】对你无效；你视为所有【南蛮入侵】的伤害来源。"},{name:"再起",info:"摸牌阶段，若你已受伤，则你可以改为亮出牌堆顶的X张牌（X为你已损失的体力值+1），并回复X点体力（X为其中♥牌的数目）。然后你将这些♥牌置入弃牌堆，并获得其余的牌。"}]},
+  {name:"祝融",pack:"风林火山",group:"蜀",sex:"女",hp:4,lord:false,skills:[{name:"巨象",info:"锁定技。①【南蛮入侵】对你无效。②其他角色使用的【南蛮入侵】结算结束后，你获得此牌对应的所有实体牌。"},{name:"烈刃",info:"当你使用【杀】造成伤害后，可与受到该伤害的角色进行拼点；若你赢，你获得对方的一张牌。"}]},
+  {name:"曹丕",pack:"风林火山",group:"魏",sex:"男",hp:3,lord:true,skills:[{name:"行殇",info:"当有角色死亡后，你可以获得该角色的所有牌。"},{name:"放逐",info:"当你受到伤害后，你可令一名其他角色摸X张牌（X为你已损失的体力值），然后该角色将武将牌翻面。"},{name:"颂威",info:"主公技，其他魏势力的角色的判定牌结果为黑色且生效后，其可以令你摸一张牌。"}]},
+  {name:"鲁肃",pack:"风林火山",group:"吴",sex:"男",hp:3,lord:false,skills:[{name:"好施",info:"摸牌阶段，你可以额外摸两张牌。若此时你的手牌数多于五张，你须将一半(向下取整)的手牌交给场上除你外手牌数最少的一名角色。"},{name:"缔盟",info:"出牌阶段限一次，你可以选择其他两名角色，你弃置等同于这两名角色手牌数量之差的牌，然后交换他们的手牌。"}]},
+  {name:"孙坚",pack:"风林火山",group:"吴",sex:"男",hp:4,lord:false,skills:[{name:"英魂",info:"准备阶段开始时，若你已受伤，你可令一名其他角色执行一项：摸X张牌，然后弃置一张牌；或摸一张牌，然后弃置X张牌（X为你已损失的体力值）。"}]},
+  {name:"董卓",pack:"风林火山",group:"群",sex:"男",hp:8,lord:true,skills:[{name:"酒池",info:"你可以将一张♠手牌当作【酒】使用。"},{name:"肉林",info:"锁定技，你对女性角色、女性角色对你使用【杀】时，都需连续使用两张【闪】才能抵消。"},{name:"崩坏",info:"锁定技，结束阶段，若你的体力不为全场最少，你失去1点体力或减1点体力上限。"},{name:"暴虐",info:"主公技，其他群雄角色造成伤害后，可进行一次判定，若为♠，你回复1点体力。"}]},
+  {name:"贾诩",pack:"风林火山",group:"群",sex:"男",hp:3,lord:false,skills:[{name:"乱武",info:"限定技，出牌阶段，你可令除你外的所有角色依次对与其距离最近的另一名角色使用一张【杀】，否则失去1点体力。"},{name:"完杀",info:"锁定技，你的回合内，除你以外，不处于濒死状态的角色不能使用【桃】。"},{name:"帷幕",info:"锁定技，你不能成为黑色锦囊牌的目标。"}]},
+  {name:"姜维",pack:"风林火山",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"挑衅",info:"出牌阶段限一次，你可以指定一名攻击范围内包含你的角色，该角色需对你使用一张【杀】，否则你弃置其一张牌。"},{name:"志继",info:"觉醒技，准备阶段，若你没有手牌，你须回复1点体力或摸两张牌，然后减1点体力上限，并获得技能【reguanxing】。"}]},
+  {name:"刘禅",pack:"风林火山",group:"蜀",sex:"男",hp:3,lord:true,skills:[{name:"享乐",info:"锁定技，当你成为一名角色使用【杀】的目标后，该角色需弃置一张基本牌，否则此【杀】对你无效。"},{name:"放权",info:"你可跳过你的出牌阶段，若如此做，回合结束时，你可以弃置一张手牌并令一名其他角色进行一个额外的回合。"},{name:"若愚",info:"主公技，觉醒技，准备阶段，若你的体力是全场最少的(或之一)，你须增加1点体力上限并回复1点体力，然后获得技能【rejijiang】。"}]},
+  {name:"张郃",pack:"风林火山",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"巧变",info:"你可以弃置一张手牌并跳过自己的一个阶段（准备阶段和结束阶段除外）。若你以此法跳过了摸牌阶段，则你可以获得至多两名其他角色的各一张手牌；若你以此法跳过了出牌阶段，则你可以移动场上的一张牌。"}]},
+  {name:"邓艾",pack:"风林火山",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"屯田",info:"①当你于回合外失去牌后，你可以判定。若判定结果不为♥，则你将此牌置于你的武将牌上，称为“田”。②你计算与其他角色的距离时-X（X为你武将牌上“田”的数目）。"},{name:"凿险",info:"觉醒技，准备阶段，若你武将牌上至少拥有三张“田”，则你减1点体力上限，并获得技能【jixi】。"}]},
+  {name:"孙策",pack:"风林火山",group:"吴",sex:"男",hp:4,lord:true,skills:[{name:"激昂",info:"每当你使用（指定目标后）或被使用（成为目标后）一张【决斗】或红色的【杀】时，你可以摸一张牌。"},{name:"魂姿",info:"觉醒技，准备阶段，若你的体力值为1，你减1点体力上限，并获得技能【reyingzi】和【gzyinghun】。"},{name:"制霸",info:"主公技，其他吴势力角色的出牌阶段限一次，其可与你进行一次拼点。若该角色没赢，你可以获得双方拼点的牌。若你已发动过【hunzi】，你可以拒绝此拼点。"}]},
+  {name:"张昭张纮",pack:"风林火山",group:"吴",sex:"男",hp:3,lord:false,skills:[{name:"直谏",info:"出牌阶段，你可以将手牌中的一张装备牌置于一名其他角色装备区里（不得替换原装备），然后摸一张牌。"},{name:"固政",info:"其他角色的弃牌阶段结束时，你可以令其获得本阶段内进入弃牌堆的牌中的一张，然后你获得其余的牌。"}]},
+  {name:"蔡琰",pack:"风林火山",group:"群",sex:"女",hp:3,lord:false,skills:[{name:"悲歌",info:"当有角色受到【杀】造成的伤害后，你可以弃一张牌，并令其进行一次判定，若判定结果为：♥该角色回复1点体力；♦︎该角色摸两张牌；♣伤害来源弃两张牌；♠伤害来源将其武将牌翻面。"},{name:"断肠",info:"锁定技，杀死你的角色失去当前的所有技能。"}]},
+  {name:"左慈",pack:"风林火山",group:"群",sex:"男",hp:3,lord:false,skills:[{name:"化身",info:"①游戏开始时，你随机将武将牌堆中的两张牌扣置于武将牌上（均称为“化身牌”），选择并亮出一张“化身牌”并声明该武将牌上的一个技能，你拥有该技能且同时将性别和势力属性变成与该武将相同直到该化身被替换（你不可声明限定技、觉醒技、隐匿技、使命技、主公技等特殊技能）。②回合开始时或回合结束时，你重新可以选择一张“化身牌”并声明该武将牌上的一个技能。"},{name:"新生",info:"当你受到1点伤害后，你可以获得一张“化身牌”。"}]}
+]
 const multi = ['wugu', 'taoyuan', 'nanman', 'wanjian']
-const targeted = ['lebu', 'sha', 'juedou', 'shunshou', 'guohe', 'bingliang', 'jieyin', 'fanjian']
+const targeted = ['lebu', 'sha', 'huosha', 'leisha', 'juedou', 'shunshou', 'guohe', 'bingliang', 'huogong', 'jiedao', 'jieyin', 'fanjian']
 
 export function createDuelPanel({
   pane,
@@ -147,11 +236,6 @@ export function createDuelPanel({
      <span class="grow"></span><button type="submit" class="cm-ibtn" data-part="chatSend" aria-label="发送到模拟牌桌"></button>
    </div>
  </form>
-<dialog data-part="talents">
-<form method="dialog"><h3>本桌武将技能</h3><button>关闭</button></form>
-<p>当前座位沿用标准包与风林火山原版技能。完整武将池与军争牌后续继续接入。</p>
-<div data-part="abilities"></div>
-</dialog>
 <dialog data-part="roles">
 <form method="dialog"><h3>五人身份场</h3><button style="margin-left:auto">取消</button></form>
 <p>一主、一忠、两反、一内。选择自己的身份，其他座位随机分配，由模拟群友参与。</p>
@@ -163,19 +247,14 @@ export function createDuelPanel({
 </dialog>
 <dialog data-part="guide">
 <button data-part="close">关闭</button>
-<h3>群聊牌局 · 24 种牌</h3>
-<div data-part="samples">
-<img src="/chat-duel/art/sha.png" alt="杀">
-<img src="/chat-duel/art/ju.png" alt="橘（桃）">
-<img src="/chat-duel/art/huogong.png" alt="火攻">
-<img src="/chat-duel/art/shan.png" alt="闪">
+<div data-part="tabs">
+<button type="button" data-tab="cards">牌库图鉴</button>
+<button type="button" data-tab="heroes">武将图鉴</button>
 </div>
-<small>杀、闪、橘（桃）已入牌库。火攻为卡面预览。</small>
 <p data-part="counts"></p>
 <div data-part="catalog"></div>
 <p data-part="detail"></p>
-<p>首桌为三人练习，另开房间可选五人身份场。主公与忠臣消灭反贼和内奸获胜。主公阵亡时，若内奸是唯一幸存者则内奸获胜，否则反贼获胜。当前座位已接入对应原版技能。体力归零时有桃自动自救。</p>
-<small>适配自 <a href="https://github.com/libnoname/noname/tree/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core/card/standard.js">无名杀标准包</a> · <a href="/chat-duel/GPL.txt">GPL-3.0</a> · <a href="/chat-duel-standard.js">规则源码</a> · <a href="/chat-duel.js">群聊源码</a><br>其余牌面图标来自 <a href="https://openmoji.org/">OpenMoji</a> 15.1 · <a href="/chat-duel/CC-BY-SA.txt">CC BY-SA 4.0</a></small>
+<small>适配自 <a href="https://github.com/libnoname/noname/tree/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core">无名杀标准包 / 神华 / 军争</a> · <a href="/chat-duel/GPL.txt">GPL-3.0</a> · <a href="/chat-duel-standard.js">规则源码</a> · <a href="/chat-duel.js">群聊源码</a><br>其余牌面图标来自 <a href="https://openmoji.org/">OpenMoji</a> 15.1 · <a href="/chat-duel/CC-BY-SA.txt">CC BY-SA 4.0</a></small>
 </dialog>
 `
   const parts = Object.fromEntries(
@@ -314,20 +393,45 @@ export function createDuelPanel({
           note(this.name + ' 回复 1 点体力 · ' + this.hp + '/' + this.maxHp)
         }
       },
-      damage(killer = room.source) {
-        this.hp--
-        note(this.name + ' 受到 1 点伤害 · ' + this.hp + '/' + this.maxHp)
-        if (this.hp) return
-        const peach = this.hand.find((c) => c.name === 'tao')
-        if (peach) {
-          discard(this, peach)
-          playLog(this, peach, [this])
-          this.recover()
-          return
+      damage(killer = room.source, nature = '', extra = 0) {
+        let num = 1 + extra
+        if (this.armor?.name === 'tengjia' && nature === 'fire' && !room.piercing) num++
+        if (this.armor?.name === 'baiyin' && num > 1 && !room.piercing) num = 1
+        const linked = Boolean(this.linked) && nature && !room.chaining
+        this.hp = Math.max(0, this.hp - num)
+        note(
+          this.name +
+            ' 受到 ' +
+            num +
+            ' 点' +
+            (nature === 'fire' ? '火焰' : nature === 'thunder' ? '雷电' : '') +
+            '伤害 · ' +
+            this.hp +
+            '/' +
+            this.maxHp,
+        )
+        if (!this.hp) {
+          const peach =
+            this.hand.find((c) => c.name === 'tao') ||
+            (this.hand.find((c) => c.name === 'jiu') && this)
+          const save = this.hand.find((c) => c.name === 'tao' || c.name === 'jiu')
+          if (save) {
+            discard(this, save)
+            playLog(this, save, [this])
+            this.recover()
+          } else {
+            clearCards(this)
+            note(this.name + ' 已离场 ' + this.identity)
+            settle(this, killer)
+          }
         }
-        clearCards(this)
-        note(this.name + ' 已离场 ' + this.identity)
-        settle(this, killer)
+        if (linked && this.hp) {
+          room.chaining = true
+          for (const other of alive()) {
+            if (other !== this && other.linked) other.damage(killer, nature)
+          }
+          room.chaining = false
+        }
       },
       respond(type, source) {
         return request(this, type, source)
@@ -1146,11 +1250,15 @@ export function createDuelPanel({
   }
   const illustrated = { sha: 'sha', shan: 'shan', tao: 'ju' }
   function icon(name) {
+    const shown = name === 'huosha' || name === 'leisha' ? 'sha' : name
     const img = node('img')
-    img.alt = ''
-    img.src = illustrated[name]
-      ? '/chat-duel/art/' + illustrated[name] + '.png'
-      : '/chat-duel/icons/' + name + '.png'
+    img.alt = names[name] || ''
+    img.src = illustrated[shown]
+      ? '/chat-duel/art/' + illustrated[shown] + '.png'
+      : '/chat-duel/icons/' + shown + '.png'
+    img.onerror = () => {
+      img.replaceWith(node('b', (names[name] || name)[0], 'duel-fallback'))
+    }
     return img
   }
   function stamp(card) {
@@ -1507,42 +1615,88 @@ export function createDuelPanel({
       return
     run(() => use(hero(), actual, target, selected.name))
   }
-  el('skills').onclick = () => {
-    el('abilities').replaceChildren()
-    for (const player of room.players) {
-      for (const skill of heroes[player.role].skills) {
-        el('abilities').append(
-          node('p', player.role + ' · ' + skill.name + '：' + skill.info),
-        )
-      }
-    }
-    el('talents').showModal()
-  }
-  el('library').onclick = () => {
+  let atlasTab = 'cards'
+  function showAtlas(tab) {
+    atlasTab = tab
     const catalog = el('catalog')
     catalog.replaceChildren()
-    el('counts').textContent =
-      '共 ' +
-      deck.length +
-      ' 张 · 待摸 ' +
-      room.pile.length +
-      ' · 弃牌 ' +
-      room.discard.length +
-      ' · 以下为初始牌数'
-    for (const [key, name] of Object.entries(names)) {
-      const item = button(
-        name + ' ×' + deck.filter((c) => c[2] === key).length,
-        () => {
-          el('detail').textContent = name + ' · ' + help[key]
-          for (const other of catalog.children)
-            other.setAttribute('aria-pressed', item === other)
-        },
-      )
-      item.prepend(icon(key))
-      catalog.append(item)
+    el('detail').textContent = ''
+    for (const btn of el('tabs').querySelectorAll('button'))
+      btn.setAttribute('aria-pressed', btn.dataset.tab === tab)
+    if (tab === 'cards') {
+      el('counts').textContent =
+        '牌库图鉴 · ' +
+        Object.keys(names).length +
+        ' 种 ' +
+        deck.length +
+        ' 张 · 待摸 ' +
+        room.pile.length +
+        ' · 弃牌 ' +
+        room.discard.length
+      for (const [key, name] of Object.entries(names)) {
+        const item = button(
+          name + ' ×' + deck.filter((c) => c[2] === key).length,
+          () => {
+            el('detail').textContent = name + ' · ' + (help[key] || '效果待接入')
+            for (const other of catalog.children)
+              other.setAttribute('aria-pressed', item === other)
+          },
+        )
+        item.prepend(icon(key))
+        catalog.append(item)
+      }
+    } else {
+      const seated = new Set(room.players.map((p) => p.role))
+      el('counts').textContent =
+        '武将图鉴 · 标准包 ' +
+        atlas.filter((h) => h.pack === '标准').length +
+        ' · 风林火山 ' +
+        atlas.filter((h) => h.pack === '风林火山').length +
+        ' · 当前座位技能已接入'
+      let current
+      for (const hero of atlas) {
+        const item = button(
+          hero.name + ' ' + hero.skills.map((sk) => sk.name).join(' '),
+          () => {
+            current = item
+            el('detail').textContent =
+              hero.group +
+              ' · ' +
+              hero.sex +
+              ' · ' +
+              hero.hp +
+              ' 血' +
+              (hero.lord ? ' · 主公技' : '') +
+              ' · ' +
+              hero.pack +
+              (seated.has(hero.name) ? ' · 本桌已接入' : ' · 图鉴') +
+              '\n' +
+              hero.skills.map((sk) => sk.name + '：' + sk.info).join('\n')
+            for (const other of catalog.children)
+              other.setAttribute('aria-pressed', item === other)
+          },
+        )
+        item.prepend(node('b', hero.group, 'duel-group ' + hero.group))
+        if (seated.has(hero.name)) item.setAttribute('data-seated', 'true')
+        catalog.append(item)
+      }
+      const mine = [...catalog.children].find((item) => item.getAttribute('data-seated'))
+      ;(mine || catalog.firstChild).click()
+      return
     }
-    catalog.firstChild.click()
+    catalog.firstChild?.click()
+  }
+  el('skills').onclick = () => {
+    showAtlas('heroes')
     el('guide').showModal()
+  }
+  el('library').onclick = () => {
+    showAtlas('cards')
+    el('guide').showModal()
+  }
+  el('tabs').onclick = (event) => {
+    const tab = event.target.dataset.tab
+    if (tab) showAtlas(tab)
   }
   el('close').onclick = () => el('guide').close()
   return { open, close, destroy }

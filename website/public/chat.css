@@ -2987,7 +2987,17 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel [data-part=confirm] { position: sticky; bottom: 0; margin-top: 12px; width: 100%; }
 .cm-duel [data-part=samples] { display: grid; grid-template-columns: repeat(4,1fr); gap: 4px; }
 .cm-duel [data-part=samples] img { width: 100%; border-radius: 5px; }
+.cm-duel [data-part=tabs] { display:flex; gap:6px; margin: 0 0 8px; }
+.cm-duel [data-part=tabs] button { flex:1; }
 .cm-duel [data-part=catalog] { display: grid; grid-template-columns: repeat(auto-fit,minmax(94px,1fr)); gap: 4px; }
+.cm-duel [data-part=catalog] [data-seated=true] { border-color: var(--primary); }
+.cm-duel .duel-group { display:inline-block; margin-right:4px; padding:0 4px; border-radius:4px; color:#fff; font-size:10px; }
+.cm-duel .duel-group.魏 { background:#3b6ea5; }
+.cm-duel .duel-group.蜀 { background:#c45c4a; }
+.cm-duel .duel-group.吴 { background:#3c8f5a; }
+.cm-duel .duel-group.群 { background:#8a6bb5; }
+.cm-duel .duel-fallback { display:grid; place-items:center; width:32px; height:32px; margin:auto; border-radius:6px; background:var(--surface-2); }
+.cm-duel [data-part=detail] { white-space: pre-wrap; }
 .cm-duel [data-part=catalog] img { display: block; width: 32px; margin: auto; }
 .cm-duel [data-part=detail] { position: sticky; bottom: 0; background: var(--surface); padding: 8px 0; }
 .cm-tools-menu:has([title="群聊牌局"]) { max-height: min(60dvh,420px); overflow-y: auto; }
