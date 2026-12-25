@@ -1,3 +1,4 @@
+export type DuelUser = { id: number; name: string; avatar: string }
 export interface Env {
   /** 漂流瓶小程序的程序 ID；留空时小程序入口关闭 */
   BOTTLE_APP_ID?: string
@@ -10,6 +11,13 @@ export interface Env {
     withSnapshot<T>(read: (db: D1Database) => Promise<T>): Promise<T>
     /** 账号在线状态（同一进程内的实时连接汇总）：active 表示有页面正在使用，views 是这些页面正在看的会话（g:群号、dm:会话号） */
     presence?: { of(userId: number): { connected: boolean; active: boolean; views: Set<string> } }
+  }
+  /** 群聊牌局的联机牌桌，只有自有服务器提供（server/chat-duel.mjs）；没有时网页只能单机 */
+  DUEL?: {
+    open(gid: number, user: DuelUser, body: Record<string, unknown>): { id: string }
+    lobbyLook(gid: number, uid: number, rev: number): Promise<unknown>
+    look(gid: number, id: string, uid: number, at: { rev: number; after: number; epoch: string }): Promise<unknown>
+    command(gid: number, id: string, user: DuelUser, body: Record<string, unknown>): unknown
   }
   MUSIC_ORIGIN?: string
   MUSIC_TOKEN?: string

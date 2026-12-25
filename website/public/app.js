@@ -10285,6 +10285,8 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
       }).catch(()=>{})
     }
     rememberNicks(items.map((m) => m.user))
+    // 牌桌上也看得到群里刚说的话
+    if (where === 'live') gamePanel?.hear(items.filter((m) => m.created_at > Date.now() / 1000 - 120))
     if (where === 'top') {
       const h0 = scroller.scrollHeight
       const top0 = scroller.scrollTop
@@ -10515,6 +10517,7 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
         // 从提醒 / 搜索点进来的：首屏加载完再跳到那条
         if (CHAT.jump?.gid === g.id) { const id = CHAT.jump.id; CHAT.jump = null; setTimeout(() => jumpTo(id)) }
         if (CHAT.activity?.gid===g.id) { const a=CHAT.activity;CHAT.activity=null;void openActivity(a.kind,a.id) }
+        else if (sessionStorage.getItem('duel-open') === String(g.id)) void openDuel()
       }
       loaded = d.items.length > 0
       st.olderFailed = false
@@ -11733,8 +11736,11 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
   }},h('b',{'aria-hidden':'true'},'●'),h('span',null,'SHIP IT! 弹球'))
   const duelOpen = S.me && !g.abyss && h('button', {
     type: 'button', class: 'cm-bag-open', title: '群聊牌局', 'aria-expanded': 'false',
-    onclick: async () => {
-      if (!active()) return
+    onclick: () => openDuel(),
+  }, h('b', { 'aria-hidden': 'true' }, '♣'), h('span', null, '群聊牌局'))
+  // id：从群消息里的「加入牌局」进来时直接去那一桌
+  async function openDuel(id) {
+      if (!active() || !duelOpen) return
       imagePanel?.close()
       botPanel?.close()
       activityPanel?.close()
@@ -11743,16 +11749,15 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
         gameLoading ||= import('/chat-duel.js').then(({ createDuelPanel }) => {
           if (active()) gamePanel = createDuelPanel({
             pane: el, chat: chatColumn, scroller, opener: duelOpen, toolsBtn,
-            group: g.name, me: S.me, avatar, h, icon, sendOnEnter,
+            group: g.name, gid: g.id, me: S.me, avatar, h, icon, sendOnEnter, api, toast, say: (text) => send(text),
           })
         }).catch(error => { gameLoading = null; throw error })
         await gameLoading
-        if (active() && sideMode === 'duel') gamePanel.open()
+        if (active() && sideMode === 'duel') id ? gamePanel.visit(id) : gamePanel.open()
       } catch (error) {
         if (active()) toast(error.message, 'err')
       }
-    },
-  }, h('b', { 'aria-hidden': 'true' }, '♣'), h('span', null, '群聊牌局'))
+  }
   const toolItems = (g.abyss ? [imageOpen,rouletteOpen,ascentOpen,dodgeOpen,pinballOpen] : [bagOpen, botOpen, imageOpen, S.me && rollcallsOpen, S.me && pollsOpen, duelOpen, rouletteOpen, ascentOpen,dodgeOpen,pinballOpen]).filter(Boolean)
   const toolsBtn = h('button', { type: 'button', class: 'cm-tools-btn', title: '工具', 'aria-label': '工具', 'aria-expanded': 'false', onclick: () => setToolsOpen(!toolsOpen) },
     icon('apps', 'i tiny'), h('span', null, '工具'), icon('chevD', 'i tiny cm-tools-chev'))
@@ -11825,7 +11830,7 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
     if (before.endsWith('@' + username + ' ')) return ta.focus()
     insertAtCursor(ta, (/\S$/.test(before) ? ' ' : '') + '@' + username + ' ')
   }
-  const api_ = { el, poll, destroy, update, updateFields, actionTicket, setReply, setEdit, recalled, takeBack, quoteMsg, jumpTo, gallery, search, atUser, openBotSpace, openActivity, redrawLinkPreviews, send: (t) => send(t), focus: () => ta.focus(), group: g, st }
+  const api_ = { el, poll, destroy, update, updateFields, actionTicket, setReply, setEdit, recalled, takeBack, quoteMsg, jumpTo, gallery, search, atUser, openBotSpace, openActivity, openDuel, redrawLinkPreviews, send: (t) => send(t), focus: () => ta.focus(), group: g, st }
   mainView.pane = api_
   // 消息上的右键 / 左滑：委托在整个 pane 上（跟着 pane 进小窗 document），按消息所在列表找视图和消息。
   // 发送中的占位不在任何列表里，自然不管
@@ -12143,6 +12148,11 @@ function chatMsg(m, { cont, pane, pending } = {}) {
     const poll=m.system_kind==='chat_poll',kind=poll?'polls':'rollcalls'
     return h('div',{class:'ca-message',role:'note'},h('div',{class:'ca-message-body'},icon(poll?'vote':'list'),h('div',null,h('small',null,poll?'群投票':'群接龙'),h('strong',null,m.deleted?'活动已撤回':m.body))),
       !m.deleted&&h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>pane?pane.openActivity(kind,m.id):openChatActivity(m.group_id,kind,m.id)},poll?'参与投票 / 查看结果':'接龙 / 查看名单'))
+  }
+  if(['duel_open','duel_result'].includes(m.system_kind)) {
+    const open=m.system_kind==='duel_open'
+    return h('div',{class:'ca-message',role:'note'},h('div',{class:'ca-message-body'},h('b',{'aria-hidden':'true'},'♣'),h('div',null,h('small',null,'群聊牌局'),h('strong',null,m.deleted?'播报已撤回':m.body))),
+      !m.deleted&&pane?.openDuel&&h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>pane.openDuel(open?m.system_ref:'')},open?'加入牌局':'我也开一桌'))
   }
   if(m.system_kind==='title_raffle_open')return h('div',{class:'cm-welcome cm-title-raffle',role:'note'},
     h('span',{class:'cm-welcome-star','aria-hidden':'true'},icon('raffle')),

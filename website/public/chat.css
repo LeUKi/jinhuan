@@ -3343,8 +3343,8 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 @media (prefers-reduced-motion: no-preference) {
   .cm-duel .duel-centre::before, .cm-duel .duel-centre::after { transition: opacity .7s; }
 }
-.cm-duel.mid [data-part=stage] { scale: .82; }
-.cm-duel.mid .duel-centre { min-height: 142px; }
+.cm-duel.mid [data-part=stage] { scale: .74; margin-block: -16px; }
+.cm-duel.mid .duel-centre { min-height: 108px; }
 .cm-duel.short [data-part=roster][data-count="4"] button:is(:first-child,:last-child) { margin-top: 8px; }
 .cm-duel.short [data-part=roster] .seat-face .duel-art { aspect-ratio: 1; }
 .cm-duel.short [data-part=roster] .seat-face { width: min(100% - 10px, 84px); }
@@ -3364,3 +3364,134 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel.short [data-part=stage] { scale: .56; }
 .cm-duel.short .duel-mine { padding-bottom: 0; }
 .cm-duel.short .duel-bar { margin-block: -6px; }
+/* 大厅和等人的房间。 */
+.cm-duel.in-lobby :is(.duel-body,[data-part=zones]) { display: none; }
+.cm-duel [data-part=lobby] { display: none; }
+.cm-duel.in-lobby [data-part=lobby] { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; overscroll-behavior: contain; padding: 6px 16px max(20px, env(safe-area-inset-bottom)); width: 100%; max-width: 560px; margin: 0 auto; }
+.cm-duel [data-part=lobby] > * { flex: none; }
+.cm-duel [data-part=signal]:empty { display: none; }
+.cm-duel [data-part=signal] { font-size: 12px; color: #ffb3a0; }
+.cm-duel [data-part=lobby] h3 { margin: 0 0 4px; font: 700 20px/1.3 var(--brush); color: #f3dfae; }
+.cm-duel [data-part=lobby] p { font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.cm-duel [data-part=lobby] button:not(.cm-ibtn) { min-height: 40px; background: #1a2829e6; color: #f3e2b6; border-radius: 7px; box-shadow: inset 0 0 0 1px #c9a35a66; font-size: 14px; }
+.cm-duel [data-part=lobby] button.primary:not(.cm-ibtn), .cm-duel .duel-over .primary:not(.cm-ibtn) { background: linear-gradient(#c0402c, #8f2114); color: #fff0c8; box-shadow: inset 0 0 0 2px #8f2114, inset 0 0 0 3px #ffd9a0b3, 0 3px 9px #0008; font: 700 17px/1.2 var(--brush); letter-spacing: .05em; }
+.cm-duel [data-part=lobby] button.big:not(.cm-ibtn) { width: 100%; min-height: 52px; margin-top: 10px; font-size: 20px; }
+.cm-duel [data-part=lobby] button:disabled { opacity: .55; }
+.cm-duel [data-part=lobby] button[aria-pressed=true]:not(.cm-ibtn) { background: #6d5326; color: #fff0c8; box-shadow: inset 0 0 0 1.5px var(--gold); opacity: 1; }
+.cm-duel [data-part=lobby] button.quiet:not(.cm-ibtn) { min-height: 30px; padding: 3px 10px; background: none; box-shadow: none; color: var(--text-2); font-size: 12px; }
+.cm-duel .hall-none { margin-top: 10px; }
+.cm-duel .hall-table { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px; border-radius: 12px; background: #0b1719b8; box-shadow: inset 0 0 0 1px #c9a35a47; }
+.cm-duel .hall-info { flex: 1; min-width: 0; }
+.cm-duel .hall-info b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: #fff0c8; }
+.cm-duel .hall-info small { font-size: 12px; color: var(--text-2); }
+.cm-duel .hall-seats { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.cm-duel .hall-seats > * { flex: none; width: 28px; height: 28px; border-radius: 8px; overflow: hidden; }
+.cm-duel :is(.hall-seats,.room-seat) img { width: 100%; height: 100%; object-fit: cover; }
+.cm-duel .hall-seats .vacant { border: 1.5px dashed #c9a35a80; }
+.cm-duel .duel-face.bot { display: grid; place-items: center; background: #2f4648; color: #d8d0b4; font: 700 15px/1 var(--brush); }
+.cm-duel .hall-solo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.cm-duel .hall-solo button:not(.cm-ibtn) { padding: 12px; text-align: left; }
+.cm-duel .hall-solo b { display: block; font: 700 17px/1.3 var(--brush); }
+.cm-duel .hall-solo small { font-size: 12px; color: var(--text-2); }
+.cm-duel .room-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.cm-duel .room-seat { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 12px 6px 8px; border-radius: 12px; background: #0b1719b8; box-shadow: inset 0 0 0 1px #c9a35a40; text-align: center; }
+.cm-duel .room-seat.ready { box-shadow: inset 0 0 0 1.5px #57b67d; }
+.cm-duel .room-seat.me { background: #2b3a2f; }
+.cm-duel .room-seat.off { opacity: .55; }
+.cm-duel .room-seat.empty { background: none; box-shadow: none; border: 1.5px dashed #c9a35a66; }
+.cm-duel .room-seat > :first-child { width: 52px; height: 52px; border-radius: 12px; }
+.cm-duel .room-seat.empty > :first-child { background: #ffffff0d; }
+.cm-duel .room-seat :is(b,small) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-duel .room-seat b { font-size: 14px; }
+.cm-duel .room-seat small { font-size: 12px; color: var(--text-2); }
+.cm-duel .room-seat.ready small { color: #8fd8ab; }
+.cm-duel .room-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.cm-duel .room-row > span { flex: 0 0 68px; font-size: 13px; color: var(--text-2); }
+.cm-duel .room-set .room-row button:not(.cm-ibtn), .cm-duel [data-part=modes] button:not(.cm-ibtn) { min-width: 40px; min-height: 36px; padding: 4px 10px; }
+.cm-duel .room-set p, .cm-duel [data-part=modes] p { margin: 6px 0 0 74px; }
+.cm-duel .room-set.locked button:not([aria-pressed=true]) { display: none; }
+.cm-duel .room-set.locked button[aria-pressed=true]:not(.cm-ibtn) { background: none; box-shadow: none; padding: 0; min-height: 24px; min-width: 0; }
+.cm-duel .room-want:not(.cm-ibtn) { display: flex; align-items: center; gap: 12px; padding: 9px 12px; text-align: left; }
+.cm-duel .room-want .duel-face { width: 46px; height: 46px; border-radius: 10px; }
+.cm-duel .room-want b { display: block; font: 700 17px/1.3 var(--brush); }
+.cm-duel .room-want small { font-size: 12px; color: var(--text-2); }
+.cm-duel [data-part=rooms][data-note]::before { content: attr(data-note); flex-basis: 100%; font-size: 13px; color: var(--text-2); }
+.cm-duel [data-part=rooms] { flex-direction: column; }
+.cm-duel [data-part=rooms] button:not(.cm-ibtn) { min-height: 44px; }
+
+/* 选将：武将图在左，技能在右，时间一直看得到。 */
+.cm-duel .duel-ask { display: flex; align-items: baseline; gap: 10px; }
+.cm-duel .duel-ask h3 { flex: 1; }
+.cm-duel [data-part=choiceTime] { color: var(--gold); font-size: 14px; font-variant-numeric: tabular-nums; }
+.cm-duel dialog.heroes[open] { width: min(560px, 94vw); max-height: 92dvh; }
+.cm-duel [data-part=pool] .pick-hero:not(.cm-ibtn) { display: flex; align-items: stretch; width: 100%; padding: 0; overflow: hidden; border-radius: 10px; background: #ffffff12; color: var(--text); text-align: left; }
+.cm-duel [data-part=pool] .pick-hero.picked:not(.cm-ibtn) { background: #a62c1d8c; }
+.cm-duel .pick-art { position: relative; flex: 0 0 92px; }
+.cm-duel .pick-art .duel-art { height: 100%; min-height: 122px; }
+.cm-duel .pick-art b { position: absolute; inset: auto 0 0; padding: 16px 4px 5px; background: linear-gradient(#0000, #000c); color: #fff4d6; font: 700 18px/1.2 var(--brush); text-align: center; }
+.cm-duel .pick-text { flex: 1; min-width: 0; padding: 8px 12px; }
+.cm-duel .pick-text small { color: var(--text-2); font-size: 12px; }
+.cm-duel dialog .pick-text p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; }
+.cm-duel .pick-text p b { margin-right: 6px; color: #ffe0a0; font: 700 15px/1.3 var(--brush); }
+.cm-duel dialog.heroes [data-part=confirm] { bottom: -8px; z-index: 1; opacity: 1; }
+.cm-duel dialog.heroes [data-part=confirm]:disabled { filter: grayscale(.7) brightness(.7); }
+
+/* 结果。 */
+.cm-duel .over-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #ffffff14; }
+.cm-duel .over-row .duel-face { width: 38px; height: 38px; }
+.cm-duel .over-row span:not(.duel-face) { flex: 1; min-width: 0; }
+.cm-duel .over-row :is(b,small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-duel .over-row b { font: 700 17px/1.2 var(--brush); }
+.cm-duel .over-row small { font-size: 12px; color: var(--text-2); }
+.cm-duel .over-row em { font: 700 15px/1.2 var(--brush); color: #f3dfae; }
+.cm-duel .over-row strong { min-width: 34px; color: var(--text-2); text-align: right; font: 700 17px/1 var(--brush); }
+.cm-duel .over-row.won strong { color: #ffd37a; }
+.cm-duel .duel-over { display: flex; gap: 8px; margin-top: 14px; }
+.cm-duel .duel-over button:not(.cm-ibtn) { flex: 1; min-height: 46px; white-space: nowrap; }
+
+/* 人多时对手排两行；等谁、谁在托管直接标在座位上。 */
+.cm-duel.crowd [data-part=roster] { display: grid; grid-template-columns: repeat(4, minmax(0, 96px)); gap: 4px 6px; }
+.cm-duel.crowd [data-part=roster]:is([data-count="5"],[data-count="6"]) { grid-template-columns: repeat(3, minmax(0, 104px)); }
+.cm-duel.crowd [data-part=roster] button { margin: 0; padding: 5px 0 0; gap: 3px; max-width: none; }
+.cm-duel.crowd [data-part=roster] .seat-face { width: min(100% - 14px, 78px); }
+.cm-duel.crowd [data-part=roster] .seat-face .duel-art { aspect-ratio: 1; }
+.cm-duel.crowd .seat-plate { padding: 14px 2px 4px; gap: 2px; }
+.cm-duel.crowd .seat-gear { min-height: 0; }
+.cm-duel.crowd .seat-gear img { width: 17px; height: 17px; }
+.cm-duel.crowd .duel-centre { min-height: 104px; }
+.cm-duel.crowd [data-part=stage] { scale: .7; margin-block: -20px; }
+.cm-duel .seat-wait { position: absolute; left: 3px; right: 3px; bottom: 3px; height: 4px; border-radius: 0 0 6px 6px; background: linear-gradient(90deg, #ffcf6a, #ff8a5a); transform-origin: left; animation: duel-wait linear both; }
+@keyframes duel-wait { to { transform: scaleX(0); } }
+.cm-duel .seat-auto { position: absolute; left: 50%; top: 40%; z-index: 1; translate: -50% -50%; padding: 1px 8px; border-radius: 4px; background: #10191acc; color: #e6dcbc; font: 700 13px/1.5 var(--brush); white-space: nowrap; }
+.cm-duel.watching :is([data-part=hand],.duel-bar) { display: none; }
+
+/* 手机上打牌时占满整屏，手牌和对手才放得下。 */
+@media (max-width: 640px) {
+  .gr-open > .cm-duel { position: fixed; inset: 0; z-index: 70; padding-top: env(safe-area-inset-top); }
+}
+.cm-duel .duel-card.masked { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: repeating-linear-gradient(45deg, #7c2418 0 6px, #6b1d13 6px 12px); color: #ffe6b0; box-shadow: inset 0 0 0 3px #d9ad5c; }
+.cm-duel .duel-card.masked b { max-width: 100%; font: 700 17px/1.2 var(--brush); text-align: center; }
+.cm-duel .duel-card.masked small { font-size: 11px; }
+.cm-duel .duel-card.masked i { font: 700 24px/1 var(--brush); }
+.cm-duel [data-part=tip] { display: flex; align-items: center; gap: 10px; margin: 0 12px; padding: 8px 8px 8px 12px; border-radius: 10px; background: #f3e2b6; color: #33230f; font-size: 13px; line-height: 1.5; text-align: left; }
+.cm-duel [data-part=tip] span { flex: 1; }
+.cm-duel [data-part=tip] button:not(.cm-ibtn) { flex: none; background: #8f2114; color: #fff0c8; font-size: 12px; }
+.cm-duel .score { flex: none !important; text-align: right; }
+.cm-duel .over-row > em:first-child { min-width: 22px; text-align: center; }
+/* 小屏又坐满人：对手再收一圈，把手牌让出来。 */
+.cm-duel.crowd.short [data-part=roster] { gap: 0 6px; }
+.cm-duel.crowd.short [data-part=roster] .seat-face { width: 58px; }
+.cm-duel.crowd.short [data-part=roster] button { padding-top: 4px; gap: 1px; }
+.cm-duel.crowd.short .seat-plate { padding-top: 6px; }
+.cm-duel.crowd.short [data-part=roster] .seat-gear { gap: 1px; min-height: 17px; }
+.cm-duel.crowd.short [data-part=roster] .seat-gear > * { height: 17px; font-size: 11px; line-height: 17px; }
+.cm-duel.short .duel-tray { position: relative; }
+.cm-duel.short [data-part=tip] { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 4; }
+.cm-duel.crowd.short .seat-text { font-size: 11px; line-height: 1.2; }
+.cm-duel.crowd.short .duel-centre { min-height: 64px; }
+.cm-duel.crowd.short [data-part=stage] { scale: .52; margin-block: -44px; }
+.cm-duel [data-part=choiceNote] em { display: block; margin-top: 6px; padding: 7px 10px; border-radius: 8px; background: #f3e2b6; color: #33230f; font-style: normal; }
+.cm-duel .duel-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-duel .duel-head [data-part=sound]:not(.cm-ibtn) { flex: none; width: 36px; padding: 0; background: none; box-shadow: none; font-size: 20px; line-height: 36px; }
+.cm-duel .duel-head [data-part=sound]:not([aria-pressed=true]) { opacity: .6; text-decoration: line-through; }
+.cm-duel .duel-head [data-part=sound][aria-pressed=true]:not(.cm-ibtn) { color: var(--gold); }
