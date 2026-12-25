@@ -2927,6 +2927,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-head button:not(.cm-ibtn) { background: none; color: var(--text-2); }
 
 .cm-duel .duel-body { flex: 1 0 auto; height: 0; display: flex; flex-direction: column; }
+.cm-duel.short .duel-body { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; }
 .cm-duel .duel-table { flex: 1 0 auto; display: flex; flex-direction: column; }
 .cm-duel [data-part=roster] { display: flex; justify-content: center; gap: 2px; padding: 4px 6px 0; }
 .cm-duel [data-part=roster] button { flex: 1; max-width: 118px; min-width: 0; padding: 6px 0; background: none; border-radius: 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; align-self: flex-start; }

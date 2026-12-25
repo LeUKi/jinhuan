@@ -362,6 +362,7 @@ export function createDuelPanel({
   }
   function close(focus = false) {
     if (panel.hidden) return
+    if (drag) dragStop()
     stopTimer()
     observer.disconnect()
     for (const dialog of panel.querySelectorAll('dialog[open]')) dialog.close()
@@ -2857,6 +2858,7 @@ export function createDuelPanel({
   }
   const illustrated = { sha: 'sha', huosha: 'sha', leisha: 'sha', shan: 'shan', tao: 'ju' }
   function icon(name) {
+    if (name === 'muniu') return node('i', '木', 'duel-fallback')
     const img = node('img')
     img.draggable = false
     img.alt = ''
@@ -3285,7 +3287,7 @@ export function createDuelPanel({
   function chip(name, className = '') {
     const item = icon(name)
     item.alt = item.title = names[name]
-    item.className = className
+    if (className) item.classList.add(...className.split(/\s+/).filter(Boolean))
     return item
   }
   // ---- 动效。全部走 transform 和 opacity，系统设置了减少动态效果时直接跳过。
@@ -3719,7 +3721,10 @@ export function createDuelPanel({
   panel.addEventListener('pointermove', dragMove)
   panel.addEventListener('pointerup', dragEnd)
   panel.addEventListener('pointercancel', dragEnd)
-  panel.addEventListener('lostpointercapture', () => drag?.ghost && dragStop())
+  panel.addEventListener('lostpointercapture', (event) => {
+    // 触屏从手牌转交捕获权时，子元素也会冒泡一次失去捕获事件。
+    if (event.target === panel && drag?.ghost && event.pointerId === drag.id) dragStop()
+  })
   panel.addEventListener(
     'click',
     (event) => {
