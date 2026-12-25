@@ -9642,9 +9642,10 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
   let botPanel, botLoading, aiPanel, aiLoading, guessPanel, guessLoading, activityPanel, activityLoading, huancaiPanel, huancaiLoading, gamePanel, gameLoading, vipPanel, vipLoading, sideMode='', bagTimer=0, bagLast=0, bagBusy=false, bagQueued=false
   // 人生得意需尽欢（取代原来的猜词分屏）：群机器人相关消息在侧栏单独显示，见 /chat-bot-space.js
   function loadBotSpace() {
-    botLoading ||= import('/chat-bot-space.js?v=52d-20261215').then(({ createBotSpace }) => {
+    botLoading ||= import('/chat-bot-space.js?v=52e-20261224').then(({ createBotSpace }) => {
       if (!st.destroyed) botPanel = createBotSpace({ pane: el, chat: chatColumn, scroller, opener: botOpen, group: g, me: S.me, h, icon, api, toast, confirm: window.siteConfirm,
-        render: (m, space) => chatMsg(m, { pane: botSpacePane(space) }), onJump: id => api_.jumpTo(id), live: () => !!st.realtimeLive })
+        registerView: (box, space) => VIEWS.set(box, { pane: botSpacePane(space), find: id => space.items().find(m => m.id === id) }),
+        attachSlot, acceptImages, render: (m, space) => chatMsg(m, { pane: botSpacePane(space) }), onJump: id => api_.jumpTo(id), live: () => !!st.realtimeLive })
       if (botPanel) botPanel.onRouting = () => { if (active()) reloadReading() } // 标记 / 移回后历史归属变了，主消息流重新读一遍
     }).catch(error => { botLoading = null; throw error })
     return botLoading
@@ -9715,7 +9716,7 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
   let histEl = null // 历史消息层（historyView）
   let histView = null
   let histMotion = null
-  const viewOf = (node) => VIEWS.get(node?.closest?.('.cm-list, .cm-hist-rows'))
+  const viewOf = (node) => VIEWS.get(node?.closest?.('.cm-list, .cm-hist-rows, .bs-list'))
   const mainView = { box: list, scrollRoot: scroller, get items() { return st.items }, rows, pane: null, unreadAt: () => st.unreadAt, find: (id) => st.items.find((x) => x.id === id) }
   VIEWS.set(list, mainView)
   const pendingSlot = () => scroller.append(pending)

@@ -2563,6 +2563,8 @@ html[data-page-hidden="true"] :is(.gf-rail.gf-new,.gf-handle.gf-new) { animation
 .bs-manage h3,.bs-manage p{margin:0}.bs-manage h3{font-size:14px}.bs-manage li small{display:block}
 .bs-log ul{margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--text-2)}
 .bs-compose{display:grid;gap:6px;border-top:1px solid var(--gr-line);padding-top:8px}
+.bs-compose > .tray{max-height:min(144px,24dvh);overflow-y:auto}
+.bs-compose.over .bs-input{outline:2px dashed var(--primary);outline-offset:2px}
 .bs-input{width:100%;min-width:0;resize:vertical;max-height:160px}
 .bs-send-row{display:flex;align-items:center;gap:8px}.bs-send-row .bs-status{flex:1;margin:0;font-size:12px}
 .bs-status:empty{display:none}.bs-send-row .bs-status:empty{display:block}
