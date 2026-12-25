@@ -47,6 +47,7 @@ export function createDuelPanel({
    <div data-part="roster" aria-label="对手"></div>
    <div class="duel-centre">
      <div data-part="stage" aria-hidden="true"></div>
+     <div data-part="spread" aria-hidden="true"></div>
    </div>
  </div>
  <div data-part="slot"><div data-part="log">
@@ -307,6 +308,7 @@ export function createDuelPanel({
       const until = now + ms
       return [i, old && Math.abs(old.until - until) < 1500 ? old : { until, total: Math.max(ms, 1) }]
     }))
+    room.spread = game.spread?.map(({ card, by }) => ({ card: real(card), by: at(by) }))
     takePending(game.pending, at, real, left)
     const effects = []
     for (const entry of game.log) {
@@ -327,7 +329,10 @@ export function createDuelPanel({
       render()
       if (game.table.some(({ id }) => !known.has(id))) sound('card')
       if (!panel.hidden) for (const entry of effects) perform(entry, at, real)
-      if (strikes.length) setTimeout(() => strikes.forEach(({ to, card }) => to.forEach((p) => strike(seatBox(p), card.name))), calm.matches ? 0 : 340)
+      if (strikes.length) setTimeout(() => strikes.forEach(({ by, to, card }) => {
+        for (const p of to) strike(seatBox(p), card.name)
+        for (const p of card.name === 'jiedao' ? to.slice(0, 1) : to.length ? to : [by]) flair(p, card.name)
+      }), calm.matches ? 0 : 340)
     }
   }
   // 轮到自己选的时候才有 pending；出牌阶段单独记成 playId，可以随便点牌试。
@@ -349,7 +354,9 @@ export function createDuelPanel({
       if (data.kind === 'play') room.playId = data.id
       else {
         const pending = (room.pending = { min: 1, max: 1, ...data, picked: [] })
-        if (data.kind === 'cards') pending.choices = data.choices.map(real)
+        if (data.kind === 'cards' || data.kind === 'sort') pending.choices = data.choices.map(real)
+        if (data.gift) pending.gift = data.gift.map(real)
+        if (data.kind === 'sort') sortCards(pending)
         if (data.kind === 'players') pending.choices = data.choices.map(at)
         if (data.kind === 'options') pending.choices = data.choices.map((label, i) => [i, label])
         if (data.kind === 'pick') {
@@ -377,6 +384,8 @@ export function createDuelPanel({
         return bubble(at(entry.from), entry.text)
       case 'flash':
         return flash(player, entry.text)
+      case 'tell':
+        return tell(player, entry.text)
       case 'pop':
         sound(entry.delta < 0 ? 'hurt' : 'heal')
         return pop(player, entry.delta)
@@ -410,6 +419,7 @@ export function createDuelPanel({
     const move = { id: pending.id }
     if (value === null || value === undefined) move.skip = true
     else if (pending.kind === 'cards') move.pick = value.map((card) => pending.choices.indexOf(card))
+    else if (pending.kind === 'sort') Object.assign(move, { pick: value.cards.map((card) => pending.choices.indexOf(card)), top: value.top })
     else move.pick = pending.kind === 'players' ? value.playerid : value
     if (pending.kind === 'cards' && value?.length === 1 && !dragBox) dragBox = boxOf(cardEls.get(value[0]))
     submit(move)
@@ -1035,7 +1045,66 @@ export function createDuelPanel({
   function closeChoice() {
     if (!showChoice) return
     showChoice = false
+    clearTimeout(autoSend)
+    el('choice').querySelector('.pulled')?.remove()
+    el('choice').classList.remove('pulling', 'out')
     if (el('choice').open) el('choice').close()
+  }
+  let autoSend
+  function holdOn() {
+    clearTimeout(autoSend)
+    el('confirm').classList.remove('counting')
+  }
+  // 弹窗里的牌都能拖。over 每次移动都问一声，返回松手会怎样；drop 返回真值表示已经收下，否则弹回原位。
+  function pullable(item, { over, drop }) {
+    const dialog = el('choice')
+    let from = null
+    let ghost = null
+    item.ondragstart = () => false
+    item.onpointerdown = (event) => {
+      if (event.button || from) return
+      holdOn()
+      from = { x: event.clientX, y: event.clientY, id: event.pointerId }
+    }
+    item.onpointermove = (event) => {
+      if (event.pointerId !== from?.id) return
+      const dx = event.clientX - from.x
+      const dy = event.clientY - from.y
+      if (!ghost) {
+        if (Math.hypot(dx, dy) < 6) return
+        const r = item.getBoundingClientRect()
+        ghost = item.cloneNode(true)
+        ghost.classList.add('pulled')
+        Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px' })
+        dialog.append(ghost)
+        item.classList.add('dragging')
+        dialog.classList.add('pulling')
+        item.setPointerCapture(from.id)
+      }
+      ghost.style.transform = `translate(${dx}px,${dy}px) scale(1.1) rotate(${Math.max(-8, Math.min(8, dx / 14))}deg)`
+      ghost.dataset.say = over(event, item) || ''
+    }
+    item.onpointerup = item.onpointercancel = item.onlostpointercapture = (event) => {
+      // 手指按在牌面的字上时，转交捕获权会从子元素冒泡一次失去捕获，不算松手。
+      if (event.pointerId !== from?.id || (event.type === 'lostpointercapture' && event.target !== item)) return
+      from = null
+      if (!ghost) return
+      const held = ghost
+      ghost = null
+      dragEnded = performance.now()
+      dialog.classList.remove('pulling', 'out')
+      const done = () => {
+        held.remove()
+        item.classList.remove('dragging')
+      }
+      if (event.type === 'pointerup' && drop(event, item)) return done()
+      held.dataset.say = ''
+      const a = held.getBoundingClientRect()
+      const b = item.getBoundingClientRect()
+      const back = animate(held, [{ translate: '0 0' }, { translate: b.x + b.width / 2 - a.x - a.width / 2 + 'px ' + (b.y + b.height / 2 - a.y - a.height / 2) + 'px' }], 200)
+      if (back) back.finished.then(done, done)
+      else done()
+    }
   }
   function openChoice(pending, verb) {
     const dialog = el('choice')
@@ -1047,6 +1116,7 @@ export function createDuelPanel({
     el('choiceSkip').hidden = !pending.skip
     el('choiceSkip').textContent = pending.skip || ''
     el('choiceSkip').onclick = () => finish(null)
+    holdOn()
     dialog.oncancel = (e) => e.preventDefault()
     // 浏览器会在连按 Esc 或返回手势时越过 cancel 直接关窗，未选牌就重新打开。
     dialog.onclose = () => {
@@ -1055,14 +1125,23 @@ export function createDuelPanel({
     dialog.classList.toggle('heroes', pending.kind === 'hero')
     showChoice = true
     const finish = (value) => {
+      if (room.pending !== pending) return
       closeChoice()
       answer(value)
     }
     return {
       finish,
-      take(option, label, value) {
+      // quick：点一下抬起，过一会儿自己交出去，中间可以改；再点一下马上交。
+      take(option, label, value, quick) {
+        if (quick && option.classList.contains('picked')) return finish(value)
         el('pool').querySelector('.picked')?.classList.remove('picked')
         option.classList.add('picked')
+        holdOn()
+        if (quick) {
+          void confirm.offsetWidth
+          confirm.classList.add('counting')
+          autoSend = setTimeout(finish, 1000, value)
+        }
         confirm.disabled = false
         confirm.textContent = label
         confirm.onclick = () => finish(value)
@@ -1081,7 +1160,16 @@ export function createDuelPanel({
       list.forEach((card, i) => {
         const at = index++
         const label = hidden ? '手牌 ' + (i + 1) : card.info ? card.role + ' · ' + card.name : names[kindOf(card)]
-        const option = button('', () => box.take(option, verb + '「' + label + '」', at))
+        const option = button('', () => box.take(option, verb + '「' + label + '」', at, !card.info))
+        if (!card.info)
+          pullable(option, {
+            over: (event) => {
+              const out = outside(event)
+              el('choice').classList.toggle('out', out)
+              return out ? '松手' + verb : ''
+            },
+            drop: (event) => outside(event) && (box.finish(at), true),
+          })
         if (hidden) {
           option.className = 'back'
           option.textContent = label
@@ -1092,6 +1180,52 @@ export function createDuelPanel({
         pool.append(option)
       })
     }
+    for (const { card, by } of (verb === '获得' && room.spread) || []) {
+      if (!by) continue
+      const gone = node('span', '', 'taken')
+      gone.append(cardFace(card), node('small', who(by)))
+      pool.append(gone)
+    }
+    el('choiceNote').hidden = groups.some(([, list]) => list[0]?.info)
+    el('choiceNote').textContent = '把牌拖出去松手，或点一下'
+    if (!panel.hidden) el('choice').showModal()
+  }
+  function outside({ clientX: x, clientY: y }) {
+    const r = el('choice').getBoundingClientRect()
+    return x < r.left + 8 || x > r.right - 8 || y < r.top + 8 || y > r.bottom - 8
+  }
+  // 观星：上下两摞，拖着排，或点一下换到另一摞。
+  function sortCards(pending) {
+    const box = openChoice(pending, '就这样放')
+    const pool = el('pool')
+    el('prompt').textContent = pending.label
+    el('choiceNote').hidden = false
+    el('choiceNote').textContent = '拖着排，或点一下换到另一摞'
+    const cardAt = new Map()
+    const [top, rest] = ['牌堆顶 · 左边的先摸到', '牌堆底'].map((title) => {
+      const row = node('div', '', 'duel-pile')
+      pool.append(node('h4', title), row)
+      return row
+    })
+    for (const card of pending.choices) {
+      const item = button('', () => (item.parentNode === top ? rest : top).append(item))
+      item.append(cardFace(card))
+      cardAt.set(item, card)
+      pullable(item, {
+        over: ({ clientX: x, clientY: y }) => {
+          const row = y > rest.previousSibling.getBoundingClientRect().top ? rest : top
+          const next = [...row.children].find((other) => {
+            const r = other.getBoundingClientRect()
+            return other !== item && y < r.bottom && x < r.left + r.width / 2
+          }) || null
+          if (item.parentNode !== row || (item.nextSibling !== next && next !== item)) row.insertBefore(item, next)
+        },
+        drop: () => false,
+      })
+      top.append(item)
+    }
+    el('confirm').disabled = false
+    el('confirm').onclick = () => box.finish({ cards: [...top.children, ...rest.children].map((item) => cardAt.get(item)), top: top.children.length })
     if (!panel.hidden) el('choice').showModal()
   }
   // 技能简单、不用看时机的武将，选将时标出来。
@@ -1363,6 +1497,7 @@ export function createDuelPanel({
     const { pending } = room
     if (room.ended) return '本桌已结束'
     if (pending) {
+      if (pending.gift?.includes(card)) return ''
       if (pending.kind !== 'cards') return '先回答上面的问题'
       if (pending.choices.includes(card)) return ''
       return pending.respond ? '现在只能打出【' + names[pending.respond] + '】' : '这张牌现在不能选'
@@ -1425,6 +1560,7 @@ export function createDuelPanel({
     }
     const { pending } = room
     if (pending) {
+      if (pending.gift) return warn('拖到一个人身上，或直接点他的头像', card)
       if (pending.max === 1 && pending.min === 1) return answer([card])
       toggle(card)
     } else if (room.inspect === card) resetChoice()
@@ -1917,7 +2053,9 @@ export function createDuelPanel({
     }, cutting ? 1500 : 300)
   }
   function strike(to, kind = '') {
-    const from = boxOf(el('stage'))
+    let from = boxOf(el('stage'))
+    // 顺手牵羊是往回拉的。
+    if (kind === 'shunshou') [from, to] = [to, from]
     if (!from || !to || calm.matches) return
     if (shaNames.includes(kind)) setTimeout(() => gash(to, kind), 170)
     const line = float('', from, 'fx-strike ' + kind)
@@ -1936,6 +2074,7 @@ export function createDuelPanel({
     ).finished.then(() => line.remove(), () => line.remove())
   }
   function renderStage() {
+    renderSpread()
     const at = boxOf(el('stage'))
     const count = room.table.length
     el('stage').dataset.pile = count || room.phase === 'hero' ? '' : room.pile.length
@@ -1945,8 +2084,10 @@ export function createDuelPanel({
         const fresh = !entry.item
         if (fresh) {
           entry.item = node('div', '', 'duel-played')
-          entry.item.append(cardFace(entry.card), node('small', who(entry.by) + (entry.verdict ? ' 判定' : entry.to.length ? ' → ' + (entry.to.length > 2 ? '所有人' : entry.to.map(who).join('、')) : '')))
+          entry.item.append(cardFace(entry.card), node('small', who(entry.by) + (entry.verdict ? ' 判定' : entry.shown ? ' 展示' : entry.card.name === 'jiedao' && entry.to[1] ? ' 借 ' + who(entry.to[0]) + ' 杀 ' + who(entry.to[1]) : entry.to.length ? ' → ' + (entry.to.length > 2 ? '所有人' : entry.to.map(who).join('、')) : '')))
         }
+        // 被无懈盖住的那张压暗。
+        entry.item.classList.toggle('nulled', room.table[i + 1]?.card.name === 'wuxie')
         entry.item.style.translate = (i - (count - 1) / 2) * 78 + 'px 0'
         entry.item.style.rotate = (i - (count - 1) / 2) * 5 + 'deg'
         if (fresh && at && entry.from)
@@ -1984,6 +2125,41 @@ export function createDuelPanel({
       if (out) out.finished.then(() => item.remove(), () => item.remove())
       else item.remove()
     }, 3000)
+  }
+  // 五谷丰登亮出的牌，谁都看得到；被拿走的写上归谁。
+  function renderSpread() {
+    const { spread } = room
+    const host = el('spread')
+    panel.classList.toggle('spreading', !!spread)
+    if (!spread) return host.replaceChildren()
+    const fresh = !host.children.length
+    host.replaceChildren(...spread.map(({ card, by }, i) => {
+      const item = node('span', '', by ? 'taken' : '')
+      item.append(cardFace(card), node('small', by ? who(by) : ''))
+      if (fresh) animate(item, [{ transform: 'translateY(-24px) rotate(-6deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], 260, { delay: i * 55, fill: 'backwards' })
+      return item
+    }))
+  }
+  // 每种锦囊落到人身上时各有一下，样子在样式表里。连着来就放短的。
+  const flairs = { guohe: '', shunshou: '', tiesuo: '', huogong: '', nanman: '', wanjian: '', juedou: '', taoyuan: '', wuzhong: '', jiedao: '借', lebu: '乐', bingliang: '兵', shandian: '电' }
+  let flairAt = 0
+  function flair(player, kind) {
+    const at = seatBox(player)
+    if (!at || calm.matches || !(kind in flairs)) return
+    const now = performance.now()
+    const quick = now - flairAt < 900 && now - flairAt > 30
+    flairAt = now
+    const item = float(flairs[kind], at, 'fx-flair ' + kind + (quick ? ' quick' : ''))
+    setTimeout(() => item.remove(), quick ? 420 : 780)
+    if (['guohe', 'nanman', 'wanjian', 'juedou'].includes(kind))
+      animate(seatEls.get(player), [0, -4, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), 260, { delay: 120 })
+  }
+  function tell(player, text) {
+    const at = seatBox(player)
+    if (!at) return
+    const item = float(text, at, 'fx-tell')
+    animate(item, [{ transform: 'translate(-50%,-10%)', opacity: 0 }, { transform: 'translate(-50%,-50%)', opacity: 1, offset: 0.15 }, { transform: 'translate(-50%,-50%)', opacity: 1, offset: 0.8 }, { transform: 'translate(-50%,-110%)', opacity: 0 }], 1300)
+    setTimeout(() => item.remove(), 1280)
   }
   function flash(player, text) {
     // 同一个技能隔三轮才再亮一次原画，平时只在座位上报技能名。
@@ -2139,7 +2315,7 @@ export function createDuelPanel({
     const hand = rect(el('hand')).y
     const bar = rect(el('me')).y
     const top = rect(el('roster'))
-    const targeting = !reason && !pending && targeted.includes(selected?.name)
+    const targeting = !reason && (pending ? pending.gift : targeted.includes(selected?.name))
     const zone = (kind, box, parts, more) => {
       const item = node('div', '', 'duel-zone ' + kind)
       if (box) Object.assign(item.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' })
@@ -2156,7 +2332,7 @@ export function createDuelPanel({
         const r = rect(seat)
         if (p === hero()) {
           const f = rect(seat.querySelector('.seat-face'))
-          zones.push(zone('who self', { x: f.x - 7, y: f.y - 7, w: Math.min(r.w, 190), h: f.h + 14 }, [node('em', '对自己用')], { target: p, near: true }))
+          zones.push(zone('who self', { x: f.x - 7, y: f.y - 7, w: Math.min(r.w, 190), h: f.h + 14 }, [node('em', pending ? '留给自己' : '对自己用')], { target: p, near: true }))
           continue
         }
         const w = Math.min(r.w - 4, 132)
@@ -2164,13 +2340,17 @@ export function createDuelPanel({
         // 下面还坐着人时，框只画到那个人上方。
         const below = room.players.filter((q) => q !== p && q !== hero()).map((q) => rect(seatEls.get(q))).filter((q) => q.y > r.y + 40 && Math.abs(q.x - r.x) < r.w / 2)
         const end = Math.min(r.y + r.h + spare, ...below.map((q) => q.y - 6))
-        zones.push(zone('who', { x: r.x + (r.w - w) / 2, y, w, h: end - y }, [node('em', '松手使用')], { target: p }))
+        zones.push(zone('who', { x: r.x + (r.w - w) / 2, y, w, h: end - y }, [node('em', pending ? '松手选定' : '松手使用')], { target: p }))
       }
     } else {
+      const stack = pending?.max > 1 && stackOf(card)
+      const n = stack && stack.cards.length
       const word = pending ? (pending.respond ? '打出' : pending.max > 1 ? '选中' : pending.verb) : selected ? '使用' : '重铸'
       const name = names[pending || !selected ? card.name : selected.name]
       const y = Math.min(top.y + top.h + 6, bar - 110)
-      zones.push(zone('go', { x: outer.width * 0.1, y, w: outer.width * 0.8, h: Math.max(96, bar - y - 8) }, [node('b', word + '【' + name + '】'), node('small', !pending && !selected ? '弃掉它，再摸一张牌' : '松手' + (word === '选中' ? '选中' : '生效'))]))
+      zones.push(zone('go', { x: outer.width * 0.1, y, w: outer.width * 0.8, h: Math.max(96, bar - y - 8) }, stack
+        ? [node('b', stack.ready ? pending.verb + ' ' + n + ' 张' : '选中'), node('small', stack.ready ? '松手生效' : n < pending.min ? '还差 ' + (pending.min - n) + ' 张' : '选好后拖任意一张，整叠一起' + pending.verb)]
+        : [node('b', word + '【' + name + '】'), node('small', !pending && !selected ? '弃掉它，再摸一张牌' : '松手生效')]))
     }
     // 同一张牌的其他用法放在右下角，和目标分开。重铸直接松手；换一种用法停一下就切过去。
     if (!reason && !pending && selected) {
@@ -2188,6 +2368,13 @@ export function createDuelPanel({
     drag.zone = null
     host.replaceChildren(...zones.map((z) => z.item))
     for (const z of zones) animate(z.item, [{ opacity: 0 }, { opacity: 1 }], 160, { fill: 'backwards' })
+  }
+  // 多选时拖一张牌：拖的是已选好的，或刚好凑够张数，就整叠一起交；否则只是加进去。
+  function stackOf(card) {
+    const { picked, min, max } = room.pending
+    const cards = picked.includes(card) ? picked : [...picked, card]
+    const ready = cards.length >= Math.max(1, min) && cards.length <= max && (picked.includes(card) || (min === max && cards.length === max))
+    return { cards, ready }
   }
   function zoneAt(x, y) {
     const area = el('zones').getBoundingClientRect()
@@ -2211,6 +2398,7 @@ export function createDuelPanel({
     else if (zone.kind === 'alt') el('hint').textContent = '停一下，改当【' + names[zone.way] + '】用'
     else if (first && first !== zone.target) el('hint').textContent = '松手，对 ' + who(first) + ' 和 ' + who(zone.target) + ' 使用' + name
     else if (first) el('hint').textContent = '已选 ' + who(first) + '，可以再拖到另一个人身上，松手就只选这一个'
+    else if (room.pending?.gift) el('hint').textContent = '松手，选定 ' + who(zone.target)
     else if (zone.target) el('hint').textContent = '松手，对 ' + who(zone.target) + ' 使用' + name
   }
   // 能选两个目标的牌（铁索连环）：在第一个人身上停一下就记住，接着拖到第二个人再松手。
@@ -2220,6 +2408,9 @@ export function createDuelPanel({
     const { zone } = drag
     drag.rest = { x: event.clientX, y: event.clientY }
     if (!zone) return
+    // 从手牌往上拿总会经过自己的框，要先去过别处再回来，才算选自己。
+    if (zone.target !== hero()) drag.away = true
+    else if (!drag.away) return
     const r = zone.item.getBoundingClientRect()
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) return
     if (zone.kind === 'alt')
@@ -2257,6 +2448,8 @@ export function createDuelPanel({
       render()
     }
     drag.ghost = float(cardFace(room.pending || !room.selected || drag.reason ? card : room.selected), at, 'fx-card held')
+    const pile = room.pending?.gift || (room.pending?.max > 1 && !drag.reason && stackOf(card).ready && stackOf(card).cards)
+    if (pile?.length > 1) drag.ghost.dataset.n = pile.length
     item.classList.add('dragging')
     panel.classList.add('is-dragging')
     panel.setPointerCapture(id)
@@ -2358,6 +2551,15 @@ export function createDuelPanel({
     }
     const { pending } = room
     if (pending) {
+      if (pending.gift) {
+        dragStop(true)
+        return choose(zone.target)
+      }
+      const { cards, ready } = stackOf(card)
+      if (pending.max > 1 && ready) {
+        dragStop(true)
+        return answer(cards)
+      }
       if (pending.max > 1) {
         dragStop()
         toggle(card, true)
@@ -2552,6 +2754,7 @@ export function createDuelPanel({
     if (!player) return []
     const { pending } = room
     const held = handOf(player)
+    if (pending?.gift) return pending.gift
     if (pending?.kind === 'cards') {
       const own = [...usable(player), ...player.fields]
       if (pending.choices.length && !pending.choices.some((c) => own.includes(c))) return pending.choices
@@ -2602,7 +2805,7 @@ export function createDuelPanel({
       }
       const zone = zoneOf(me_, card)
       const order = pending?.picked.indexOf(card) ?? -1
-      item.dataset.from = order >= 0 && pending.label.startsWith('观星') ? String(order + 1) : { hand: '', cargo: '木牛', fields: '田' }[zone] ?? (zone ? '装备' : '')
+      item.dataset.from = { hand: '', cargo: '木牛', fields: '田' }[zone] ?? (zone ? '装备' : '')
       // 别人的回合里不压暗，免得一直是灰的。
       const off = !!blocked(card)
       item.classList.toggle('dim', off && (!!pending || myTurn))

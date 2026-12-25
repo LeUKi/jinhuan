@@ -691,9 +691,9 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     const auto = () => (ai ? ai() : cheapest(cards, min)) || []
     return (await ask(player, { kind: 'cards', label, choices: cards, min, max, skip, verb, fallback: skip ? null : cheapest(cards, min) }, auto)) || []
   }
-  async function choosePlayer(player, { label, options, skip = '不发动', ai }) {
+  async function choosePlayer(player, { label, options, skip = '不发动', gift, ai }) {
     if (!options.length) return null
-    return ask(player, { kind: 'players', label, choices: options, skip }, () => (ai ? ai() : bestFoe(player, options)) || (skip ? null : options[0]))
+    return ask(player, { kind: 'players', label, choices: options, skip, gift }, () => (ai ? ai() : bestFoe(player, options)) || (skip ? null : options[0]))
   }
   async function chooseOption(player, { label, options, skip = '不发动', ai }) {
     return ask(player, { kind: 'options', label, choices: options, skip, fallback: skip ? null : options[0][0] }, ai)
@@ -911,6 +911,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       last = hit
       off = !off
       note(off ? trick + '对 ' + victim.name + ' 的效果被抵消' : trick + '重新生效')
+      tell(victim, off ? '抵消了' : '重新生效')
       if (has(hit, '集智') && !room.ended && (await willing(hit, '集智', '摸一张牌'))) {
         hit.draw(1)
         cast(hit, '集智', '，摸一张牌')
@@ -976,7 +977,11 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
   // 牌落到桌面正中。响应牌叠在原牌旁边。
   function launch(player, card, targets, reply = false) {
     if (!reply) room.table = []
-    lay({ card, by: player, to: reply ? [] : targets, reply })
+    lay({ card, by: player, to: reply ? [] : card.victim ? [...targets, card.victim] : targets, reply })
+  }
+  // 在座位上冒一行字，说清楚一张锦囊的结果。
+  function tell(player, text) {
+    emit('tell', { player, text })
   }
   function pop(player, delta) {
     emit('pop', { player, delta })
@@ -1190,7 +1195,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       ai: () => bestFoe(player, others(player)) && cheapest(player.hand.filter((c) => suitOf(player, c) === 'heart')),
     })
     if (!card) return false
-    const target = await choosePlayer(player, { label: '天香 · 转移给谁？', options: others(player), skip: '取消' })
+    const target = await choosePlayer(player, { label: '天香 · 转移给谁？', options: others(player), skip: '取消', gift: [card] })
     if (!target) return false
     const how = await chooseOption(player, {
       label: '天香 · 对 ' + target.name,
@@ -1267,7 +1272,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
         cast(victim, '遗计')
         for (const gift of [pull(), pull()]) {
           const to = await choosePlayer(victim, {
-            label: '遗计 · 把 ' + face(gift) + '【' + names[gift.name] + '】给谁？', options: alive(), skip: '自己留下', ai: () => victim,
+            label: '遗计 · 把 ' + face(gift) + '【' + names[gift.name] + '】给谁？', options: alive(), skip: '自己留下', gift: [gift], ai: () => victim,
           })
           ;(to || victim).hand.push(gift)
           if (to && to !== victim) note(victim.name + ' 把一张牌交给 ' + to.name)
@@ -1345,6 +1350,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     const hidden = target.hand.includes(card)
     const label = steal && hidden ? '一张手牌' : '【' + face(card) + ' ' + names[card.name] + '】'
     if (steal) fly(card, target, player, !hidden)
+    else fly(card, target, null, true)
     note(player.name + (steal ? ' 拿走了 ' : ' 弃掉了 ') + target.name + ' 的' + label)
     await shed(target, [card], steal ? player : 'discard')
     if (hidden && !quiet) await spur(target)
@@ -1364,13 +1370,20 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
   async function harvest(player, play) {
     const order = circle(player.playerid)
     const table = order.map(() => pull())
+    const spread = (room.spread = table.map((card) => ({ card, by: null })))
+    flush()
+    await pause(700)
     for (const p of order) {
       if (room.ended || p.dead || (await nullified(player, play, p))) continue
       const card = await pickCard(p, '五谷丰登 · 挑一张归你', [['亮出的牌', table]], '获得', null, () => cheapest(table, table.length).at(-1))
       table.splice(table.indexOf(card), 1)
       p.hand.push(card)
+      spread.find((slot) => slot.card === card).by = p
+      fly(card, null, p, true)
       note(p.name + ' 获得【' + names[card.name] + '】')
+      await pause(520)
     }
+    room.spread = null
     room.discard.push(...table)
   }
   async function judgment(player) {
@@ -1392,6 +1405,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
         }[kind]
         hit = !safe(await judge(player, names[kind], safe))
         note(player.name + ' ' + names[kind] + (hit ? { shandian: '命中', bingliang: '生效 · 跳过摸牌', lebu: '生效 · 跳过出牌' }[kind] : '未生效'))
+        tell(player, hit ? { shandian: '劈中了', bingliang: '跳过摸牌', lebu: '跳过出牌' }[kind] : names[kind] + ' 没中')
       }
       const next =
         kind === 'shandian' && !hit &&
@@ -1522,6 +1536,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
         return takeFrom(player, victim, { title: names[key], steal: key === 'shunshou', judged: true })
       case 'tiesuo':
         victim.linked = !victim.linked
+        tell(victim, victim.linked ? '连上' : '解开')
         return note(victim.name + (victim.linked ? ' 被横置' : ' 解除横置'))
       case 'nanman':
         if (!(await respond(victim, 'sha', { label: trick + ' · 打出一张【杀】，否则受到 1 点伤害' })))
@@ -1539,6 +1554,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
         if (!(await forceSha(victim, play.victim, '借刀杀人 · 对 ' + play.victim.name + ' 出【杀】，否则交出武器', '交出武器', hostility(victim, play.victim) > 0)) &&
           victim.weapon && !player.dead) {
           note(player.name + ' 获得 ' + victim.name + ' 的【' + names[victim.weapon.name] + '】')
+          fly(victim.weapon, victim, player, true)
           await shed(victim, [victim.weapon], player)
         }
     }
@@ -1571,11 +1587,13 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     })
     const suit = suitOf(target, shown)
     note(target.name + ' 展示 ' + suits[suit] + '【' + names[shown.name] + '】')
+    lay({ card: shown, by: target, to: [], shown: true })
     const same = player.hand.filter((c) => suitOf(player, c) === suit)
     const [paid] = await chooseCards(player, {
       label: '火攻 · 弃一张 ' + suits[suit] + ' 手牌，造成 1 点火焰伤害', cards: same, skip: '放弃', ai: () => cheapest(same),
     })
-    if (!paid) return
+    if (!paid) return tell(target, '没烧着')
+    fly(paid, player, null, true)
     await shed(player, [paid])
     await hurt(target, { source: player, nature: 'fire', card: play })
   }
@@ -1976,13 +1994,12 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       name: '仁德',
       ready: (p) => p.hand.length > 0,
       async run(p) {
-        const to = await choosePlayer(p, {
-          label: '仁德 · 把牌交给谁？', options: others(p), skip: '取消', ai: () => p.hand.length > p.hp && friend(p, others(p)),
+        const cards = await chooseCards(p, {
+          label: '仁德 · 选要交给别人的牌，可以选多张', cards: p.hand, max: p.hand.length, skip: '取消', verb: '交出',
+          ai: () => (p.hand.length > p.hp && friend(p, others(p)) ? cheapest(p.hand, 2) : []),
         })
-        const cards = to
-          ? await chooseCards(p, { label: '仁德 · 选要交给 ' + to.name + ' 的牌', cards: p.hand, max: p.hand.length, skip: '取消', verb: '交出', ai: () => cheapest(p.hand, 2) })
-          : []
-        if (!cards.length) return false
+        const to = cards.length && (await choosePlayer(p, { label: '仁德 · 把牌交给谁？', options: others(p), skip: '取消', gift: cards, ai: () => friend(p, others(p)) }))
+        if (!to) return false
         const before = p.used.rende || 0
         p.used.rende = before + cards.length
         for (const card of cards) fly(card, p, to)
@@ -2099,7 +2116,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
         const [card] = await chooseCards(p, {
           label: '直谏 · 选一张装备牌', cards: pool, skip: '取消', ai: () => pool.filter((c) => friend(p, fits(c))).slice(0, 1),
         })
-        const to = card && (await choosePlayer(p, { label: '直谏 · 装给谁？', options: fits(card), skip: '取消', ai: () => friend(p, fits(card)) }))
+        const to = card && (await choosePlayer(p, { label: '直谏 · 装给谁？', options: fits(card), skip: '取消', gift: [card], ai: () => friend(p, fits(card)) }))
         if (!to) return false
         await shed(p, [card], null)
         to[slots[card.name]] = card
@@ -2752,13 +2769,11 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     if (!(await willing(player, '观星', '看牌堆顶 ' + count + ' 张并调整顺序'))) return
     const shown = Array.from({ length: count }, pull).filter(Boolean)
     cast(player, '观星', '，看牌堆顶 ' + shown.length + ' 张')
-    const top = await chooseCards(player, {
-      label: '观星 · 依次点选放回牌堆顶的牌，先点的先摸到。没点的放到牌堆底',
-      cards: shown, min: 0, max: shown.length, skip: '全部放底', verb: '放回顶部',
-      ai: () => cheapest(shown, shown.length).reverse(),
-    })
+    const plan = await ask(player, { kind: 'sort', label: '观星 · 排好牌堆顶和牌堆底', choices: shown }, () => ({ top: cheapest(shown, shown.length).reverse(), rest: [] }))
+    const { top, rest } = plan
     room.pile.push(...top.slice().reverse())
-    room.pile.unshift(...shown.filter((c) => !top.includes(c)))
+    // 牌堆从末尾摸起：放底的牌里排在前面的先摸到。
+    room.pile.unshift(...rest.slice().reverse())
     // 全部放到牌堆底，结束阶段可以再看一次。
     player.starred = plus && !late && !top.length
   }
@@ -2973,8 +2988,9 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     if (!pending) return null
     const out = {}
     for (const key of ['id', 'kind', 'respond', 'label', 'min', 'max', 'skip', 'verb', 'extras']) if (pending[key] !== undefined) out[key] = pending[key]
-    if (pending.kind === 'cards') out.choices = pending.choices.map(wire)
+    if (pending.kind === 'cards' || pending.kind === 'sort') out.choices = pending.choices.map(wire)
     if (pending.kind === 'players') out.choices = ids(pending.choices)
+    if (pending.gift) out.gift = pending.gift.map(wire)
     if (pending.kind === 'hero') out.choices = pending.choices
     if (pending.kind === 'options') out.choices = pending.choices.map(([, label]) => label)
     // 暗选的牌只告诉张数，选第几张由服务器对应。
@@ -3016,7 +3032,8 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       seq: room.seq, phase: room.phase, identity: room.identity, round: room.round, turn: room.turn, playPhase: room.playPhase,
       ended: room.ended, result: room.result, pile: room.pile.length, discard: room.discard.length,
       action: room.action && { from: room.action.from?.playerid ?? null, targets: ids(room.action.targets) },
-      table: room.table.map(({ id, card, by, to, verdict, reply }) => ({ id, card: wireCard(card), by: by.playerid, to: ids(to), verdict, reply })),
+      table: room.table.map(({ id, card, by, to, verdict, reply, shown }) => ({ id, card: wireCard(card), by: by.playerid, to: ids(to), verdict, reply, shown })),
+      spread: room.spread?.map(({ card, by }) => ({ card: wire(card), by: by?.playerid })),
       players,
       waiting,
       hush: room.players.some((p) => p.pending?.quiet),
@@ -3039,9 +3056,16 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     if (move.extra !== undefined) return pending.done(at(pending.extras || [], move.extra)[0])
     if (pending.kind === 'players') return pending.done(pending.choices.find((p) => p.playerid === move.pick) || refuse('不能选这个人'))
     if (pending.kind === 'options') return pending.done(at(pending.choices, move.pick)[0])
-    if (pending.kind !== 'cards') return pending.done(at(pending.choices, move.pick))
+    if (pending.kind !== 'cards' && pending.kind !== 'sort') return pending.done(at(pending.choices, move.pick))
     const { pick } = move
     if (!Array.isArray(pick) || new Set(pick).size !== pick.length) refuse('请重新选牌')
+    if (pending.kind === 'sort') {
+      // pick 是全部牌的新次序，前 top 张放牌堆顶。
+      const { top } = move
+      if (pick.length !== pending.choices.length || !Number.isInteger(top) || top < 0 || top > pick.length) refuse('请重新排牌')
+      const all = pick.map((i) => at(pending.choices, i))
+      return pending.done({ top: all.slice(0, top), rest: all.slice(top) })
+    }
     if (pick.length < Math.max(1, pending.min) || pick.length > pending.max) refuse('选的张数不对')
     pending.done(pick.map((i) => at(pending.choices, i)))
   }
