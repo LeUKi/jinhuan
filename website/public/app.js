@@ -11731,7 +11731,29 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
   const pinballOpen=S.me&&h('button',{type:'button',class:'cm-bag-open',title:'SHIP IT! 弹球',onclick:()=>{
     if(active())openShipIt(targetDocument,gameReporter(api,g.id,userId,()=>S.me?.id===userId,targetDocument.defaultView,'ship-it'))
   }},h('b',{'aria-hidden':'true'},'●'),h('span',null,'SHIP IT! 弹球'))
-  const toolItems = (g.abyss ? [imageOpen,rouletteOpen,ascentOpen,dodgeOpen,pinballOpen] : [bagOpen, botOpen, imageOpen, S.me && rollcallsOpen, S.me && pollsOpen, rouletteOpen, ascentOpen,dodgeOpen,pinballOpen]).filter(Boolean)
+  const duelOpen = S.me && !g.abyss && h('button', {
+    type: 'button', class: 'cm-bag-open', title: '群聊牌局', 'aria-expanded': 'false',
+    onclick: async () => {
+      if (!active()) return
+      imagePanel?.close()
+      botPanel?.close()
+      activityPanel?.close()
+      sideMode = 'duel'
+      try {
+        gameLoading ||= import('/chat-duel.js').then(({ createDuelPanel }) => {
+          if (active()) gamePanel = createDuelPanel({
+            pane: el, chat: chatColumn, scroller, opener: duelOpen, toolsBtn,
+            group: g.name, me: S.me, avatar, h, icon, sendOnEnter,
+          })
+        }).catch(error => { gameLoading = null; throw error })
+        await gameLoading
+        if (active() && sideMode === 'duel') gamePanel.open()
+      } catch (error) {
+        if (active()) toast(error.message, 'err')
+      }
+    },
+  }, h('b', { 'aria-hidden': 'true' }, '♣'), h('span', null, '群聊牌局'))
+  const toolItems = (g.abyss ? [imageOpen,rouletteOpen,ascentOpen,dodgeOpen,pinballOpen] : [bagOpen, botOpen, imageOpen, S.me && rollcallsOpen, S.me && pollsOpen, duelOpen, rouletteOpen, ascentOpen,dodgeOpen,pinballOpen]).filter(Boolean)
   const toolsBtn = h('button', { type: 'button', class: 'cm-tools-btn', title: '工具', 'aria-label': '工具', 'aria-expanded': 'false', onclick: () => setToolsOpen(!toolsOpen) },
     icon('apps', 'i tiny'), h('span', null, '工具'), icon('chevD', 'i tiny cm-tools-chev'))
   const toolsMenu = h('div', { class: 'cm-tools-menu', role: 'group', 'aria-label': '群工具' })

@@ -7,3 +7,9 @@
 - `website/public/vendor/spine-webgl-3.8.js` 为 Esoteric Software 的 Spine Runtimes，遵循随附的 [Spine Runtimes License](website/public/vendor/SPINE-LICENSE.txt)；使用前请确认自己的 Spine 授权。
 - 平台表情包（B站、贴吧、QQ、微博等）、壁纸、宠物动画和小说数据的版权不属于本项目，不随仓库分发，对应目录为空。
 - npm 依赖的版本和许可见项目清单、锁文件及各依赖随附的许可。鱼鱼谷小程序构建使用构建者自行提供的平台 SDK。
+
+## 群聊牌局
+
+- [牌局模块](website/public/chat-duel.js)和[规则模块](website/public/chat-duel-standard.js)采用 [GPL-3.0](website/public/chat-duel/GPL.txt)。规则模块改编自 [libnoname/noname 标准包](https://github.com/libnoname/noname/blob/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core/card/standard.js)，保留部分牌堆和结算逻辑，响应与事件由本地模拟牌桌处理。
+- [图标](website/public/chat-duel/icons)由 [OpenMoji](https://openmoji.org/) 15.1 提供，采用 [CC BY-SA 4.0](website/public/chat-duel/CC-BY-SA.txt)。
+- [杀、闪、橘与火攻卡面](website/public/chat-duel/art)由本次贡献提供，版权归各自作者所有。
