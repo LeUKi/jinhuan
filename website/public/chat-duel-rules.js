@@ -117,7 +117,7 @@ export const atlas = [
   {name:"张辽",pack:"标准",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"突袭",info:"摸牌阶段，你可以改为获得至多两名其他角色的各一张手牌。"}]},
   {name:"许褚",pack:"标准",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"裸衣",info:"摸牌阶段，你可以少摸一张牌。若如此做，当你本回合内使用【杀】或【决斗】造成伤害时，此伤害+1。"}]},
   {name:"郭嘉",pack:"标准",group:"魏",sex:"男",hp:3,lord:false,skills:[{name:"天妒",info:"当你的判定牌生效后，你可以获得之。"},{name:"遗计",info:"当你受到1点伤害后，你可以观看牌堆顶的两张牌，然后将其分配给任意角色。"}]},
-  {name:"甄宓",pack:"标准",group:"魏",sex:"女",hp:3,lord:false,skills:[{name:"洛神",info:"准备阶段，你可以判定。若结果为黑色，你获得判定牌。你可重复此流程，直到出现红色的判定结果。"},{name:"倾国",info:"你可以将一张黑色手牌当做【闪】使用或打出。"}]},
+  {name:"甄姬",pack:"标准",group:"魏",sex:"女",hp:3,lord:false,skills:[{name:"洛神",info:"准备阶段，你可以判定。若结果为黑色，你获得判定牌。你可重复此流程，直到出现红色的判定结果。"},{name:"倾国",info:"你可以将一张黑色手牌当做【闪】使用或打出。"}]},
   {name:"刘备",pack:"标准",group:"蜀",sex:"男",hp:4,lord:true,skills:[{name:"仁德",info:"出牌阶段，你可以将任意张手牌交给其他角色。当你以此法于一回合内给出第二张牌时，你回复1点体力。"},{name:"激将",info:"主公技，当你需要使用或打出【杀】时，你可以令其他蜀势力角色依次选择是否打出一张【杀】。若有角色响应，则你视为使用或打出了此【杀】。"}]},
   {name:"关羽",pack:"标准",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"武圣",info:"你可以将一张红色牌当做【杀】使用或打出。"}]},
   {name:"张飞",pack:"标准",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"咆哮",info:"锁定技，出牌阶段，你使用【杀】没有数量限制。"}]},
@@ -166,7 +166,7 @@ export const atlas = [
   {name:"邓艾",pack:"风林火山",group:"魏",sex:"男",hp:4,lord:false,skills:[{name:"屯田",info:"①当你于回合外失去牌后，你可以判定。若判定结果不为♥，则你将此牌置于你的武将牌上，称为“田”。②你计算与其他角色的距离时-X（X为你武将牌上“田”的数目）。"},{name:"凿险",info:"觉醒技，准备阶段，若你武将牌上至少拥有三张“田”，则你减1点体力上限，并获得技能「急袭」。"}]},
   {name:"孙策",pack:"风林火山",group:"吴",sex:"男",hp:4,lord:true,skills:[{name:"激昂",info:"每当你使用（指定目标后）或被使用（成为目标后）一张【决斗】或红色的【杀】时，你可以摸一张牌。"},{name:"魂姿",info:"觉醒技，准备阶段，若你的体力值为1，你减1点体力上限，并获得技能「英姿」和「英魂」。"},{name:"制霸",info:"主公技，其他吴势力角色的出牌阶段限一次，其可与你进行一次拼点。若该角色没赢，你可以获得双方拼点的牌。若你已发动过「魂姿」，你可以拒绝此拼点。"}]},
   {name:"张昭张纮",pack:"风林火山",group:"吴",sex:"男",hp:3,lord:false,skills:[{name:"直谏",info:"出牌阶段，你可以将手牌中的一张装备牌置于一名其他角色装备区里（不得替换原装备），然后摸一张牌。"},{name:"固政",info:"其他角色的弃牌阶段结束时，你可以令其获得本阶段内进入弃牌堆的牌中的一张，然后你获得其余的牌。"}]},
-  {name:"蔡琰",pack:"风林火山",group:"群",sex:"女",hp:3,lord:false,skills:[{name:"悲歌",info:"当有角色受到【杀】造成的伤害后，你可以弃一张牌，并令其进行一次判定，若判定结果为：♥该角色回复1点体力；♦该角色摸两张牌；♣伤害来源弃两张牌；♠伤害来源将其武将牌翻面。"},{name:"断肠",info:"锁定技，杀死你的角色失去当前的所有技能。"}]},
+  {name:"蔡文姬",pack:"风林火山",group:"群",sex:"女",hp:3,lord:false,skills:[{name:"悲歌",info:"当有角色受到【杀】造成的伤害后，你可以弃一张牌，并令其进行一次判定，若判定结果为：♥该角色回复1点体力；♦该角色摸两张牌；♣伤害来源弃两张牌；♠伤害来源将其武将牌翻面。"},{name:"断肠",info:"锁定技，杀死你的角色失去当前的所有技能。"}]},
   {name:"左慈",pack:"风林火山",group:"群",sex:"男",hp:3,lord:false,skills:[{name:"化身",info:"①游戏开始时，你随机将武将牌堆中的两张牌扣置于武将牌上（均称为“化身牌”），选择并亮出一张“化身牌”并声明该武将牌上的一个技能，你拥有该技能且同时将性别和势力属性变成与该武将相同直到该化身被替换（你不可声明限定技、觉醒技、隐匿技、使命技、主公技等特殊技能）。②回合开始时或回合结束时，你重新可以选择一张“化身牌”并声明该武将牌上的一个技能。"},{name:"新生",info:"当你受到1点伤害后，你可以获得一张“化身牌”。"}]},
   {name:"周仓",pack:"一将成名",group:"蜀",sex:"男",hp:4,lord:false,skills:[{name:"忠勇",info:"当你使用的【杀】结算完毕后，你可以将此【杀】或目标角色使用的【闪】交给一名该角色以外的其他角色，以此法得到红色牌的角色可以对你攻击范围内的角色使用一张【杀】。"}]},
 ]
@@ -897,7 +897,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     for (;;) {
       // 刚出过无懈的人不会抵消自己；自己用的单体锦囊也不必问自己要不要拦。
       const able = circle().filter(
-        (p) => p !== last && (answers(p, 'wuxie').length || canBluff(p)) && !play.mute?.includes(p) && !(p === source && !off && victim !== p && !multi.includes(play.name)),
+        (p) => p !== last && (answers(p, 'wuxie').length || canBluff(p)) && !play.mute?.includes(p) && !(p === source && !off && (['wuzhong', 'taoyuan', 'wugu'].includes(play.name) ? victim === p : !multi.includes(play.name))),
       )
       const trick = '【' + names[play.name] + '】'
       const label = (p) => {
@@ -972,7 +972,9 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     return player === victim || hope <= -2 || (hope < 0 && ['lebu', 'juedou', 'bingliang'].includes(play.name) && random() < 0.6)
   }
   function lay(entry) {
-    room.table = [...room.table.slice(-2), { id: ++room.laid, ...entry }]
+    // 响应再多，被响应的那张牌也一直留在桌上。
+    const [first, ...rest] = room.table
+    room.table = [...(first ? [first, ...rest.slice(-1)] : []), { id: ++room.laid, ...entry }]
   }
   // 牌落到桌面正中。响应牌叠在原牌旁边。
   function launch(player, card, targets, reply = false) {
@@ -1573,7 +1575,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     for (;;) {
       const need = has(foe, '无双') ? 2 : 1
       for (let i = 0; i < need; i++) {
-        const label = '【决斗】· ' + (need > 1 ? '无双，还要出 ' + (need - i) + ' 张' : '出一张') + '【杀】，否则受到伤害'
+        const label = '与 ' + foe.name + ' 决斗 · ' + (need > 1 ? '无双，还要出 ' + (need - i) + ' 张' : '出一张') + '【杀】，否则受到伤害'
         if (!(await respond(turn, 'sha', { label })))
           return hurt(turn, { source: foe, num: 1 + Number(!!foe.luoyi), card })
       }
@@ -3102,7 +3104,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       return room
     },
     attach, start, view, act, expire, setAuto, setWary, quit, dress, createPlayer, alive, others, has, handOf, ownOf, usable, zoneOf, suitOf, forms, uses, shaLimit, legal,
-    distanceTo, canTarget, canSkill, skills, heckle,
+    distanceTo, canTarget, canSkill, bladeVictims, skills, heckle,
     // 供测试直接摆局面用。
     inner: {
       shed, make, respond, judge, hurt, begin, finish, draw: drawPhase, discardPhase, handLimit, takeFrom, endPhase, judgment, aimMore, use, answers, stop: () => (room.ended = true), nullified, hostility, playPhase,
