@@ -48,6 +48,20 @@ const help = {
   qinggang: '武器 · 出杀时无视目标防具。',
 }
 const equipmentSlots = ['weapon', 'armor', 'offense', 'defense']
+const weaponRange = {
+  zhuge: 1,
+  qinggang: 2,
+  cixiong: 2,
+  hanbing: 2,
+  guding: 2,
+  qinglong: 3,
+  zhangba: 3,
+  guanshi: 3,
+  zhuque: 4,
+  fangtian: 4,
+  qilin: 5,
+}
+const shaNames = ['sha', 'huosha', 'leisha']
 function equipment(p) {
   return equipmentSlots.map((k) => p[k]).filter(Boolean)
 }
@@ -378,6 +392,8 @@ export function createDuelPanel({
       armor: null,
       attacks: 0,
       usedSkill: {},
+      linked: false,
+      drunk: false,
       isDamaged() {
         return this.hp < this.maxHp
       },
@@ -604,9 +620,13 @@ export function createDuelPanel({
       case 'wuxie':
         return false
       case 'sha':
+      case 'huosha':
+      case 'leisha':
         return canSha(player, card)
       case 'tao':
         return rules.tao.enable(card, player)
+      case 'jiu':
+        return !player.drunk
       case 'taoyuan':
         return alive().some((p) => p.isDamaged())
       case 'shandian':
@@ -615,19 +635,28 @@ export function createDuelPanel({
       case 'bingliang':
       case 'shunshou':
       case 'guohe':
+      case 'huogong':
+      case 'jiedao':
         return alive().some((p) => canTarget(player, card, p))
+      case 'tiesuo':
+        return alive().length > 0
       default:
         return true
     }
+  }
+  function canZhangba(player) {
+    return player.weapon?.name === 'zhangba' && player.hand.length >= 2
   }
   function canUse(player, card) {
     if (nativeUse(player, card)) return true
     if (player.role === '赵云' && card.name === 'shan')
       return canSha(player, viewed(card, 'sha'))
-    return (
+    if (
       canDuanliang(player, card) &&
       alive().some((p) => canTarget(player, viewed(card, 'bingliang'), p))
     )
+      return true
+    return false
   }
   function canDuanliang(player, card) {
     return (
@@ -682,11 +711,22 @@ export function createDuelPanel({
       return distance <= 1 || target.hand.length >= player.hand.length
     }
     const distance = distanceTo(player, target)
-    if (card.name === 'sha') {
-      const range = player.weapon?.name === 'qinggang' ? 2 : 1
+    if (shaNames.includes(card.name)) {
+      const range = weaponRange[player.weapon?.name] || 1
       if (distance <= range) return true
       return player.role === '黄忠' && distance <= card.rank
     }
+    if (card.name === 'huogong') return target.hand.length > 0
+    if (card.name === 'jiedao')
+      return (
+        target.weapon &&
+        alive().some(
+          (p) =>
+            p !== target &&
+            distanceTo(target, p) <= (weaponRange[target.weapon.name] || 1),
+        )
+      )
+    if (card.name === 'tiesuo') return true
     if (card.name === 'shunshou' && distance > 1) return false
     if (['shunshou', 'guohe'].includes(card.name))
       return Boolean(
@@ -724,8 +764,9 @@ export function createDuelPanel({
     const choices = player.hand.filter(
       (c) =>
         c.name === type ||
+        (type === 'sha' && shaNames.includes(c.name)) ||
         (player.role === '赵云' &&
-          ((type === 'shan' && c.name === 'sha') ||
+          ((type === 'shan' && shaNames.includes(c.name)) ||
             (type === 'sha' && c.name === 'shan'))),
     )
     if (!choices.length) return { bool: false }
@@ -901,6 +942,135 @@ export function createDuelPanel({
     }
     return skip
   }
+  function attackRange(player) {
+    return weaponRange[player.weapon?.name] || 1
+  }
+  async function slash(player, target, card, nature) {
+    let extra = player.drunk ? 1 : 0
+    if (player.drunk) {
+      player.drunk = false
+      note(player.name + ' 的【酒】使此杀伤害 +1')
+    }
+    if (player.weapon?.name === 'guding' && !target.hand.length) extra++
+    let locked = false
+    if (player.role === '黄忠') {
+      if (target.hand.length <= player.hand.length + 1) {
+        locked = true
+        extra += target.hp >= player.hp ? 1 : 0
+        note(player.name + ' 发动「烈弓」· 不可响应' + (extra ? '、伤害+1' : ''))
+      } else if (target.hp >= player.hp) extra++
+    }
+    if (player.weapon?.name === 'cixiong' && player.sex !== target.sex) {
+      const discardCard =
+        target === hero()
+          ? await ask('雌雄双股剑 · 弃一张手牌，否则对方摸牌', target.hand.slice(), '不弃')
+          : target.hand[0]
+      if (discardCard) discard(target, discardCard)
+      else {
+        player.draw(1)
+        note(player.name + ' 发动「雌雄双股剑」，摸一张牌')
+      }
+    }
+    if (!locked) {
+      const blocked = await request(target, 'shan', player)
+      if (blocked.bool) {
+        if (player.weapon?.name === 'qinglong') {
+          const follow = player.hand.find((c) => shaNames.includes(c.name) && canUse(player, c))
+          if (follow) {
+            note(player.name + ' 发动「青龙偃月刀」，继续出杀')
+            player.attacks--
+            await use(player, follow, target)
+            return
+          }
+        }
+        if (player.weapon?.name === 'guanshi') {
+          const pile = player.hand.concat(equipment(player)).filter((c) => c.name !== 'guanshi')
+          if (pile.length >= 2) {
+            for (const choice of pile.slice(-2)) {
+              if (player.hand.includes(choice)) discard(player, choice)
+              else {
+                player[slots[choice.name]] = null
+                room.discard.push(choice)
+                xiaoji(player)
+              }
+            }
+            note(player.name + ' 发动「贯石斧」，此杀仍造成伤害')
+            await hitSha(player, target, nature, extra)
+          }
+        }
+        return
+      }
+    }
+    await hitSha(player, target, nature, extra)
+  }
+  async function hitSha(player, target, nature, extra) {
+    if (player.weapon?.name === 'hanbing' && (target.hand.length || equipment(target).length)) {
+      note(player.name + ' 发动「寒冰剑」，改为弃牌')
+      for (let i = 0; i < 2; i++) {
+        if (!target.hp) break
+        const card = equipment(target)[0] || target.hand[0]
+        if (!card) break
+        if (target.hand.includes(card)) discard(target, card)
+        else {
+          target[slots[card.name]] = null
+          room.discard.push(card)
+          xiaoji(target)
+        }
+      }
+      return
+    }
+    if (player.weapon?.name === 'qilin') {
+      const horse = target.offense || target.defense
+      if (horse) {
+        target[slots[horse.name]] = null
+        room.discard.push(horse)
+        xiaoji(target)
+        note(player.name + ' 发动「麒麟弓」，弃置坐骑')
+      }
+    }
+    target.damage(player, nature, extra)
+  }
+  async function fireAttack(player, target) {
+    const shown =
+      target === hero()
+        ? await ask('火攻 · 展示一张手牌', target.hand.slice(), '展示第一张')
+        : target.hand[0]
+    if (!shown) return
+    note(target.name + ' 展示 ' + face(shown) + names[shown.name])
+    const match = player.hand.find((c) => c.suit === shown.suit)
+    const dumped =
+      player === hero()
+        ? await ask('火攻 · 弃置同花色手牌', player.hand.filter((c) => c.suit === shown.suit), '放弃')
+        : match
+    if (!dumped) return
+    discard(player, dumped)
+    target.damage(player, 'fire')
+  }
+  async function borrowedBlade(player, holder) {
+    const options = alive().filter(
+      (p) =>
+        p !== holder &&
+        distanceTo(holder, p) <= attackRange(holder),
+    )
+    const victim =
+      player === hero()
+        ? room.secondTarget || options[0]
+        : options[0]
+    if (!victim) return
+    const sha = holder.hand.find((c) => shaNames.includes(c.name))
+    const used =
+      holder === hero()
+        ? await ask('借刀杀人 · 对 ' + victim.name + ' 出杀', holder.hand.filter((c) => shaNames.includes(c.name)), '交出武器')
+        : sha
+    if (used) await use(holder, used, victim)
+    else if (holder.weapon) {
+      const weapon = holder.weapon
+      holder.weapon = null
+      player.hand.push(weapon)
+      xiaoji(holder)
+      note(player.name + ' 获得 ' + holder.name + ' 的【' + names[weapon.name] + '】')
+    }
+  }
   async function use(player, card, target, asName) {
     const played = asName && asName !== card.name ? viewed(card, asName) : card
     await resolveCard(player, played, target, card)
@@ -920,6 +1090,11 @@ export function createDuelPanel({
         )
       : [target || player]
     remove(player, raw)
+    if (room.zhangbaPair && player.hand.includes(room.zhangbaPair)) {
+      discard(player, room.zhangbaPair)
+      note(player.name + ' 发动「丈八蛇矛」，两张手牌当杀')
+      room.zhangbaPair = null
+    }
     playLog(player, card, targets)
     if (card.viewedAs) note(player.name + ' 发动「' + (key === 'bingliang' ? '断粮' : '龙胆') + '」，将【' + names[raw.name] + '】当【' + names[key] + '】使用')
     if (key === 'wugu') {
@@ -941,47 +1116,82 @@ export function createDuelPanel({
       player[slot] = raw
       return
     }
-    if (key === 'sha') player.attacks++
-    room.piercing = key === 'sha' && player.weapon?.name === 'qinggang'
+    if (shaNames.includes(key)) player.attacks++
+    if (key === 'jiu') {
+      player.drunk = true
+      note(player.name + ' 使用【酒】，本回合下一张杀伤害 +1')
+      room.discard.push(raw)
+      return
+    }
+    if (key === 'tiesuo') {
+      const marks = []
+      if (target) marks.push(target)
+      else marks.push(player)
+      if (room.secondTarget && room.secondTarget !== marks[0]) marks.push(room.secondTarget)
+      for (const victim of marks) {
+        if (victim !== player) {
+          const counter = await request(victim, 'wuxie', player)
+          if (counter.bool) continue
+        }
+        victim.linked = !victim.linked
+        note(victim.name + (victim.linked ? ' 横置' : ' 解除横置'))
+      }
+      room.secondTarget = null
+      room.discard.push(raw)
+      return
+    }
+    room.piercing = shaNames.includes(key) && player.weapon?.name === 'qinggang'
+    if (key === 'sha' && player.weapon?.name === 'zhuque') {
+      card = viewed(card, 'huosha')
+      note(player.name + ' 发动「朱雀羽扇」，此杀视为火杀')
+    }
+    const strike = shaNames.includes(card.name) || shaNames.includes(key)
     for (const victim of targets) {
       if (room.ended) break
       if (!victim.hp) continue
+      const nature =
+        card.name === 'huosha' || key === 'huosha'
+          ? 'fire'
+          : card.name === 'leisha' || key === 'leisha'
+            ? 'thunder'
+            : ''
       if (
-        key === 'sha' &&
+        strike &&
+        !nature &&
+        !room.piercing &&
+        victim.armor?.name === 'tengjia'
+      ) {
+        note(victim.name + ' 的藤甲使普通杀无效')
+        continue
+      }
+      if (
+        (key === 'nanman' || key === 'wanjian') &&
+        victim.armor?.name === 'tengjia' &&
+        !room.piercing
+      ) {
+        note(victim.name + ' 的藤甲使【' + names[key] + '】无效')
+        continue
+      }
+      if (
+        strike &&
+        !nature &&
         !room.piercing &&
         victim.armor?.name === 'renwang' &&
-        rules.renwang.filter({ card })
+        color(card) === 'black'
       ) {
         note(victim.name + ' 的仁王盾挡下了黑杀')
         continue
       }
-      if (victim !== player && key !== 'sha' && key !== 'taoyuan') {
+      if (victim !== player && !strike && key !== 'taoyuan') {
         const counter = await request(victim, 'wuxie', player)
         if (counter.bool) continue
       }
       if (key === 'guohe' || key === 'shunshou')
         await takeCard(player, victim, key === 'shunshou')
-      else {
-        const event = { card, target: victim, extraDamage: 0 }
-        if (key === 'sha' && player.role === '黄忠') {
-          if (victim.hand.length <= player.hand.length + 1) event.directHit = true
-          if (victim.hp >= player.hp) event.extraDamage = 1
-          const extras = []
-          if (event.directHit) extras.push('不可响应')
-          if (event.extraDamage) extras.push('伤害+1')
-          if (extras.length) note(player.name + ' 发动「烈弓」· ' + extras.join('、'))
-        }
-        if (event.directHit) {
-          const hits = 1 + event.extraDamage
-          for (let n = 0; n < hits && victim.hp; n++) victim.damage(player)
-        } else {
-          await rules[key].content(event, null, player)
-          if (key === 'sha' && event.extraDamage && event.result?.bool) {
-            for (let n = 0; n < event.extraDamage && victim.hp; n++)
-              victim.damage(player)
-          }
-        }
-      }
+      else if (key === 'huogong') await fireAttack(player, victim)
+      else if (key === 'jiedao') await borrowedBlade(player, victim)
+      else if (strike) await slash(player, victim, card, nature)
+      else await rules[key].content({ card, target: victim }, null, player)
     }
     room.piercing = false
     room.discard.push(raw)
@@ -1005,6 +1215,7 @@ export function createDuelPanel({
     room.turn = player.playerid
     player.attacks = 0
     player.usedSkill = {}
+    player.drunk = false
     const skip = await judgment(player)
     if (!player.hp || room.ended) return
     if (!skip.draw) {
@@ -1034,10 +1245,28 @@ export function createDuelPanel({
       'wuzhong',
       'zhuge',
       'qinggang',
+      'cixiong',
+      'qinglong',
+      'zhangba',
+      'guanshi',
+      'fangtian',
+      'qilin',
+      'hanbing',
+      'guding',
+      'zhuque',
       'bagua',
       'renwang',
+      'tengjia',
+      'baiyin',
+      'hualiu',
+      'jiu',
+      'huosha',
+      'leisha',
       'sha',
       'shan',
+      'huogong',
+      'tiesuo',
+      'jiedao',
       'nanman',
       'wanjian',
       'juedou',
@@ -1168,6 +1397,7 @@ export function createDuelPanel({
         if (current === hero()) {
           current.attacks = 0
           current.usedSkill = {}
+          current.drunk = false
           const skip = await judgment(current)
           if (room.ended) return
           if (current.hp) {
@@ -1215,7 +1445,7 @@ export function createDuelPanel({
     dialog.showModal()
   }
   function resetChoice() {
-    room.selected = room.target = room.inspect = room.rawCard = null
+    room.selected = room.target = room.inspect = room.rawCard = room.secondTarget = room.zhangbaPair = null
     room.picking = false
   }
   async function run(action) {
@@ -1349,6 +1579,18 @@ export function createDuelPanel({
         render()
         return
       }
+      if (room.selected.name === 'jiedao' && room.target && p !== room.target) {
+        if (distanceTo(room.target, p) <= attackRange(room.target)) {
+          room.secondTarget = p
+          render()
+        }
+        return
+      }
+      if (room.selected.name === 'tiesuo' && room.target && p !== room.target) {
+        room.secondTarget = p
+        render()
+        return
+      }
       if (
         !targeted.includes(room.selected.name) &&
         room.selected.name !== 'jieyin' &&
@@ -1415,12 +1657,20 @@ export function createDuelPanel({
         .map((c) => names[c.viewedAs || c.name])
       seat.append(node('em', [p.hand.length + ' 张', ...visible].join(' · ')))
       if (p.playerid === room.turn && !room.ended) seat.className = 'active'
-      if (room.selected)
-        seat.disabled =
-          room.selected.name === 'jieyin' || room.selected.name === 'fanjian'
-            ? !canSkill(hero(), room.selected.name, p)
-            : !targeted.includes(room.selected.name) ||
-              !canTarget(hero(), room.selected, p)
+      if (room.selected) {
+        if (room.selected.name === 'jieyin' || room.selected.name === 'fanjian')
+          seat.disabled = !canSkill(hero(), room.selected.name, p)
+        else if (room.selected.name === 'jiedao' && room.target)
+          seat.disabled =
+            p === room.target ||
+            distanceTo(room.target, p) > attackRange(room.target)
+        else if (room.selected.name === 'tiesuo' && room.target)
+          seat.disabled = false
+        else
+          seat.disabled =
+            !targeted.includes(room.selected.name) ||
+            !canTarget(hero(), room.selected, p)
+      }
       el('roster').append(seat)
     }
     const feed = el('feed')
@@ -1513,6 +1763,27 @@ export function createDuelPanel({
       }
     }
     el('targets').replaceChildren()
+    if (
+      !pending &&
+      !room.busy &&
+      !room.ended &&
+      room.playPhase &&
+      inspect &&
+      hero().weapon?.name === 'zhangba' &&
+      hero().hand.length >= 2 &&
+      !shaNames.includes(inspect.name)
+    ) {
+      el('targets').append(
+        button('丈八当杀', () => {
+          const other = hero().hand.find((c) => c !== inspect)
+          room.selected = viewed(inspect, 'sha')
+          room.rawCard = inspect
+          room.zhangbaPair = other
+          room.picking = true
+          controls()
+        }),
+      )
+    }
     if (
       !pending &&
       !room.busy &&
