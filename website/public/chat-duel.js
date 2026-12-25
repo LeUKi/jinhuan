@@ -7,6 +7,30 @@ import {
 } from '/chat-duel-rules.js'
 import { cards, skins } from '/chat-duel-heroes.js'
 
+// 快捷回应。都是给这里写的闲话，不是任何游戏的台词；点了会当成一条群消息发出去。
+const commonLines = ['轮到你啦，快点快点', '别打我，我是好人', '谁有桃，救一下', '这波我站你', '先记你一笔', '下一把一定赢']
+const heroLines = {
+  曹操: ['你打我的牌，我收下了', '别紧张，我就看看'], 司马懿: ['这个判定我不太满意', '慢慢来，我不急'], 夏侯惇: ['打我一下，你也别想好过', '一只眼也看得清你'],
+  张辽: ['手牌先借两张', '我来收个快递'], 许褚: ['热，脱件衣服再打', '少摸一张，多疼一点'], 郭嘉: ['挨打也能摸牌，不亏', '这两张给谁好呢'],
+  甄姬: ['黑的，再来一张', '黑牌都是好牌'], 刘备: ['来来来，见者有份', '发牌发到手软'], 关羽: ['红的都是杀，别数了', '这把刀有点沉'],
+  张飞: ['杀完了吗？还早呢', '嗓门大，牌也多'], 诸葛亮: ['让我先看看牌堆', '手里没牌，你随意'], 赵云: ['闪也能当杀，没想到吧', '进进出出，习惯了'],
+  马超: ['骑马来的，不讲道理', '这一下你闪不掉'], 黄月英: ['用一张摸一张，停不下来', '新发明，拿你试试'], 孙权: ['这手牌不行，换一批', '全换了，手气重来'],
+  甘宁: ['黑牌一出，你家少一件', '铃铛响了，小心点'], 吕蒙: ['攒着，先不出', '别数我有几张牌'], 黄盖: ['掉点血，换两张', '疼是真疼，牌也是真多'],
+  周瑜: ['猜猜这张什么花色', '每回合多摸一张，谢谢'], 大乔: ['这一下给隔壁吧', '方块留着，请你睡一觉'], 陆逊: ['手里没牌？马上就有', '顺手和乐都别找我'],
+  孙尚香: ['换件装备，摸两张', '东西多，慢慢换'], 华佗: ['红的都能救命', '排队，一个一个来'], 吕布: ['一张闪不够，再来一张', '单挑吗？要两张杀的'],
+  貂蝉: ['你们俩先打一架', '回合完了，再摸一张'], 黄忠: ['年纪大了，准头还在', '手牌多的先别得意'], 周泰: ['还没倒，继续', '挨打嘛，我熟'],
+  曹仁: ['摸四张，歇一轮', '先翻个面，别叫我'], 徐晃: ['你家粮道我看上了', '黑牌先断你一顿'], 庞德: ['这一下，闪也没用', '装备留下，人可以走'],
+  夏侯渊: ['判定就跳过了，先来一刀', '跑得快，打得早'], 魏延: ['离我近点，好回血', '打一下，补一口'], 小乔: ['这点伤，麻烦你替我挨', '黑桃在我这儿都是红的'],
+  张角: ['出个闪，听个响', '要下雨了，收衣服'], 于吉: ['信不信由你', '你猜这张真的假的'], 卧龙: ['红的就点火，别躲', '没穿防具，等于穿了'],
+  庞统: ['连起来，一起烫', '用不上的就重铸'], 荀彧: ['让他俩先碰一碰', '受点伤，把牌补满'], 典韦: ['空着手也能打', '丢件家伙，换你一滴血'],
+  太史慈: ['比个点数大小', '赢了我能多杀一张'], 颜良文丑: ['翻一张，看今天决斗谁', '我们两个人算一个'], 袁绍: ['两张换一场箭雨', '同花色的都别藏'],
+  孟获: ['大象是我家的', '摸多少，看我掉多少血'], 祝融: ['飞刀接好', '南蛮的牌最后归我'], 曹丕: ['谁走了，牌归我', '翻个面，再送你几张'],
+  鲁肃: ['手牌最少的来领', '你们俩换换手牌'], 孙坚: ['血越少，牌越多', '开局先给你送点东西'], 董卓: ['酒池子里全是黑桃', '血多，扛得住'],
+  贾诩: ['现在谁也别想救', '黑锦囊别找我'], 姜维: ['来，打我一下试试', '没牌了，才好学东西'], 刘禅: ['这回合让给你了', '想杀我，先丢张牌'],
+  张郃: ['丢一张，跳一段', '你的装备挪个地方'], 邓艾: ['种点地，慢慢来', '田多了，路就近了'], 孙策: ['红杀和决斗，都算我一张', '血少一点，本事多一点'],
+  张昭张纮: ['这件装备送你，别客气', '你弃的牌，我收着'], 蔡文姬: ['杀我朋友，先判定', '打倒我的，技能清空'], 左慈: ['猜猜我现在是谁', '换张脸，换个技能'], 周仓: ['刀我扛着，你先走', '用过的杀，留给自己人'],
+}
+
 export function createDuelPanel({
   pane,
   chat,
@@ -37,6 +61,7 @@ export function createDuelPanel({
    <button type="button" data-part="toHall" class="cm-ibtn" aria-label="回大厅" title="回大厅"></button>
    <strong data-part="title"></strong>
    <span data-part="signal" role="status"></span>
+   <button type="button" data-part="sideOpen" hidden>聊天</button>
    <button type="button" data-part="sound"></button>
    <button type="button" data-part="menuOpen">菜单</button>
    <button type="button" data-part="back" class="cm-ibtn" aria-label="返回群聊" title="返回群聊"></button>
@@ -57,6 +82,7 @@ export function createDuelPanel({
    <div data-part="mentions"></div>
    <form class="cm-compose" data-part="chat">
      <textarea data-part="draft" rows="1" aria-label="牌桌发言" maxlength="300" placeholder="说点什么…"></textarea>
+     <button type="button" data-part="quick" aria-expanded="false">快捷</button>
      <button type="button" class="cm-ibtn" data-part="at" aria-label="选择群友"></button>
      <button type="submit" class="cm-ibtn" data-part="chatSend" aria-label="发送"></button>
    </form>
@@ -162,8 +188,10 @@ export function createDuelPanel({
     } else if (e.key === 'Escape' && !panel.querySelector('dialog[open]')) {
       e.preventDefault()
       e.stopPropagation()
-      if (!el('log').classList.contains('open')) close(true)
-      else toggleLog(false)
+      if (!quips.hidden) hideQuips(true)
+      else if (isOpen()) toggleLog(false)
+      else if (!aside.hidden) showSide(false)
+      else close(true)
     }
   })
   pane.append(panel)
@@ -180,7 +208,7 @@ export function createDuelPanel({
       Math.min(510, Math.round(pane.clientWidth * 0.47)) + 'px',
     )
     chat.inert = !wide
-    if (wide) restoreScroll()
+    dock()
     fitTable()
     if (room && view === 'table') controls()
   }
@@ -217,8 +245,11 @@ export function createDuelPanel({
     if (net && net.frame?.seat < 0) unplug()
     el('fx').replaceChildren()
     chat.inert = false
-    pane.classList.remove('gr-open', 'gr-wide')
+    hideQuips()
+    dock()
+    pane.classList.remove('gr-open', 'gr-wide', 'duel-sided', 'duel-cover')
     pane.style.removeProperty('--guess-w')
+    pane.style.removeProperty('--duel-side')
     restoreScroll()
     opener.setAttribute('aria-expanded', 'false')
     if (focus)
@@ -231,6 +262,8 @@ export function createDuelPanel({
     close()
     unplug()
     solo?.stop()
+    clearInterval(quietTimer)
+    aside.remove()
     panel.remove()
   }
   let showChoice = false
@@ -2640,6 +2673,8 @@ export function createDuelPanel({
     const live = feedCount > 0 && fresh.length < 8
     feedCount = room.messages.length
     if (!fresh.length) return
+    // 侧栏收起时，只数别人说的话。
+    if (docked() && aside.hidden && live) countUnread(unread + fresh.filter((msg) => msg.talk && msg.from !== hero() && !msg.mine).length)
     const lines = el('lines')
     const before = lines.offsetHeight
     const items = fresh.map(messageView)
@@ -2664,6 +2699,8 @@ export function createDuelPanel({
     panel.classList.toggle('in-lobby', !table)
     el('toHall').hidden = view === 'hall'
     el('menuOpen').hidden = !table
+    if (!table) hideQuips()
+    dock()
     if (table) {
       fitTable()
       return render()
@@ -3020,7 +3057,7 @@ export function createDuelPanel({
     el('feed').scrollTo({ top: 0, behavior: calm.matches ? 'instant' : 'smooth' })
   }
   // ---- 牌桌聊天。它浮在自己的占位上往上长，展开、收起和弹出键盘都不会挤动牌桌。
-  const isOpen = () => el('log').classList.contains('open')
+  const isOpen = () => !docked() && el('log').classList.contains('open')
   const body = panel.querySelector('.duel-body')
   let held = null
   let release = 0
@@ -3057,6 +3094,7 @@ export function createDuelPanel({
     el('log').style.setProperty('--tall', Math.max(120, bottom - lift - top) + 'px')
   }
   function toggleLog(open) {
+    if (docked()) return open ? showSide(true) : undefined
     const log = el('log')
     if (isOpen() === open) return
     if (open) {
@@ -3088,7 +3126,7 @@ export function createDuelPanel({
       if (shift) animate(line, [{ transform: 'translateY(' + shift + 'px)' }, { transform: 'none' }], 360)
     })
     if (!open) {
-      if (room.picking) {
+      if (room?.picking) {
         room.picking = false
         controls()
       }
@@ -3099,6 +3137,7 @@ export function createDuelPanel({
   // 按住聊天往上拉就跟着手指长高，往下拉收起；轻点直接展开或收起。
   let tug = null
   function pullStart(event) {
+    if (docked()) return
     const grip = event.target.closest('[data-part=grip]')
     // 展开后整条顶栏都能拖；手指从消息列表往下拉，列表已经到顶时也能收起。
     const list = !grip && isOpen()
@@ -3236,6 +3275,128 @@ export function createDuelPanel({
   el('feed').onclick = (event) => {
     if (event.timeStamp - pulledAt > 300 && !event.target.closest('button')) toggleLog(true)
   }
+  // ---- 电脑上聊天和记录放在牌桌左边，不遮桌面。手机上仍是桌面下沿的小条。
+  const aside = h('aside', { class: 'cm-duel duel-side', hidden: true, 'aria-label': '牌局聊天和记录' })
+  const sideHead = node('div', '', 'duel-head')
+  const sideClose = button('', () => showSide(false))
+  sideClose.className = 'cm-ibtn'
+  sideClose.setAttribute('aria-label', '收起聊天')
+  sideClose.title = '收起聊天'
+  sideClose.append(glyph('close'))
+  sideHead.append(node('strong', '聊天和记录'), sideClose)
+  aside.append(sideHead)
+  pane.append(aside)
+  let sideOn = recall('duel-side')?.on ?? true
+  let unread = 0
+  // 放得下牌桌加侧栏时才用侧栏。
+  const docked = () => el('log').parentNode === aside
+  function dock() {
+    const table = pane.clientWidth >= 720 && !panel.hidden && view === 'table' && !!room
+    if (table !== docked()) {
+      if (table) {
+        el('log').classList.remove('pulling')
+        el('log').style.height = ''
+        toggleLog(false)
+        clearTimeout(release)
+        held = null
+        body.style.height = ''
+      }
+      el('log').classList.toggle('open', table)
+      ;(table ? aside : el('slot')).append(el('log'))
+    }
+    const open = table && sideOn
+    aside.hidden = !open
+    el('sideOpen').hidden = !table
+    el('sideOpen').setAttribute('aria-expanded', open)
+    el('slot').hidden = table
+    // 群聊那一栏太窄就整个让给侧栏，牌桌的大小和位置都不变。
+    const rest = pane.clientWidth - parseFloat(pane.style.getPropertyValue('--guess-w')) - 8
+    const cover = open && rest < 600
+    pane.style.setProperty('--duel-side', open ? (cover ? rest + 8 : 320) + 'px' : '8px')
+    if (cover && !pane.classList.contains('duel-cover') && savedScroll === null) savedScroll = scroller.scrollTop
+    pane.classList.toggle('duel-sided', open)
+    pane.classList.toggle('duel-cover', cover)
+    if (!cover && pane.classList.contains('gr-wide')) restoreScroll()
+    if (open) countUnread(0)
+  }
+  function showSide(on) {
+    if (!docked() || sideOn === on) return
+    sideOn = on
+    store('duel-side', { on })
+    const inside = aside.contains(pane.ownerDocument.activeElement)
+    dock()
+    fitTable()
+    if (on) {
+      follow = true
+      el('feed').scrollTop = 0
+      el('latest').hidden = true
+      animate(aside, [{ transform: 'translateX(-24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220)
+    } else if (inside) el('sideOpen').focus({ preventScroll: true })
+  }
+  function countUnread(n) {
+    unread = n
+    el('sideOpen').textContent = n ? '聊天 ' + Math.min(n, 99) : '聊天'
+    el('sideOpen').setAttribute('aria-label', n ? '聊天，' + n + ' 条新消息' : '聊天')
+    el('sideOpen').classList.toggle('fresh', n > 0)
+  }
+  el('sideOpen').onclick = () => showSide(!sideOn)
+  aside.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    if (quips.hidden) showSide(false)
+    else hideQuips(true)
+  })
+  // ---- 快捷回应：点一下就发。发完隔几秒才能再发，免得刷屏。
+  const quips = node('div', '', 'duel-quips')
+  quips.hidden = true
+  quips.setAttribute('role', 'group')
+  quips.setAttribute('aria-label', '快捷回应')
+  let quietUntil = 0
+  let quietTimer = 0
+  function hideQuips(focus = false) {
+    if (quips.hidden) return
+    quips.hidden = true
+    el('quick').setAttribute('aria-expanded', 'false')
+    if (focus) el('quick').focus({ preventScroll: true })
+  }
+  function showQuips() {
+    const role = hero()?.role
+    const own = heroLines[role] || []
+    const option = (text) =>
+      button(text, () => {
+        if (Date.now() < quietUntil) return
+        quietUntil = Date.now() + 5000
+        hideQuips()
+        coolQuips()
+        room.link.say(text)
+      })
+    quips.replaceChildren(...(own.length ? [node('small', role)] : []), ...own.map(option), ...commonLines.map(option))
+    const host = docked() ? aside : panel
+    host.append(quips)
+    quips.hidden = false
+    const outer = host.getBoundingClientRect()
+    quips.style.bottom = Math.max(8, outer.bottom - el('chat').getBoundingClientRect().top + 6) + 'px'
+    el('quick').setAttribute('aria-expanded', 'true')
+    animate(quips, [{ transform: 'translateY(10px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 160)
+    if (keyed) quips.querySelector('button').focus({ preventScroll: true })
+  }
+  function coolQuips() {
+    clearInterval(quietTimer)
+    const tick = () => {
+      const left = Math.ceil((quietUntil - Date.now()) / 1000)
+      el('quick').disabled = left > 0
+      el('quick').textContent = left > 0 ? left + ' 秒' : '快捷'
+      if (left <= 0) clearInterval(quietTimer)
+    }
+    quietTimer = setInterval(tick, 250)
+    tick()
+  }
+  el('quick').onclick = () => (quips.hidden ? showQuips() : hideQuips())
+  for (const host of [panel, aside])
+    host.addEventListener('pointerdown', (event) => {
+      if (!quips.hidden && !event.target.closest('.duel-quips,[data-part=quick]')) hideQuips()
+    }, true)
   el('menuOpen').onclick = openMenu
   el('close').onclick = () => el('guide').close()
   return { open, close, destroy, hear, visit }
