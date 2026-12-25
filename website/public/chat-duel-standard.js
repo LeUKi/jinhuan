@@ -245,6 +245,7 @@ export const standard = (() => {
   const names = {
     wugu: '五谷丰登',
     lebu: '乐不思蜀',
+    bingliang: '兵粮寸断',
     shandian: '闪电',
     chitu: '赤兔',
     dawan: '大宛',
@@ -278,6 +279,8 @@ export const standard = (() => {
     ['diamond', 13, 'zixin'],
     ['heart', 3, 'wugu'],
     ['heart', 4, 'wugu'],
+    ['spade', 10, 'bingliang'],
+    ['club', 4, 'bingliang'],
     ['spade', 6, 'lebu'],
     ['club', 6, 'lebu'],
     ['heart', 6, 'lebu'],

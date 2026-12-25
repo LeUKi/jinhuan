@@ -12,6 +12,7 @@ const help = {
   jueying: '防御坐骑 · 其他人到你的距离加一。',
   dilu: '防御坐骑 · 其他人到你的距离加一。',
   zhuahuang: '防御坐骑 · 其他人到你的距离加一。',
+  bingliang: '放入对方判定区，回合开始时判定，非梅花跳过摸牌。',
   sha: '指定一人出闪，否则扣 1 点体力。每回合限一次。',
   shan: '响应杀或万箭齐发，抵消伤害。',
   tao: '橘（桃） · 自己回复 1 点体力，濒危时自动使用。',
@@ -45,15 +46,53 @@ const slots = {
   qinggang: 'weapon',
 }
 const suits = { spade: '♠', heart: '♥', diamond: '♦', club: '♣' }
-const targeted = ['lebu', 'sha', 'juedou', 'shunshou', 'guohe']
-const talents = {
-  孙尚香: { name: '巧弦', trigger: '两张不同颜色的牌', matches: (a, b) => color(a) !== color(b) },
-  赵云: { name: '连锋', trigger: '两张点数递增的牌', matches: (a, b) => a.rank < b.rank },
-  周瑜: { name: '和鸣', trigger: '两张相同颜色的牌', matches: (a, b) => color(a) === color(b) },
-  黄忠: { name: '落雁', trigger: '两张点数递减的牌', matches: (a, b) => a.rank > b.rank },
-  徐晃: { name: '列阵', trigger: '两张相同花色的牌', matches: (a, b) => a.suit === b.suit },
+const heroes = {
+  孙尚香: {
+    sex: 'female',
+    hp: 3,
+    skills: [
+      { name: '枭姬', info: '当你失去装备区的牌后，摸两张牌。' },
+      { name: '结姻', info: '出牌阶段限一次，弃两张手牌并选择一名已受伤的男性角色，你与其各回复 1 点体力。' },
+    ],
+  },
+  赵云: {
+    sex: 'male',
+    hp: 4,
+    skills: [
+      { name: '龙胆', info: '你可以将【杀】当【闪】、【闪】当【杀】使用或打出。' },
+    ],
+  },
+  周瑜: {
+    sex: 'male',
+    hp: 3,
+    skills: [
+      { name: '英姿', info: '摸牌阶段，你可以多摸一张牌。' },
+      { name: '反间', info: '出牌阶段限一次，令一名其他角色猜花色后获得你一张手牌，猜错则受到 1 点伤害。' },
+    ],
+  },
+  黄忠: {
+    sex: 'male',
+    hp: 4,
+    skills: [
+      { name: '烈弓', info: '你使用【杀】的距离可为此【杀】的点数。目标手牌数不大于你时不可响应，体力不小于你时伤害 +1。' },
+    ],
+  },
+  徐晃: {
+    sex: 'male',
+    hp: 4,
+    skills: [
+      { name: '断粮', info: '你可将一张黑色基本牌或装备牌当【兵粮寸断】使用；目标手牌数不小于你时无距离限制。' },
+      { name: '截辎', info: '锁定技，其他角色跳过摸牌阶段后，你摸一张牌。' },
+    ],
+  },
+}
+const skillNames = {
+  jieyin: '结姻',
+  fanjian: '反间',
+  duanliang: '断粮',
 }
 const multi = ['wugu', 'taoyuan', 'nanman', 'wanjian']
+const targeted = ['lebu', 'sha', 'juedou', 'shunshou', 'guohe', 'bingliang', 'jieyin', 'fanjian']
 
 export function createDuelPanel({
   pane,
@@ -109,9 +148,8 @@ export function createDuelPanel({
    </div>
  </form>
 <dialog data-part="talents">
-<form method="dialog"><h3>原创武将技能</h3><button>关闭</button></form>
-<label><input type="checkbox" data-part="enabled"> 本桌启用原创技能</label>
-<p>自己的出牌阶段连续使用符合条件的两张牌，自动摸一张。每人每回合限一次。A 最小，K 最大。</p>
+<form method="dialog"><h3>本桌武将技能</h3><button>关闭</button></form>
+<p>当前座位沿用标准包与风林火山原版技能。完整武将池与军争牌后续继续接入。</p>
 <div data-part="abilities"></div>
 </dialog>
 <dialog data-part="roles">
@@ -136,7 +174,7 @@ export function createDuelPanel({
 <p data-part="counts"></p>
 <div data-part="catalog"></div>
 <p data-part="detail"></p>
-<p>首桌为三人练习，另开房间可选五人身份场。主公与忠臣消灭反贼和内奸获胜。主公阵亡时，若内奸是唯一幸存者则内奸获胜，否则反贼获胜。每回合摸两张，回合结束按当前体力值留牌。体力归零时有桃自动自救。</p>
+<p>首桌为三人练习，另开房间可选五人身份场。主公与忠臣消灭反贼和内奸获胜。主公阵亡时，若内奸是唯一幸存者则内奸获胜，否则反贼获胜。当前座位已接入对应原版技能。体力归零时有桃自动自救。</p>
 <small>适配自 <a href="https://github.com/libnoname/noname/tree/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core/card/standard.js">无名杀标准包</a> · <a href="/chat-duel/GPL.txt">GPL-3.0</a> · <a href="/chat-duel-standard.js">规则源码</a> · <a href="/chat-duel.js">群聊源码</a><br>其余牌面图标来自 <a href="https://openmoji.org/">OpenMoji</a> 15.1 · <a href="/chat-duel/CC-BY-SA.txt">CC BY-SA 4.0</a></small>
 </dialog>
 `
@@ -246,18 +284,21 @@ export function createDuelPanel({
     room.discard.push(card)
   }
   function createPlayer([name, role], playerid) {
+    const hero = heroes[role]
     return {
       name,
       role,
       playerid,
-      hp: 4,
-      maxHp: 4,
+      sex: hero.sex,
+      hp: hero.hp,
+      maxHp: hero.hp,
       judge: [],
       identity: '',
       hand: [],
       weapon: null,
       armor: null,
       attacks: 0,
+      usedSkill: {},
       isDamaged() {
         return this.hp < this.maxHp
       },
@@ -352,9 +393,6 @@ export function createDuelPanel({
       round: 1,
       turn: 0,
       playPhase: false,
-      talentsEnabled: false,
-      previousCard: null,
-      talentUsed: false,
       ended: false,
       busy: false,
       pending: null,
@@ -373,7 +411,7 @@ export function createDuelPanel({
         p.identity = roles[i]
       })
       const lord = room.players.find((p) => p.identity === '主公')
-      lord.maxHp = lord.hp = 5
+      lord.maxHp = lord.hp = lord.maxHp + 1
       room.turn = lord.playerid
       const goal = {
         主公: '消灭反贼和内奸',
@@ -443,20 +481,26 @@ export function createDuelPanel({
     note('第 1 轮 · 你先出牌')
     render()
   }
-  function canUse(player, card) {
+  function viewed(card, asName) {
+    return { ...card, name: asName, viewedAs: asName }
+  }
+  function shaLimit(player) {
+    return player.weapon?.name === 'zhuge' ? Infinity : rules.sha.usable
+  }
+  function canSha(player, card) {
+    return (
+      player.attacks < shaLimit(player) &&
+      alive().some((p) => canTarget(player, card, p))
+    )
+  }
+  function nativeUse(player, card) {
     if (!card || !player.hp || room.ended) return false
     switch (card.name) {
       case 'shan':
       case 'wuxie':
         return false
       case 'sha':
-        return (
-          alive().some((p) => canTarget(player, card, p)) &&
-          player.attacks <
-            (player.weapon?.name === 'zhuge'
-              ? rules.zhuge.cardUsable(card)
-              : rules.sha.usable)
-        )
+        return canSha(player, card)
       case 'tao':
         return rules.tao.enable(card, player)
       case 'taoyuan':
@@ -464,12 +508,53 @@ export function createDuelPanel({
       case 'shandian':
         return !player.judge.some((c) => c.name === 'shandian')
       case 'lebu':
+      case 'bingliang':
       case 'shunshou':
       case 'guohe':
         return alive().some((p) => canTarget(player, card, p))
       default:
         return true
     }
+  }
+  function canUse(player, card) {
+    if (nativeUse(player, card)) return true
+    if (player.role === '赵云' && card.name === 'shan')
+      return canSha(player, viewed(card, 'sha'))
+    return (
+      canDuanliang(player, card) &&
+      alive().some((p) => canTarget(player, viewed(card, 'bingliang'), p))
+    )
+  }
+  function canDuanliang(player, card) {
+    return (
+      player.role === '徐晃' &&
+      color(card) === 'black' &&
+      (card.name === 'sha' ||
+        card.name === 'shan' ||
+        card.name === 'tao' ||
+        slots[card.name])
+    )
+  }
+  function canSkill(player, skill, target) {
+    if (!player.hp || player.usedSkill[skill]) return false
+    if (skill === 'jieyin') {
+      if (player.role !== '孙尚香' || player.hand.length < 2) return false
+      if (!target)
+        return alive().some((p) => canSkill(player, skill, p))
+      return (
+        target.hp &&
+        target !== player &&
+        target.sex === 'male' &&
+        target.isDamaged()
+      )
+    }
+    if (skill === 'fanjian') {
+      if (player.role !== '周瑜' || !player.hand.length) return false
+      if (!target)
+        return alive().some((p) => canSkill(player, skill, p))
+      return target.hp && target !== player
+    }
+    return false
   }
   function distanceTo(player, target) {
     const circle = alive()
@@ -483,11 +568,21 @@ export function createDuelPanel({
   }
   function canTarget(player, card, target) {
     if (!target.hp || player === target) return false
+    if (card.name === 'jieyin' || card.name === 'fanjian')
+      return canSkill(player, card.name, target)
     if (card.name === 'lebu')
       return !target.judge.some((c) => c.name === 'lebu')
+    if (card.name === 'bingliang') {
+      if (target.judge.some((c) => c.name === 'bingliang')) return false
+      const distance = distanceTo(player, target)
+      return distance <= 1 || target.hand.length >= player.hand.length
+    }
     const distance = distanceTo(player, target)
-    if (card.name === 'sha')
-      return distance <= (player.weapon?.name === 'qinggang' ? 2 : 1)
+    if (card.name === 'sha') {
+      const range = player.weapon?.name === 'qinggang' ? 2 : 1
+      if (distance <= range) return true
+      return player.role === '黄忠' && distance <= card.rank
+    }
     if (card.name === 'shunshou' && distance > 1) return false
     if (['shunshou', 'guohe'].includes(card.name))
       return Boolean(
@@ -522,7 +617,13 @@ export function createDuelPanel({
       )
       if (success) return { bool: true, result: 'shaned' }
     }
-    const choices = player.hand.filter((c) => c.name === type)
+    const choices = player.hand.filter(
+      (c) =>
+        c.name === type ||
+        (player.role === '赵云' &&
+          ((type === 'shan' && c.name === 'sha') ||
+            (type === 'sha' && c.name === 'shan'))),
+    )
     if (!choices.length) return { bool: false }
     const card =
       player === hero()
@@ -531,10 +632,12 @@ export function createDuelPanel({
             choices,
             '放弃',
           )
-        : choices[0]
+        : choices.find((c) => c.name === type) || choices[0]
     if (!card) return { bool: false }
+    const converted = card.name !== type
     discard(player, card)
-    playLog(player, card, [source])
+    playLog(player, converted ? viewed(card, type) : card, [source])
+    if (converted) note(player.name + ' 发动「龙胆」，将【' + names[card.name] + '】当【' + names[type] + '】打出')
     return { bool: true, result: type === 'shan' ? 'shaned' : 'sha' }
   }
   function pickCard(prompt, groups, verb) {
@@ -596,13 +699,16 @@ export function createDuelPanel({
     if (hidden) remove(target, card)
     else if (target.judge.includes(card))
       target.judge.splice(target.judge.indexOf(card), 1)
-    else target[slots[card.name]] = null
+    else {
+      target[slots[card.name]] = null
+      xiaoji(target)
+    }
     if (steal) player.hand.push(card)
     else room.discard.push(card)
     const label =
       steal && hidden
         ? '一张手牌'
-        : '【' + face(card) + ' ' + names[card.name] + '】'
+        : '【' + face(card) + ' ' + names[card.viewedAs || card.name] + '】'
     note(player.name + ' ' + verb + '了 ' + target.name + ' 的' + label)
   }
   function orderedAfter(player) {
@@ -628,11 +734,14 @@ export function createDuelPanel({
     room.discard.push(...table)
   }
   async function judgment(player) {
-    let skip = false
+    const skip = { play: false, draw: false }
     room.source = null
     for (const delayed of player.judge.slice().reverse()) {
       player.judge.splice(player.judge.indexOf(delayed), 1)
-      const lightning = delayed.name === 'shandian'
+      const kind = delayed.viewedAs || delayed.name
+      const lightning = kind === 'shandian'
+      const supply = kind === 'bingliang'
+      delete delayed.viewedAs
       const cancel = (await request(player, 'wuxie', player)).bool
       let pass = cancel
       if (!cancel) {
@@ -640,15 +749,24 @@ export function createDuelPanel({
         room.discard.push(result)
         const hit =
           result.suit === 'spade' && result.rank >= 2 && result.rank <= 9
-        pass = lightning ? !hit : result.suit === 'heart'
+        pass = lightning
+          ? !hit
+          : supply
+            ? result.suit === 'club'
+            : result.suit === 'heart'
+        const fail = lightning
+          ? '受到 3 点伤害'
+          : supply
+            ? '跳过摸牌'
+            : '跳过出牌'
         note(
           player.name +
             ' ' +
-            names[delayed.name] +
+            names[kind] +
             ' 判定 ' +
             face(result) +
             ' · ' +
-            (pass ? '未生效' : lightning ? '受到 3 点伤害' : '跳过出牌'),
+            (pass ? '未生效' : fail),
         )
       }
       const next =
@@ -664,22 +782,32 @@ export function createDuelPanel({
       if (!pass && lightning) {
         for (let n = 0; n < 3 && player.hp; n++) player.damage()
         if (!player.hp || room.ended) break
-      } else if (!pass) skip = true
+      } else if (!pass) {
+        if (supply) skip.draw = true
+        else skip.play = true
+      }
+    }
+    if (skip.draw) {
+      for (const other of alive()) {
+        if (other.role === '徐晃' && other !== player) {
+          other.draw(1)
+          note(other.name + ' 发动「截辎」，摸一张牌')
+        }
+      }
     }
     return skip
   }
-  async function use(player, card, target) {
-    await resolveCard(player, card, target)
-    if (!room.talentsEnabled || room.talentUsed || room.ended || !player.hp) return
-    const talent = talents[player.role]
-    if (room.previousCard && talent.matches(room.previousCard, card)) {
-      room.talentUsed = true
-      player.draw(1)
-      note(player.name + ' 发动「' + talent.name + '」，摸一张牌')
-    }
-    room.previousCard = card
+  async function use(player, card, target, asName) {
+    const played = asName && asName !== card.name ? viewed(card, asName) : card
+    await resolveCard(player, played, target, card)
   }
-  async function resolveCard(player, card, target) {
+  function xiaoji(player) {
+    if (player.role === '孙尚香' && player.hp) {
+      player.draw(2)
+      note(player.name + ' 发动「枭姬」，摸两张牌')
+    }
+  }
+  async function resolveCard(player, card, target, raw = card) {
     room.source = player
     const key = card.name
     const targets = multi.includes(key)
@@ -687,21 +815,26 @@ export function createDuelPanel({
           (p) => key === 'taoyuan' || key === 'wugu' || p !== player,
         )
       : [target || player]
-    remove(player, card)
+    remove(player, raw)
     playLog(player, card, targets)
+    if (card.viewedAs) note(player.name + ' 发动「' + (key === 'bingliang' ? '断粮' : '龙胆') + '」，将【' + names[raw.name] + '】当【' + names[key] + '】使用')
     if (key === 'wugu') {
       await harvest(player)
-      room.discard.push(card)
+      room.discard.push(raw)
       return
     }
-    if (key === 'lebu' || key === 'shandian') {
-      targets[0].judge.push(card)
+    if (key === 'lebu' || key === 'shandian' || key === 'bingliang') {
+      if (raw.name !== key) raw.viewedAs = key
+      targets[0].judge.push(raw)
       return
     }
     const slot = slots[key]
     if (slot) {
-      if (player[slot]) room.discard.push(player[slot])
-      player[slot] = card
+      if (player[slot]) {
+        room.discard.push(player[slot])
+        xiaoji(player)
+      }
+      player[slot] = raw
       return
     }
     if (key === 'sha') player.attacks++
@@ -724,10 +857,30 @@ export function createDuelPanel({
       }
       if (key === 'guohe' || key === 'shunshou')
         await takeCard(player, victim, key === 'shunshou')
-      else await rules[key].content({ card, target: victim }, null, player)
+      else {
+        const event = { card, target: victim, extraDamage: 0 }
+        if (key === 'sha' && player.role === '黄忠') {
+          if (victim.hand.length <= player.hand.length + 1) event.directHit = true
+          if (victim.hp >= player.hp) event.extraDamage = 1
+          const extras = []
+          if (event.directHit) extras.push('不可响应')
+          if (event.extraDamage) extras.push('伤害+1')
+          if (extras.length) note(player.name + ' 发动「烈弓」· ' + extras.join('、'))
+        }
+        if (event.directHit) {
+          const hits = 1 + event.extraDamage
+          for (let n = 0; n < hits && victim.hp; n++) victim.damage(player)
+        } else {
+          await rules[key].content(event, null, player)
+          if (key === 'sha' && event.extraDamage && event.result?.bool) {
+            for (let n = 0; n < event.extraDamage && victim.hp; n++)
+              victim.damage(player)
+          }
+        }
+      }
     }
     room.piercing = false
-    room.discard.push(card)
+    room.discard.push(raw)
   }
   async function trim(player) {
     const count = player.hand.length - player.hp
@@ -747,14 +900,25 @@ export function createDuelPanel({
   async function botTurn(player) {
     room.turn = player.playerid
     player.attacks = 0
+    player.usedSkill = {}
     const skip = await judgment(player)
     if (!player.hp || room.ended) return
-    player.draw(2)
-    note(player.name + ' 摸了两张牌')
-    if (skip) return trim(player)
+    if (!skip.draw) {
+      const extra = player.role === '周瑜' ? 1 : 0
+      player.draw(2 + extra)
+      note(
+        player.name +
+          ' 摸了' +
+          (2 + extra) +
+          '张牌' +
+          (extra ? ' · 英姿' : ''),
+      )
+    } else note(player.name + ' 跳过摸牌')
+    if (skip.play) return trim(player)
     const preferred = [
       'wugu',
       'lebu',
+      'bingliang',
       'chitu',
       'zixin',
       'dawan',
@@ -769,6 +933,7 @@ export function createDuelPanel({
       'bagua',
       'renwang',
       'sha',
+      'shan',
       'nanman',
       'wanjian',
       'juedou',
@@ -800,11 +965,86 @@ export function createDuelPanel({
             options.find((p) => p.playerid === (player.playerid + 1) % 3) ||
             options[0]
       }
-      await use(player, card, target)
+      const asName =
+        card.name === 'shan' && player.role === '赵云'
+          ? 'sha'
+          : canDuanliang(player, card) && card.name !== 'bingliang'
+            ? 'bingliang'
+            : null
+      await use(player, card, target, asName)
       render()
       await new Promise((resolve) => setTimeout(resolve, 350))
     }
+    await botSkills(player)
     if (!room.ended && player.hp) await trim(player)
+  }
+  async function botSkills(player) {
+    if (!player.hp || room.ended) return
+    if (canSkill(player, 'jieyin')) {
+      const mate = alive().find((p) => canSkill(player, 'jieyin', p))
+      if (mate) await jieyin(player, mate)
+    }
+    if (canSkill(player, 'fanjian')) {
+      const options = alive().filter((p) => canSkill(player, 'fanjian', p))
+      let target = options[0]
+      if (room.identity) {
+        target =
+          options.find((p) =>
+            player.identity === '反贼'
+              ? p.identity === '主公' || p.identity === '忠臣'
+              : player.identity === '内奸'
+                ? p.identity !== '主公' || alive().length === 2
+                : ['反贼', '内奸'].includes(p.identity),
+          ) || target
+      }
+      if (target) await fanjian(player, target)
+    }
+  }
+  async function jieyin(player, target) {
+    for (let i = 0; i < 2; i++) {
+      const card =
+        player === hero()
+          ? await ask(
+              '结姻 · 弃置第 ' + (i + 1) + ' 张手牌',
+              player.hand.slice(),
+              '自动弃牌',
+            )
+          : player.hand[0]
+      if (!player.hand.length) return
+      discard(player, card || player.hand.at(-1))
+    }
+    player.usedSkill.jieyin = true
+    note(player.name + ' 对 @' + target.name + ' 发动「结姻」')
+    player.recover()
+    target.recover()
+  }
+  async function fanjian(player, target) {
+    const guess =
+      target === hero()
+        ? await ask(
+            '反间 · 选择 ' + player.name + ' 手牌的花色',
+            ['spade', 'heart', 'club', 'diamond'].map((suit) => ({
+              name: 'fanjian',
+              suit,
+              rank: 0,
+            })),
+            '随机花色',
+          )
+        : null
+    const suit = guess?.suit || ['spade', 'heart', 'club', 'diamond'][0]
+    const card = player.hand[0]
+    remove(player, card)
+    target.hand.push(card)
+    player.usedSkill.fanjian = true
+    note(
+      player.name +
+        ' 对 @' +
+        target.name +
+        ' 发动「反间」· 猜 ' +
+        suits[suit] +
+        (card.suit === suit ? ' 猜对' : ' 猜错'),
+    )
+    if (card.suit !== suit) target.damage(player)
   }
   async function finishTurn() {
     await trim(hero())
@@ -820,17 +1060,26 @@ export function createDuelPanel({
           if (room.lordStarted) room.round++
           room.lordStarted = true
         }
-        room.previousCard = null
-        room.talentUsed = false
         room.turn = index
         if (current === hero()) {
           current.attacks = 0
+          current.usedSkill = {}
           const skip = await judgment(current)
           if (room.ended) return
           if (current.hp) {
-            current.draw(2)
-            note('第 ' + room.round + ' 轮 · 你摸了两张牌')
-            if (!skip) {
+            if (!skip.draw) {
+              const extra = current.role === '周瑜' ? 1 : 0
+              current.draw(2 + extra)
+              note(
+                '第 ' +
+                  room.round +
+                  ' 轮 · 你摸了' +
+                  (2 + extra) +
+                  '张牌' +
+                  (extra ? ' · 英姿' : ''),
+              )
+            } else note('第 ' + room.round + ' 轮 · 你跳过摸牌')
+            if (!skip.play) {
               room.playPhase = true
               return
             }
@@ -862,7 +1111,7 @@ export function createDuelPanel({
     dialog.showModal()
   }
   function resetChoice() {
-    room.selected = room.target = room.inspect = null
+    room.selected = room.target = room.inspect = room.rawCard = null
     room.picking = false
   }
   async function run(action) {
@@ -905,15 +1154,16 @@ export function createDuelPanel({
     return img
   }
   function stamp(card) {
+    const shown = card.viewedAs || card.name
     const item = node(
       'span',
       '',
-      illustrated[card.name] ? 'stamp illustrated' : 'stamp',
+      illustrated[shown] ? 'stamp illustrated' : 'stamp',
     )
     item.append(
       node('small', face(card), color(card)),
-      icon(card.name),
-      node('b', names[card.name]),
+      icon(shown),
+      node('b', names[shown]),
     )
     return item
   }
@@ -971,16 +1221,34 @@ export function createDuelPanel({
     if (previous !== card) {
       room.inspect = card
       if (canUse(hero(), card)) {
-        room.selected = card
-        room.picking = targeted.includes(card.name)
+        const asName = nativeUse(hero(), card)
+          ? card.name
+          : hero().role === '赵云' && card.name === 'shan'
+            ? 'sha'
+            : 'bingliang'
+        room.selected = asName === card.name ? card : viewed(card, asName)
+        room.rawCard = card
+        room.picking = targeted.includes(room.selected.name)
       }
     }
     render()
   }
   function choose(p) {
     if (room.selected) {
+      if (room.selected.name === 'jieyin' || room.selected.name === 'fanjian') {
+        if (!canSkill(hero(), room.selected.name, p)) return
+        room.target = p
+        render()
+        return
+      }
       if (
-        !targeted.includes(room.selected.name) ||
+        !targeted.includes(room.selected.name) &&
+        room.selected.name !== 'jieyin' &&
+        room.selected.name !== 'fanjian'
+      )
+        return
+      if (
+        targeted.includes(room.selected.name) &&
         !canTarget(hero(), room.selected, p)
       )
         return
@@ -1016,7 +1284,6 @@ export function createDuelPanel({
       : room.name
     el('library').textContent =
       '牌库 ' + room.pile.length + ' · 弃牌 ' + room.discard.length
-    el('skills').setAttribute('aria-pressed', room.talentsEnabled)
     el('roster').replaceChildren()
     for (const p of room.players) {
       const seat = button('', () => choose(p))
@@ -1034,16 +1301,18 @@ export function createDuelPanel({
         node('span', p.role, 'duel-general'),
         node('span', hearts(p), 'duel-hp'),
       )
-      if (room.talentsEnabled) seat.append(node('em', talents[p.role].name))
+      seat.append(node('em', heroes[p.role].skills.map((skill) => skill.name).join(' ')))
       const visible = [...equipment(p), ...p.judge]
         .filter(Boolean)
-        .map((c) => names[c.name])
+        .map((c) => names[c.viewedAs || c.name])
       seat.append(node('em', [p.hand.length + ' 张', ...visible].join(' · ')))
       if (p.playerid === room.turn && !room.ended) seat.className = 'active'
       if (room.selected)
         seat.disabled =
-          !targeted.includes(room.selected.name) ||
-          !canTarget(hero(), room.selected, p)
+          room.selected.name === 'jieyin' || room.selected.name === 'fanjian'
+            ? !canSkill(hero(), room.selected.name, p)
+            : !targeted.includes(room.selected.name) ||
+              !canTarget(hero(), room.selected, p)
       el('roster').append(seat)
     }
     const feed = el('feed')
@@ -1105,6 +1374,10 @@ export function createDuelPanel({
             : '攻击范围内没有目标。'
       if (inspect.name === 'tao' && !selected)
         hint = '体力已满，橘（桃）可留作自救。'
+      if (inspect.name === 'shan' && selected?.name === 'sha')
+        hint = '龙胆 · 将【闪】当【杀】使用'
+      if (selected?.name === 'bingliang' && inspect && inspect.name !== 'bingliang')
+        hint = '断粮 · 将【' + names[inspect.name] + '】当【兵粮寸断】使用'
       if (!selected && !['shan', 'wuxie', 'sha', 'tao'].includes(inspect.name))
         hint = '暂无可用目标 · ' + hint
       if (target) hint = '@' + target.name + ' · ' + hint
@@ -1115,29 +1388,84 @@ export function createDuelPanel({
     pass.textContent = room.ended ? '再开一桌' : pending?.skip || '结束出牌'
     updateTimer()
     el('hand').replaceChildren()
-    for (const card of hero().hand) {
-      const item = button('', () => select(card))
-      item.append(stamp(card))
-      item.title = help[card.name]
-      item.disabled =
-        room.ended || (pending ? !pending.choices.includes(card) : room.busy)
-      item.setAttribute('aria-pressed', card === inspect)
-      el('hand').append(item)
+    if (pending?.choices?.[0]?.name === 'fanjian') {
+      for (const choice of pending.choices) {
+        const item = button(suits[choice.suit], () => answer(choice))
+        el('hand').append(item)
+      }
+    } else {
+      for (const card of hero().hand) {
+        const item = button('', () => select(card))
+        item.append(stamp(card))
+        item.title = help[card.name]
+        item.disabled =
+          room.ended || (pending ? !pending.choices.includes(card) : room.busy)
+        item.setAttribute('aria-pressed', card === inspect)
+        el('hand').append(item)
+      }
     }
     el('targets').replaceChildren()
+    if (
+      !pending &&
+      !room.busy &&
+      !room.ended &&
+      room.playPhase &&
+      inspect &&
+      nativeUse(hero(), inspect) &&
+      canDuanliang(hero(), inspect)
+    ) {
+      el('targets').append(
+        button('当兵粮寸断', () => {
+          room.selected = viewed(inspect, 'bingliang')
+          room.rawCard = inspect
+          room.picking = true
+          controls()
+        }),
+      )
+    }
+    if (!pending && !room.busy && !room.ended && room.playPhase) {
+      if (canSkill(hero(), 'jieyin'))
+        el('targets').append(
+          button('结姻', () => {
+            room.selected = { name: 'jieyin' }
+            room.picking = true
+            room.inspect = null
+            controls()
+          }),
+        )
+      if (canSkill(hero(), 'fanjian'))
+        el('targets').append(
+          button('反间', () => {
+            room.selected = { name: 'fanjian' }
+            room.picking = true
+            room.inspect = null
+            controls()
+          }),
+        )
+    }
     if (room.picking) {
       for (const p of room.players) {
         const option = button('@' + p.name + ' ' + p.hp + '/' + p.maxHp, () =>
           choose(p),
         )
-        option.disabled = selected && !canTarget(hero(), selected, p)
+        option.disabled = selected
+          ? selected.name === 'jieyin' || selected.name === 'fanjian'
+            ? !canSkill(hero(), selected.name, p)
+            : !canTarget(hero(), selected, p)
+          : false
         el('targets').append(option)
       }
     }
-    const aimed = selected && targeted.includes(selected.name)
+    const aimed =
+      selected &&
+      (targeted.includes(selected.name) ||
+        selected.name === 'jieyin' ||
+        selected.name === 'fanjian')
     el('at').hidden = !!selected && !aimed
     el('send').disabled = !selected || (aimed && !target)
-    el('send').title = selected ? '打出' + names[selected.name] : '请先选择手牌'
+    el('send').title = selected
+      ? skillNames[selected.name] || '打出' + names[selected.name]
+      : '请先选择手牌'
   }
   el('pass').onclick = () => {
     if (room.pending) return answer(null)
@@ -1160,30 +1488,35 @@ export function createDuelPanel({
     render()
   }
   el('send').onclick = () => {
-    const { selected, target } = room
-    if (!canUse(hero(), selected)) return
+    const { selected, target, rawCard } = room
+    if (selected?.name === 'jieyin' || selected?.name === 'fanjian') {
+      if (!canSkill(hero(), selected.name, target)) return
+      run(() =>
+        selected.name === 'jieyin'
+          ? jieyin(hero(), target)
+          : fanjian(hero(), target),
+      )
+      return
+    }
+    const actual = rawCard || selected
+    if (!canUse(hero(), actual)) return
     if (
       targeted.includes(selected.name) &&
       (!target || !canTarget(hero(), selected, target))
     )
       return
-    run(() => use(hero(), selected, target))
+    run(() => use(hero(), actual, target, selected.name))
   }
   el('skills').onclick = () => {
-    el('enabled').checked = room.talentsEnabled
-    el('enabled').disabled = room.busy || room.ended
     el('abilities').replaceChildren()
     for (const player of room.players) {
-      const talent = talents[player.role]
-      el('abilities').append(node('p', player.role + ' · ' + talent.name + '：' + talent.trigger))
+      for (const skill of heroes[player.role].skills) {
+        el('abilities').append(
+          node('p', player.role + ' · ' + skill.name + '：' + skill.info),
+        )
+      }
     }
     el('talents').showModal()
-  }
-  el('enabled').onchange = () => {
-    room.talentsEnabled = el('enabled').checked
-    room.previousCard = null
-    note('本桌已' + (room.talentsEnabled ? '开启' : '关闭') + '原创武将技能')
-    render()
   }
   el('library').onclick = () => {
     const catalog = el('catalog')
