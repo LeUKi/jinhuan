@@ -304,7 +304,7 @@ const T = {
     async 斗地主点名当农民(){for(let i=0;i<6;i++){const[a]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'农民'});eq(a.identity,'农民')}},
     async 跋扈多摸飞扬弃判定区(){const[a]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'地主'});a.judge=[C('s',3,'lebu'),C('c',3,'bingliang')];a.hand=[C('s',2,'shan'),C('s',4,'shan'),C('h',4,'tao')];script=[P=>P.choices.slice(0,2)];const state=await D.begin(a);eq([state,a.judge.length,a.hand.length],['play',0,4],'留一张，跋扈一张，摸牌两张');eq(labels.some(l=>l.includes('飞扬')),true)},
     async 飞扬可以不发动(){const[a]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'地主'});a.judge=[C('c',3,'bingliang')];a.hand=[C('s',2,'shan'),C('s',4,'shan')];top(C('h',2,'shan'),C('s',9,'sha'));script=[()=>null];await D.begin(a);eq([a.judge.length,a.hand.length],[0,3],'兵粮生效不摸牌，只有跋扈的一张')},
-    async 断肠夺不走地主技能(){const[a,b]=await setup(['关羽','蔡琰','马超'],{mode:'landlord',role:'地主'});b.hp=1;await D.hurt(b,{source:a});eq([b.dead,a.skills.map(s=>s.name)],[true,['飞扬','跋扈']])},
+    async 断肠夺不走地主技能(){const[a,b]=await setup(['关羽','蔡文姬','马超'],{mode:'landlord',role:'地主'});b.hp=1;await D.hurt(b,{source:a});eq([b.dead,a.skills.map(s=>s.name)],[true,['飞扬','跋扈']])},
     async 农民离场同伴补牌或回血(){
       let[a,b,c]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'地主'});b.hp=1;c.hp=2;await D.hurt(b,{source:a});eq([b.dead,c.hp,c.hand.length,D.room.ended],[true,3,0,false],'残血回血')
       c.hp=1;await D.hurt(c,{source:a});eq([D.room.ended,D.room.result.winners,D.room.result.text],[true,[0],'地主获胜'])
