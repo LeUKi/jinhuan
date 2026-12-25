@@ -2891,3 +2891,87 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .image-checkbox-line { display:flex; gap:8px; align-items:flex-start; min-width:0; overflow-wrap:anywhere }
 .image-checkbox-line > span { min-width:0; flex:1 }
 .image-checkbox-line input { flex:none; width:16px; height:16px; margin:0; accent-color:var(--primary) }
+
+/* 群聊牌局共用消息、头像、气泡、输入框与左右布局。 */
+.cm-duel {
+  grid-area: 1 / 3; flex: 1; min-width: 0; min-height: 0; display: flex;
+  flex-direction: column; overflow: hidden; background: var(--im-chat,var(--surface));
+  color: var(--text); container-type: inline-size;
+}
+.gr-wide > .cm-duel { border-left: 1px solid var(--line); }
+.cm-duel[hidden], .cm-duel [hidden] { display: none !important; }
+.cm-duel :is(.duel-head,.duel-row,[data-part=rooms],[data-part=roster],[data-part=hand],[data-part=targets],[data-part=rolesList]) {
+  display: flex; align-items: center; gap: 6px; flex: none; padding: 5px 10px; font-size: 12px;
+}
+.cm-duel .duel-head { border-bottom: 1px solid var(--line); font-size: 14px; }
+.cm-duel .duel-head strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-duel :is([data-part=rooms],[data-part=roster],[data-part=hand],[data-part=targets]) {
+  overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain;
+}
+.cm-duel [data-part=rooms] { position: relative; white-space: nowrap; }
+.cm-duel [data-part=rooms] small { color: var(--text-3); font-size: 12px; }
+.cm-duel button:not(.cm-ibtn,.btn,.cm-name) {
+  flex: none; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); color: var(--text-2);
+  border: 1px solid var(--line); font-size: 12px; white-space: nowrap;
+}
+.cm-duel button:disabled { opacity: .52; cursor: default; }
+.cm-duel button:not(.cm-ibtn,.btn,.cm-name):is(.active,.picked,[aria-current=true],[aria-pressed=true],:enabled:hover) {
+  background: var(--primary-soft); color: var(--primary); border-color: var(--primary);
+}
+.cm-duel [data-part=roster] { align-items: stretch; border-bottom: 1px solid var(--line); }
+.cm-duel [data-part=roster] button:not(.cm-ibtn) { min-width: 65px; flex: 1; padding: 4px 2px; }
+.cm-duel [data-part=roster] :is(span,em) { display: block; font-style: normal; overflow: hidden; text-overflow: ellipsis; }
+.cm-duel [data-part=roster] em { font-size: 11px; color: var(--text-3); }
+.cm-duel .duel-hp { color: #db565a; white-space: nowrap; }
+.cm-duel .duel-note { font-size: 12px; margin: 9px auto; text-align: center; color: var(--text-3); overflow-wrap: anywhere; }
+.cm-duel .cm-head { flex-wrap: wrap; gap: 4px; }
+.cm-duel .cm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.cm-duel .duel-aim { color: var(--primary); font-size: 13px; text-align: center; }
+.cm-duel .duel-row { border-top: 1px solid var(--line); }
+.cm-duel [data-part=hint] { flex: 1; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+.cm-duel [data-part=hand] { align-items: stretch; }
+.cm-duel [data-part=hand] button:not(.btn) { padding: 2px; }
+.cm-duel :is([data-part=hand],[data-part=targets]):empty { display: none; }
+.cm-duel .stamp { display: grid; place-items: center; min-width: 52px; line-height: 1.3; font-size: 12px; }
+.cm-duel .stamp small { justify-self: start; margin-left: 3px; color: var(--text); font-size: 12px; }
+.cm-duel .stamp .red { color: #dc5252; }
+.cm-duel .stamp img { width: 34px; height: 34px; object-fit: contain; border-radius: 5px; }
+.cm-duel .illustrated img { width: 50px; height: 50px; }
+.cm-duel .illustrated b { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.cm-duel .cm-msg .stamp img { width: 62px; height: 62px; }
+.cm-duel .cm-msg .illustrated img { width: 96px; height: 96px; }
+.cm-duel .cm-compose { margin: 4px 10px 8px; }
+.cm-duel dialog { width: min(400px,92vw); max-height: 84dvh; overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); }
+.cm-duel dialog::backdrop { background: #0005; }
+.cm-duel dialog form { display: flex; align-items: center; }
+.cm-duel dialog h3 { font-size: 16px; margin: 4px 0 12px; }
+.cm-duel dialog p { margin: 10px 0; font-size: 13px; }
+.cm-duel [data-part=close] { float: right; }
+.cm-duel [data-part=rolesList], .cm-duel [data-part=pool] { display: flex; flex-wrap: wrap; gap: 6px; }
+.cm-duel [data-part=pool] h4 { flex-basis: 100%; margin: 4px 0; }
+.cm-duel [data-part=pool] .back { background: var(--primary); color: var(--surface); width: 60px; min-height: 80px; }
+.cm-duel [data-part=confirm] { position: sticky; bottom: 0; margin-top: 12px; width: 100%; }
+.cm-duel [data-part=samples] { display: grid; grid-template-columns: repeat(4,1fr); gap: 4px; }
+.cm-duel [data-part=samples] img { width: 100%; border-radius: 5px; }
+.cm-duel [data-part=catalog] { display: grid; grid-template-columns: repeat(auto-fit,minmax(94px,1fr)); gap: 4px; }
+.cm-duel [data-part=catalog] img { display: block; width: 32px; margin: auto; }
+.cm-duel [data-part=detail] { position: sticky; bottom: 0; background: var(--surface); padding: 8px 0; }
+.cm-tools-menu:has([title="群聊牌局"]) { max-height: min(60dvh,420px); overflow-y: auto; }
+@container (max-width: 420px) {
+  .cm-duel [data-part=roster] { gap: 3px; padding-inline: 4px; }
+  .cm-duel [data-part=roster] button:not(.cm-ibtn) { font-size: 11px; min-width: 58px; }
+  .cm-duel [data-part=rooms] small { display: none; }
+}
+@media (max-height: 680px) {
+  .cm-duel :is(.duel-head,.duel-row,[data-part=rooms],[data-part=roster],[data-part=hand],[data-part=targets]) { padding-block: 2px; }
+  .cm-duel [data-part=rooms] button:not(.cm-ibtn) { padding-block: 3px; }
+  .cm-duel .cm-head { line-height: 1.2; }
+  .cm-duel [data-part=roster] button:not(.cm-ibtn) { padding-block: 1px; line-height: 1.25; }
+  .cm-duel [data-part=hand] .stamp img { width: 24px; height: 24px; }
+  .cm-duel [data-part=hand] .illustrated img { width: 38px; height: 38px; }
+  .cm-duel .cm-msg .illustrated img { width: 62px; height: 62px; }
+  .cm-duel form.cm-compose { display: flex; align-items: center; margin: 2px 6px 4px; }
+  .cm-duel form.cm-compose textarea { min-width: 0; min-height: 36px; padding: 5px 8px; }
+  .cm-duel .cm-bar { flex: none; margin-left: auto; padding: 1px 2px; }
+  .cm-duel .cm-ibtn { width: 30px; height: 30px; min-height: 30px; }
+}
