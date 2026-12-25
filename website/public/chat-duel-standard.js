@@ -278,6 +278,7 @@ export const standard = (() => {
     tengjia: '藤甲',
     baiyin: '白银狮子',
     hualiu: '骅骝',
+    muniu: '木牛流马',
     taoyuan: '桃园结义',
     nanman: '南蛮入侵',
     wanjian: '万箭齐发',
@@ -450,6 +451,7 @@ export const standard = (() => {
     ['spade', 1, 'guding'],
     ['diamond', 1, 'zhuque'],
     ['diamond', 12, 'wuxie'],
+    ['diamond', 5, 'muniu'],
   ]
   return { rules, names, deck, color: get.color }
 })()

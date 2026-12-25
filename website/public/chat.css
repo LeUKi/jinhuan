@@ -3005,6 +3005,8 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel [data-part=samples] img { width: 100%; border-radius: 5px; }
 .cm-duel [data-part=tabs] { display:flex; gap:6px; margin: 0 0 8px; }
 .cm-duel [data-part=tabs] button { flex:1; }
+.cm-duel [data-part=heroList], .cm-duel [data-part=heroPacks] { display:flex; flex-wrap:wrap; gap:6px; }
+.cm-duel [data-part=heroList] button { white-space:normal; text-align:left; max-width:100%; }
 .cm-duel [data-part=catalog] { display: grid; grid-template-columns: repeat(auto-fit,minmax(94px,1fr)); gap: 4px; }
 .cm-duel [data-part=catalog] [data-seated=true] { border-color: var(--primary); }
 .cm-duel .duel-group { display:inline-block; margin-right:4px; padding:0 4px; border-radius:4px; color:#fff; font-size:10px; }
