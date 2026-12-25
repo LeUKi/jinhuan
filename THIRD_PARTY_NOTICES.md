@@ -13,4 +13,5 @@
 - [牌局模块](website/public/chat-duel.js)和[规则模块](website/public/chat-duel-standard.js)采用 [GPL-3.0](website/public/chat-duel/GPL.txt)。规则模块改编自 [libnoname/noname 标准包](https://github.com/libnoname/noname/blob/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core/card/standard.js)，保留部分牌堆和结算逻辑，响应与事件由本地模拟牌桌处理。武将、图鉴和扩展牌的适配来源见[无名杀标准包、神华、一将成名与军争](https://github.com/libnoname/noname/tree/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core)。
 - [图标](website/public/chat-duel/icons)由 [OpenMoji](https://openmoji.org/) 15.1 提供，采用 [CC BY-SA 4.0](website/public/chat-duel/CC-BY-SA.txt)。
 - [杀、闪、橘与火攻卡面](website/public/chat-duel/art)由本次贡献提供，版权归各自作者所有。
+- [群友卡面](website/public/chat-duel/heroes)和[手牌图](website/public/chat-duel/cards)仅供本站牌局使用，不随仓库的 MIT 或 GPL 许可授权他人使用。
 - [山水背景](website/public/chat-duel/hills.webp)和[纸纹](website/public/chat-duel/paper.webp)由本仓库贡献者用代码绘制，随本仓库代码许可提供。
