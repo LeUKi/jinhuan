@@ -46,6 +46,13 @@ const slots = {
 }
 const suits = { spade: '♠', heart: '♥', diamond: '♦', club: '♣' }
 const targeted = ['lebu', 'sha', 'juedou', 'shunshou', 'guohe']
+const talents = {
+  孙尚香: { name: '巧弦', trigger: '两张不同颜色的牌', matches: (a, b) => color(a) !== color(b) },
+  赵云: { name: '连锋', trigger: '两张点数递增的牌', matches: (a, b) => a.rank < b.rank },
+  周瑜: { name: '和鸣', trigger: '两张相同颜色的牌', matches: (a, b) => color(a) === color(b) },
+  黄忠: { name: '落雁', trigger: '两张点数递减的牌', matches: (a, b) => a.rank > b.rank },
+  徐晃: { name: '列阵', trigger: '两张相同花色的牌', matches: (a, b) => a.suit === b.suit },
+}
 const multi = ['wugu', 'taoyuan', 'nanman', 'wanjian']
 
 export function createDuelPanel({
@@ -77,6 +84,7 @@ export function createDuelPanel({
   panel.innerHTML = `
  <div class="duel-head">
    <strong data-part="title"></strong>
+   <button type="button" data-part="skills">技能</button>
    <button type="button" data-part="library"></button>
    <button type="button" data-part="back" class="cm-ibtn" aria-label="返回群聊" title="返回群聊"></button>
  </div>
@@ -93,6 +101,12 @@ export function createDuelPanel({
      <span class="grow"></span><button type="submit" class="btn btn-primary sm" data-part="send"></button>
    </div>
  </form>
+<dialog data-part="talents">
+<form method="dialog"><h3>原创武将技能</h3><button>关闭</button></form>
+<label><input type="checkbox" data-part="enabled"> 本桌启用原创技能</label>
+<p>自己的出牌阶段连续使用符合条件的两张牌，自动摸一张。每人每回合限一次。A 最小，K 最大。</p>
+<div data-part="abilities"></div>
+</dialog>
 <dialog data-part="roles">
 <form method="dialog"><h3>五人身份场</h3><button style="margin-left:auto">取消</button></form>
 <p>一主、一忠、两反、一内。选择自己的身份，其他座位随机分配，由模拟群友参与。</p>
@@ -329,6 +343,9 @@ export function createDuelPanel({
       round: 1,
       turn: 0,
       playPhase: false,
+      talentsEnabled: false,
+      previousCard: null,
+      talentUsed: false,
       ended: false,
       busy: false,
       pending: null,
@@ -445,18 +462,21 @@ export function createDuelPanel({
         return true
     }
   }
-  function canTarget(player, card, target) {
-    if (!target.hp || player === target) return false
-    if (card.name === 'lebu')
-      return !target.judge.some((c) => c.name === 'lebu')
+  function distanceTo(player, target) {
     const circle = alive()
     const gap = Math.abs(circle.indexOf(player) - circle.indexOf(target))
-    const distance = Math.max(
+    return Math.max(
       1,
       Math.min(gap, circle.length - gap) +
         Number(!!target.defense) -
         Number(!!player.offense),
     )
+  }
+  function canTarget(player, card, target) {
+    if (!target.hp || player === target) return false
+    if (card.name === 'lebu')
+      return !target.judge.some((c) => c.name === 'lebu')
+    const distance = distanceTo(player, target)
     if (card.name === 'sha')
       return distance <= (player.weapon?.name === 'qinggang' ? 2 : 1)
     if (card.name === 'shunshou' && distance > 1) return false
@@ -639,6 +659,17 @@ export function createDuelPanel({
     return skip
   }
   async function use(player, card, target) {
+    await resolveCard(player, card, target)
+    if (!room.talentsEnabled || room.talentUsed || room.ended || !player.hp) return
+    const talent = talents[player.role]
+    if (room.previousCard && talent.matches(room.previousCard, card)) {
+      room.talentUsed = true
+      player.draw(1)
+      note(player.name + ' 发动「' + talent.name + '」，摸一张牌')
+    }
+    room.previousCard = card
+  }
+  async function resolveCard(player, card, target) {
     room.source = player
     const key = card.name
     const targets = multi.includes(key)
@@ -779,6 +810,8 @@ export function createDuelPanel({
           if (room.lordStarted) room.round++
           room.lordStarted = true
         }
+        room.previousCard = null
+        room.talentUsed = false
         room.turn = index
         if (current === hero()) {
           current.attacks = 0
@@ -973,21 +1006,25 @@ export function createDuelPanel({
       : room.name
     el('library').textContent =
       '牌库 ' + room.pile.length + ' · 弃牌 ' + room.discard.length
+    el('skills').setAttribute('aria-pressed', room.talentsEnabled)
     el('roster').replaceChildren()
     for (const p of room.players) {
       const seat = button('', () => choose(p))
+      const lord = p.identity === '主公'
+      const revealed = p === hero() || lord || !p.hp || room.ended
+      const distance = p !== hero() && hero().hp && p.hp ? '距 ' + distanceTo(hero(), p) : ''
+      const marker = p === hero() ? '自己' : distance
+      const info = node('span', '', 'seat-info')
+      if (lord) info.append(node('b', '♛ 主公', 'lord-badge'))
+      else if (revealed && p.identity) info.append(node('b', p.identity))
+      info.append(p.hp ? marker : '离场')
       seat.append(
-        node(
-          'span',
-          p.name +
-            ' · ' +
-            (p.identity &&
-            (p === hero() || p.identity === '主公' || !p.hp || room.ended)
-              ? p.identity
-              : p.role),
-        ),
+        info,
+        node('span', p.name),
+        node('span', p.role),
         node('span', hearts(p), 'duel-hp'),
       )
+      if (room.talentsEnabled) seat.append(node('em', talents[p.role].name))
       const visible = [...equipment(p), ...p.judge]
         .filter(Boolean)
         .map((c) => names[c.name])
@@ -1095,6 +1132,22 @@ export function createDuelPanel({
     )
       return
     run(() => use(hero(), selected, target))
+  }
+  el('skills').onclick = () => {
+    el('enabled').checked = room.talentsEnabled
+    el('enabled').disabled = room.busy || room.ended
+    el('abilities').replaceChildren()
+    for (const player of room.players) {
+      const talent = talents[player.role]
+      el('abilities').append(node('p', player.role + ' · ' + talent.name + '：' + talent.trigger))
+    }
+    el('talents').showModal()
+  }
+  el('enabled').onchange = () => {
+    room.talentsEnabled = el('enabled').checked
+    room.previousCard = null
+    note('本桌已' + (room.talentsEnabled ? '开启' : '关闭') + '原创武将技能')
+    render()
   }
   el('library').onclick = () => {
     const catalog = el('catalog')

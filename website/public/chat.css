@@ -2922,6 +2922,15 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel [data-part=roster] button:not(.cm-ibtn) { min-width: 65px; flex: 1; padding: 4px 2px; }
 .cm-duel [data-part=roster] :is(span,em) { display: block; font-style: normal; overflow: hidden; text-overflow: ellipsis; }
 .cm-duel [data-part=roster] em { font-size: 11px; color: var(--text-3); }
+.cm-duel [data-part=roster] .seat-info {
+  display: flex; align-items: center; justify-content: center; gap: 3px;
+  min-height: 17px; font-size: 11px;
+}
+.cm-duel .lord-badge {
+  background: #922d20; color: #ffeaac; border-radius: 4px; padding: 1px 3px;
+}
+.cm-duel [data-part=roster] button:has(.lord-badge) { min-width: 72px; }
+.cm-duel [data-part=talents] form { justify-content: space-between; }
 .cm-duel .duel-hp { color: #db565a; white-space: nowrap; }
 .cm-duel .duel-note { font-size: 12px; margin: 9px auto; text-align: center; color: var(--text-3); overflow-wrap: anywhere; }
 .cm-duel .cm-head { flex-wrap: wrap; gap: 4px; }
@@ -2970,8 +2979,11 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-tools-menu:has([title="群聊牌局"]) { max-height: min(60dvh,420px); overflow-y: auto; }
 @container (max-width: 420px) {
   .cm-duel [data-part=roster] { gap: 3px; padding-inline: 4px; }
-  .cm-duel [data-part=roster] button:not(.cm-ibtn) { font-size: 11px; min-width: 58px; }
+  .cm-duel [data-part=roster] button:not(.cm-ibtn) { font-size: 11px; min-width: 54px; }
   .cm-duel [data-part=rooms] small { display: none; }
+  .cm-duel [data-part=roster] .seat-info { font-size: 10px; }
+  .cm-duel .duel-head { gap: 3px; padding-inline: 4px; font-size: 12px; }
+  .cm-duel .duel-head button:not(.cm-ibtn) { font-size: 11px; padding-inline: 4px; }
 }
 @media (max-height: 680px) {
   .cm-duel :is(.duel-head,.duel-row,[data-part=rooms],[data-part=roster],[data-part=hand],[data-part=targets]) { padding-block: 2px; }
