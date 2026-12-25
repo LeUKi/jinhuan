@@ -3565,3 +3565,9 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel [data-part=hand].many.more-left { -webkit-mask: linear-gradient(90deg, #0004, #000 34px); mask: linear-gradient(90deg, #0004, #000 34px); }
 .cm-duel [data-part=hand].many.more-right { -webkit-mask: linear-gradient(270deg, #0004, #000 34px); mask: linear-gradient(270deg, #0004, #000 34px); }
 .cm-duel [data-part=hand].many.more-left.more-right { -webkit-mask: linear-gradient(90deg, #0004, #000 34px calc(100% - 34px), #0004); mask: linear-gradient(90deg, #0004, #000 34px calc(100% - 34px), #0004); }
+/* 组队：座位上的队名 */
+.cm-duel .room-seat .room-team { min-height: 0; padding: 2px 10px; border: 0; border-radius: 999px; box-shadow: none; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; }
+.cm-duel .room-seat .room-team.team-0, .cm-duel .seat-role.team-0 { background: #a5362b; color: #fff; }
+.cm-duel .room-seat .room-team.team-1, .cm-duel .seat-role.team-1 { background: #2c5fa8; color: #fff; }
+.cm-duel .room-seat .room-team.team-2, .cm-duel .seat-role.team-2 { background: #2f7d4f; color: #fff; }
+.cm-duel .room-seat .room-team.team-3, .cm-duel .seat-role.team-3 { background: #a67a12; color: #fff; }

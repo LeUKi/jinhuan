@@ -2,7 +2,7 @@
 // 牌桌放在内存里：每个改动都让 rev 加一，等在 look() 上的请求随即返回。只支持单进程，和正式站现在的部署一致。
 // 重启时靠随机种子加操作记录把牌局重放到停下的那一步；规则代码变了就作废，不勉强恢复。
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { createDuel, limitOf, playable, seeded } from '../public/chat-duel-rules.js'
+import { createDuel, limitOf, playable, seeded, teamNames } from '../public/chat-duel-rules.js'
 
 const RULES = createHash('sha256').update(createDuel.toString()).digest('hex').slice(0, 16)
 const HOLD_MS = 10000
@@ -19,11 +19,16 @@ const refuse = (message, status = 409) => { throw Object.assign(Error(message), 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 const settle = () => new Promise((done) => setImmediate(done))
 
+// 玩法：身份场、混战、自由组队、三人斗地主。旧的 identity 开关还认。
+const MODES = ['identity', 'melee', 'team', 'landlord']
+export const modeOf = (options) => (MODES.includes(options.mode) ? options.mode : options.identity === false ? 'melee' : 'identity')
 export function duelOptions(raw = {}) {
   const size = Number(raw.size)
+  const mode = modeOf(raw)
   return {
-    identity: raw.identity !== false,
-    size: Number.isInteger(size) && size >= 2 && size <= 8 ? size : 5,
+    mode,
+    identity: mode === 'identity',
+    size: mode === 'landlord' ? 3 : Number.isInteger(size) && size >= 2 && size <= 8 ? size : 5,
     choices: [3, 5, 8].includes(raw.choices) ? raw.choices : 5,
     pace: Object.hasOwn(PACE, raw.pace) ? raw.pace : 'normal',
   }
@@ -84,12 +89,14 @@ export function createDuelHub({ store, speed = 1 }) {
   const seatOf = (table, uid) => table.seats.findIndex((seat) => seat && seat.uid === uid)
   const humans = (table) => table.seats.filter((seat) => seat?.uid != null && !seat.left)
   const seated = (uid) => [...tables.values()].find((table) => table.state !== 'ended' && table.seats.some((seat) => seat?.uid === uid && !seat.left))
-  function newSeat(user, wish = {}) {
-    return { uid: user.id, name: user.name, avatar: user.avatar || '', ready: true, want: cleanWant(wish.want), skin: cleanSkin(wish.skin), missed: 0 }
+  // 新来的先放进红蓝两队里人少的一队，之后各人自己改。
+  const fewer = (table) => Number(table.seats.filter((seat) => seat?.team === 0).length > table.seats.filter((seat) => seat?.team === 1).length)
+  function newSeat(table, user, wish = {}) {
+    return { uid: user.id, name: user.name, avatar: user.avatar || '', ready: true, want: cleanWant(wish.want), skin: cleanSkin(wish.skin), missed: 0, team: fewer(table) }
   }
   const newBot = (table) => {
     const used = new Set(table.seats.map((seat) => seat?.name))
-    return { bot: true, name: botNames.find((name) => !used.has(name)) || '电脑', ready: true }
+    return { bot: true, name: botNames.find((name) => !used.has(name)) || '电脑', ready: true, team: fewer(table) }
   }
   function drop(table) {
     clearTimers(table)
@@ -109,7 +116,7 @@ export function createDuelHub({ store, speed = 1 }) {
       id: randomBytes(16).toString('hex'), gid, host: user.id, state: 'waiting', options, rev: 1, dirty: true, games: 0,
       seats: Array(options.size).fill(null), kicked: new Set(), viewers: new Map(), waiters: new Set(), timers: new Map(), at: Date.now(), alone: 0,
     }
-    table.seats[0] = { ...newSeat(user, raw), ready: true }
+    table.seats[0] = { ...newSeat(table, user, raw), ready: true }
     tables.set(table.id, table)
     here(user.id)
     touch(table, true)
@@ -133,7 +140,7 @@ export function createDuelHub({ store, speed = 1 }) {
     if (free < 0) refuse(from >= 0 ? '那个位置有人了' : '这桌坐满了')
     const old = from < 0 && seated(user.id)
     if (old) { if (old.state === 'playing') refuse('你还有一桌没打完'); leave(old, user.id) }
-    table.seats[free] = from >= 0 ? table.seats[from] : newSeat(user, wish)
+    table.seats[free] = from >= 0 ? table.seats[from] : newSeat(table, user, wish)
     if (from >= 0) table.seats[from] = null
     if (table.host === user.id) table.seats[free].ready = true
     changed(table)
@@ -166,8 +173,11 @@ export function createDuelHub({ store, speed = 1 }) {
     if (table.seats.includes(null)) refuse('还有空位，等人坐满或者补上电脑')
     const slow = table.seats.find((seat) => !seat.bot && !seat.ready)
     if (slow) refuse('等 ' + slow.name + ' 准备好')
-    // 入座顺序随机换一遍，免得总是同一家坐你上手。
-    for (let i = table.seats.length - 1; i > 0; i--) { const j = randomInt(i + 1); [table.seats[i], table.seats[j]] = [table.seats[j], table.seats[i]] }
+    const mode = modeOf(table.options)
+    if (mode === 'team' && new Set(table.seats.map((seat) => seat.team)).size < 2) refuse('大家都在一队，至少要分成两队')
+    // 组队时座位是大家商量好的，只随机谁先手；其余玩法把入座顺序随机换一遍，免得总是同一家坐你上手。
+    if (mode === 'team') table.seats.push(...table.seats.splice(0, randomInt(table.seats.length)))
+    else for (let i = table.seats.length - 1; i > 0; i--) { const j = randomInt(i + 1); [table.seats[i], table.seats[j]] = [table.seats[j], table.seats[i]] }
     for (const seat of table.seats) Object.assign(seat, { missed: 0, left: false, away: false, idle: false })
     Object.assign(table, { state: 'playing', match: randomBytes(8).toString('hex'), seed: randomInt(2 ** 32), inputs: [], live: true, saved: null, games: table.games + 1, started: Date.now() })
     deal(table)
@@ -178,10 +188,10 @@ export function createDuelHub({ store, speed = 1 }) {
     clearTimers(table)
     table.epoch = randomBytes(4).toString('hex')
     const duel = createDuel({
-      identity: table.options.identity, choices: table.options.choices, random: seeded(table.seed),
+      identity: modeOf(table.options) === 'identity', mode: { team: 'team', landlord: 'landlord' }[modeOf(table.options)] || '', choices: table.options.choices, random: seeded(table.seed),
       // 数一数停顿了几回，重放时靠它把每个操作放回原来的时刻。
       sleep: (ms) => sleep(ms).then(() => { table.naps++ }),
-      seats: table.seats.map(({ name, bot, want, skin }) => ({ name, human: !bot, want, skin })),
+      seats: table.seats.map(({ name, bot, want, skin, team }) => ({ name, human: !bot, want, skin, team })),
       onChange: () => { if (table.duel === duel && !table.gone) { if (table.live) clock(table); touch(table) } },
     })
     table.duel = duel
@@ -295,7 +305,7 @@ export function createDuelHub({ store, speed = 1 }) {
       table.duel = null
       table.broken = ''
       table.state = 'waiting'
-      table.seats = table.seats.map((seat) => (seat.bot ? { bot: true, name: seat.name, ready: true } : seat.left || !online(seat.uid) && seat.uid !== uid ? null : { ...seat, ready: false, missed: 0, idle: false, away: false }))
+      table.seats = table.seats.map((seat) => (seat.bot ? { bot: true, name: seat.name, ready: true, team: seat.team } : seat.left || !online(seat.uid) && seat.uid !== uid ? null : { ...seat, ready: false, missed: 0, idle: false, away: false }))
       passHost(table)
       if (table.gone) return
     }
@@ -310,7 +320,7 @@ export function createDuelHub({ store, speed = 1 }) {
       id: table.id, state: table.state, options: table.options, round: table.duel?.room.round || 0,
       host: table.seats.find((seat) => seat?.uid === table.host)?.name || '',
       seat: seatOf(table, uid), left: table.seats[seatOf(table, uid)]?.left, watching: watching(table),
-      seats: table.seats.map((seat, i) => seat && { name: seat.name, avatar: seat.avatar, bot: seat.bot, role: table.duel?.room.phase === 'play' ? table.duel.room.players[i].role : '', skin: seat.skin, dead: table.duel?.room.players[i].dead }),
+      seats: table.seats.map((seat, i) => seat && { name: seat.name, avatar: seat.avatar, bot: seat.bot, team: seat.team, role: table.duel?.room.phase === 'play' ? table.duel.room.players[i].role : '', skin: seat.skin, dead: table.duel?.room.players[i].dead }),
     }))
   }
   function watching(table) {
@@ -323,7 +333,7 @@ export function createDuelHub({ store, speed = 1 }) {
     const out = {
       id: table.id, rev: table.rev, state: table.state, options: table.options, seat, kicked: table.kicked.has(uid) || undefined, broken: table.broken || undefined, watching: watching(table),
       host: table.seats.findIndex((s) => s?.uid === table.host), games: table.games,
-      seats: table.seats.map((s) => s && { name: s.name, avatar: s.avatar, bot: s.bot, ready: s.ready, want: s.want, skin: s.skin, online: s.bot || online(s.uid), away: s.away || s.left, idle: s.idle }),
+      seats: table.seats.map((s) => s && { name: s.name, avatar: s.avatar, bot: s.bot, team: s.team, ready: s.ready, want: s.want, skin: s.skin, online: s.bot || online(s.uid), away: s.away || s.left, idle: s.idle }),
     }
     if (!table.duel) return out
     out.epoch = table.epoch
@@ -384,6 +394,17 @@ export function createDuelHub({ store, speed = 1 }) {
       case 'leave': mine(); leave(table, user.id); break
       case 'ready': mine(); waiting(); seat.ready = table.host === user.id || Boolean(body.on); changed(table); break
       case 'want': mine(); waiting(); seat.want = cleanWant(body.want); seat.skin = cleanSkin(body.skin); changed(table); break
+      case 'team': {
+        // 自己换队；电脑的队由房主定。
+        waiting()
+        const at = body.seat === undefined ? i : body.seat
+        const who = table.seats[at]
+        if (!who || !(at === i || (who.bot && table.host === user.id))) refuse('只能改自己的队，电脑的队由房主定', 403)
+        if (!Number.isInteger(body.team) || body.team < 0 || body.team >= teamNames.length) refuse('没有这一队', 400)
+        who.team = body.team
+        changed(table)
+        break
+      }
       case 'skin':
         mine()
         seat.skin = cleanSkin(body.skin)
@@ -416,7 +437,9 @@ export function createDuelHub({ store, speed = 1 }) {
       }
       case 'options': {
         host(); waiting()
-        const options = duelOptions({ ...table.options, ...body.options })
+        const asked = body.options && typeof body.options === 'object' ? { ...body.options } : {}
+        if (asked.mode === undefined && typeof asked.identity === 'boolean') asked.mode = asked.identity ? 'identity' : 'melee'
+        const options = duelOptions({ ...table.options, ...asked })
         const people = table.seats.filter((s) => s && !s.bot)
         if (options.size < people.length) refuse('已经坐了 ' + people.length + ' 个人')
         // 人数变少时先撤电脑，再把后面的人往前挪。
@@ -526,7 +549,7 @@ export function createDuelHub({ store, speed = 1 }) {
   return { ready, open, lobbyLook, look, command, stop, tables, sweep }
 }
 
-export const duelMode = ({ identity, size }) => size + ' 人' + (identity ? '身份场' : '混战')
+export const duelMode = (options) => (modeOf(options) === 'landlord' ? '三人斗地主' : options.size + ' 人' + { identity: '身份场', melee: '混战', team: '组队' }[modeOf(options)])
 
 export function createDuelStore(db) {
   const now = () => Math.floor(Date.now() / 1000)

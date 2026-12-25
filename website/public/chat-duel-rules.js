@@ -174,6 +174,9 @@ export const packs = [...new Set(atlas.map((info) => info.pack))]
 export const playable = atlas
 // 不印在武将牌上、打着打着才得到的技能。
 export const gained = [
+  // 斗地主里地主多出的两个技能，不会被别的技能夺走。
+  { name: '飞扬', fixed: true, info: '判定阶段开始时，若你的判定区有牌，则你可以弃置两张牌，然后弃置你判定区的所有牌。' },
+  { name: '跋扈', fixed: true, info: '锁定技，准备阶段开始时，你摸一张牌。出牌阶段，你可以多使用一张【杀】。' },
   { name: '急袭', info: '你可以将一张“田”当【顺手牵羊】使用。' },
   { name: '缠怨', info: '锁定技。你不能质疑「蛊惑」。当你的体力值为1时，你的其他技能失效。' },
   // 觉醒后得到的是这三个技能的界限突破版，和原版写法不同，单独列出来。
@@ -206,11 +209,16 @@ export const identities = {
   7: ['主公', '忠臣', '忠臣', '反贼', '反贼', '反贼', '内奸'],
   8: ['主公', '忠臣', '忠臣', '反贼', '反贼', '反贼', '反贼', '内奸'],
 }
+// 组队时能选的队伍。怎么分由玩家自己商量，两边人数不用一样。
+export const teamNames = ['红队', '蓝队', '绿队', '黄队']
 export const goals = {
   主公: '消灭所有反贼和内奸',
   忠臣: '保护主公，消灭反贼和内奸',
   反贼: '击败主公',
   内奸: '先清掉其他人，最后击败主公',
+  地主: '击败两个农民',
+  农民: '和另一个农民联手击败地主',
+  ...Object.fromEntries(teamNames.map((name) => [name, '和队友一起打到场上只剩自己这一队'])),
 }
 // 每一步给真人多少秒。
 export const limits = { hero: 45, play: 45, respond: 18, quiet: 9, other: 25 }
@@ -231,11 +239,15 @@ export function face(card) {
   return suits[card.suit] + ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[card.rank] || card.rank)
 }
 
-// seats：[{ name, human, role, want, skin }]，role 不填就在开局时选将，want 一定会出现在他的候选里。
+// seats：[{ name, human, role, want, skin, team }]，role 不填就在开局时选将，want 一定会出现在他的候选里。
+// mode：'team' 按 seats 里的 team 分队，打到只剩一队；'landlord' 是三人斗地主。两种玩法里身份都公开。
 // 不传 seats 时只提供规则查询，界面用它判断哪些牌能用、能打谁。
-export function createDuel({ seats = [], identity = false, roles = [], choices = 5, random = Math.random, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), onChange = () => {} } = {}) {
+export function createDuel({ seats = [], identity = false, mode = '', roles = [], choices = 5, random = Math.random, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), onChange = () => {} } = {}) {
+  if (mode === 'landlord' && seats.length !== 3) throw Error('斗地主要三个人')
+  if (mode) identity = false
   let room = {
     identity,
+    mode,
     players: [],
     pile: [],
     discard: [],
@@ -350,7 +362,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
   function steered(player) {
     return player.human && !player.auto
   }
-  function createPlayer({ name, role, human = false, want = '', skin = '' }, playerid) {
+  function createPlayer({ name, role, human = false, want = '', skin = '', team = 0 }, playerid) {
     const player = {
       name,
       role: '',
@@ -369,7 +381,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       hp: 0,
       maxHp: 0,
       skills: [],
-      identity: '',
+      identity: mode === 'team' ? teamNames[team] || teamNames[0] : '',
       dead: false,
       dying: false,
       facedown: false,
@@ -410,7 +422,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     player.role = role
     player.sex = info.sex === '女' ? 'female' : 'male'
     player.group = info.group
-    player.hp = player.maxHp = info.hp + Number(player.identity === '主公' && room.players.length > 4)
+    player.hp = player.maxHp = info.hp + Number((player.identity === '主公' && room.players.length > 4) || player.identity === '地主')
     player.skills = info.skills.slice()
   }
   function alive() {
@@ -562,7 +574,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
   }
   function shaLimit(player) {
     if (player.weapon?.name === 'zhuge' || has(player, '咆哮')) return Infinity
-    return 1 + (player.tianyi === 'win' ? 1 : 0) + (player.qimou || 0)
+    return 1 + (player.tianyi === 'win' ? 1 : 0) + (player.qimou || 0) + Number(has(player, '跋扈'))
   }
   function legal(player, play) {
     if (player.dead || room.ended) return false
@@ -1136,7 +1148,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     if (source && source !== victim && !source.dead) {
       banter(source, 'kill', 0.8)
       if (has(victim, '断肠')) {
-        source.skills = []
+        source.skills = source.skills.filter((skill) => skill.fixed)
         room.discard.push(...source.wounds.splice(0))
         cast(victim, '断肠', '，' + source.name + ' 失去所有技能')
       }
@@ -1162,6 +1174,25 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
   }
   async function settle(dead, killer) {
     if (room.ended) return
+    if (room.mode) {
+      // 组队和斗地主：场上只剩一队就结束，这一队离场的人也算赢。
+      const left = alive()
+      const side = left[0]?.identity
+      if (left.every((p) => p.identity === side)) return end(room.players.filter((p) => p.identity === side), side ? side + '获胜' : '无人生还')
+      const mate = room.mode === 'landlord' && dead.identity === '农民' && left.find((p) => p.identity === '农民')
+      if (mate) {
+        // 一个农民离场，另一个选摸两张牌或回复 1 点体力。
+        const heal = mate.isDamaged() && (await chooseOption(mate, {
+          label: dead.name + ' 离场了 · 摸两张牌，还是回复 1 点体力？', options: [['draw', '摸两张牌'], ['heal', '回复 1 点体力']], skip: null,
+          ai: () => (mate.hp <= 2 ? 'heal' : 'draw'),
+        })) === 'heal'
+        if (room.ended || mate.dead) return
+        if (heal) await recover(mate)
+        else mate.draw(2)
+        note(mate.name + ' 的同伴离场，' + (heal ? '回复 1 点体力' : '摸两张牌'))
+      }
+      return
+    }
     if (!room.identity) {
       // 混战打到剩一个人。单机时自己离场就结束。
       const left = alive()
@@ -2338,6 +2369,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
   // 大于 0 表示想打，小于 0 表示想保。除自己以外，只用主公、已离场者的身份和公开行为判断。
   function hostility(player, target) {
     if (player === target) return -3
+    if (room.mode) return player.identity === target.identity ? -3 : 3
     if (!room.identity) return 1
     const lord = target.identity === '主公'
     const stance = room.stance[target.playerid] || 0
@@ -2462,7 +2494,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       const role = await ask(player, { kind: 'hero', label: '选一名武将', choices: names_, skip: null }, () => best)
       become(player, role)
       if (!player.human) player.skin = ''
-      note(player.name + (player.identity === '主公' ? ' 选了主公武将 ' + role : ' 选好了武将'))
+      note(player.name + (player.identity === '主公' ? ' 选了主公武将 ' + role : player.identity === '地主' ? ' 选了地主武将 ' + role : ' 选好了武将'))
       flush()
     }
     const take = (list) => list.map((name) => pool.splice(pool.indexOf(name), 1)[0])
@@ -2470,11 +2502,13 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     const wishes = new Map()
     for (const p of shuffle(room.players.slice()).sort((a, b) => Number(b.identity === '主公') - Number(a.identity === '主公')))
       if (!p.role && pool.includes(p.want)) wishes.set(p, take([p.want]))
-    const lord = room.players.find((p) => p.identity === '主公')
+    const lord = room.players.find((p) => p.identity === '主公' || p.identity === '地主')
     if (lord && !lord.role) {
       const wish = wishes.get(lord) || []
-      const kings = pool.filter((name) => heroByName(name).lord).slice(0, Math.max(1, choices > 5 ? 3 : 2))
-      const more = pool.filter((name) => !kings.includes(name)).slice(0, Math.max(0, choices - kings.length - wish.length))
+      // 地主没有主公武将的优待，改成多看三张候选。
+      const landlord = lord.identity === '地主'
+      const kings = landlord ? [] : pool.filter((name) => heroByName(name).lord).slice(0, Math.max(1, choices > 5 ? 3 : 2))
+      const more = pool.filter((name) => !kings.includes(name)).slice(0, Math.max(0, choices + (landlord ? 3 : 0) - kings.length - wish.length))
       await offer(lord, [...wish, ...take([...kings, ...more])])
     }
     const rest = room.players.filter((p) => !p.role)
@@ -2502,7 +2536,21 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       room.turn = room.next = lord.playerid
       if (lord.role) become(lord, lord.role)
     }
+    if (mode === 'landlord') {
+      // 单机可以点名当地主或农民。
+      const want = roles.indexOf('地主')
+      const lord = room.players[want >= 0 ? want : roles[0] === '农民' ? 1 + Math.floor(random() * 2) : Math.floor(random() * 3)]
+      for (const p of room.players) {
+        p.identity = p === lord ? '地主' : '农民'
+        whisper(p, '你是' + p.identity + ' · ' + goals[p.identity])
+      }
+      note('地主是 ' + lord.name + '，由地主先手')
+      room.turn = room.next = lord.playerid
+      if (lord.role) become(lord, lord.role)
+    }
+    if (mode === 'team') note(teamNames.map((name) => [name, room.players.filter((p) => p.identity === name)]).filter(([, list]) => list.length).map(([name, list]) => name + '：' + list.map((p) => p.name).join('、')).join('，'))
     await pickHeroes()
+    for (const p of room.players) if (p.identity === '地主') for (const name of ['飞扬', '跋扈']) grant(p, name)
     note(room.players.map((p) => p.name + '·' + p.role).join('，'))
     room.phase = 'play'
     room.pile = shuffle(deck.map(([suit, rank, name], i) => ({ suit, rank, name, no: i + 1 })))
@@ -2583,6 +2631,10 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     await morph(player, 'in')
     await awaken(player)
     if (stopped(player)) return 'over'
+    if (has(player, '跋扈')) {
+      cast(player, '跋扈', '，摸一张牌')
+      player.draw(1)
+    }
     if (has(player, '洛神')) {
       const black = (c) => color(c) === 'black'
       while (!stopped(player) && (await willing(player, '洛神', '判定，黑色归你，还可以再来'))) {
@@ -2599,7 +2651,22 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
       rush = await dash(player, '神速 · 跳过判定和摸牌，视为对谁出一张【杀】？', () => player.judge.length > 0)
     if (stopped(player)) return 'over'
     if (rush) skip.draw = true
-    else if (!(player.judge.length && (await dodgePhase(player, '判定')))) skip = await judgment(player)
+    else if (!(player.judge.length && (await dodgePhase(player, '判定')))) {
+      if (has(player, '飞扬') && player.judge.length) {
+        const cards = ownOf(player)
+        const paid = await chooseCards(player, {
+          label: '飞扬 · 弃两张牌，把判定区的牌全部弃掉？', cards, min: 2, verb: '弃置',
+          ai: () => (cards.length > 2 && player.judge.some((c) => kindOf(c) !== 'shandian') ? cheapest(cards, 2) : []),
+        })
+        if (paid.length === 2) {
+          cast(player, '飞扬', '，弃掉判定区的 ' + player.judge.length + ' 张牌')
+          await shed(player, paid)
+          await shed(player, player.judge.slice())
+        }
+      }
+      if (stopped(player)) return 'over'
+      skip = await judgment(player)
+    }
     if (stopped(player)) return 'over'
     if (skip.draw) {
       note(player.name + ' 跳过摸牌')
@@ -2988,7 +3055,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     const open = room.ended
     const players = room.players.map((p, i) => {
       const mine = i === seat
-      const known = mine || p.identity === '主公' || p.dead || open
+      const known = mine || p.identity === '主公' || p.dead || open || room.mode
       // 选将时只看得到自己和主公选了谁，等大家都选好再一起亮。
       const hero = p.role && (room.phase !== 'hero' || known)
       const out = {
@@ -3013,7 +3080,7 @@ export function createDuel({ seats = [], identity = false, roles = [], choices =
     // 同时询问无懈时不说在等谁，免得暴露谁手里有。
     const waiting = room.players.filter((p) => p.pending && !p.pending.quiet).map((p) => p.playerid)
     return {
-      seq: room.seq, phase: room.phase, identity: room.identity, round: room.round, turn: room.turn, playPhase: room.playPhase,
+      seq: room.seq, phase: room.phase, identity: room.identity, mode: room.mode, round: room.round, turn: room.turn, playPhase: room.playPhase,
       ended: room.ended, result: room.result, pile: room.pile.length, discard: room.discard.length,
       action: room.action && { from: room.action.from?.playerid ?? null, targets: ids(room.action.targets) },
       table: room.table.map(({ id, card, by, to, verdict, reply }) => ({ id, card: wireCard(card), by: by.playerid, to: ids(to), verdict, reply })),
