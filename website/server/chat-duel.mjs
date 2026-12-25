@@ -228,6 +228,7 @@ export function createDuelHub({ store, speed = 1 }) {
     else if (input.k === 'expire') duel.expire(player)
     else if (input.k === 'auto') duel.setAuto(player, input.on)
     else if (input.k === 'quit') duel.quit(player)
+    else if (input.k === 'ask') duel.setWary(player, input.on)
     else if (input.k === 'skin') duel.dress(player, input.skin)
   }
   function feed(table, input) {
@@ -378,6 +379,11 @@ export function createDuelHub({ store, speed = 1 }) {
         seat.skin = cleanSkin(body.skin)
         if (table.state === 'playing') feed(table, { k: 'skin', p: i, skin: seat.skin })
         changed(table)
+        break
+      case 'ask':
+        mine()
+        if (table.state !== 'playing') refuse('这局已经结束')
+        feed(table, { k: 'ask', p: i, on: Boolean(body.on) })
         break
       case 'bot':
         host(); waiting()

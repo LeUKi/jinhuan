@@ -37,6 +37,8 @@ function guest(hub, gid, id, user, { until = () => false } = {}) {
       const p = g.pending
       if (!p) continue
       const act = (move) => { try { hub.command(gid, id, user, { do: 'act', move: { id: p.id, ...move } }); return true } catch (error) { if (error.status !== 409) throw error; me.refused++; return false } }
+      // 单号座位关掉自动发动，每个能选的技能都要自己答。
+      if (g.phase === 'play' && f.seat % 2 && !g.players[f.seat].wary) hub.command(gid, id, user, { do: 'ask', on: true })
       if (p.kind === 'play') {
         let done = false
         for (let n = 0; n < 6 && !done; n++) { const card = pick(g.players[f.seat].hand || [{}]); done = act({ card: card.no, name: card.name, target: pick(g.players.map((_, i) => i)) }) }

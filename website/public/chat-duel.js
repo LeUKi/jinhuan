@@ -235,7 +235,7 @@ export function createDuelPanel({
   let room = null
   // ---- 牌桌镜像：把领到的局面还原成规则能查的样子，界面就能直接问「这张牌能打谁」。
   const probe = createDuel()
-  const { uses, legal, canTarget, canSkill, skills, handOf, ownOf, zoneOf, distanceTo, shaLimit, forms } = probe
+  const { uses, legal, canTarget, canSkill, skills, handOf, usable, zoneOf, distanceTo, shaLimit, forms } = probe
   const kindOf = (card) => card.viewedAs || card.name
   const isSha = (card) => shaNames.includes(card.name)
   const isTrick = (card) => tricks.includes(card.name) || delayed.includes(card.name)
@@ -272,7 +272,7 @@ export function createDuelPanel({
       if (i === room.seat) hand.sort((a, b) => (p.hand.indexOf(a) + 1 || 999) - (p.hand.indexOf(b) + 1 || 999))
       Object.assign(p, {
         name: data.name, role: data.role || '', skin: data.skin || '', sex: data.sex || 'male', group: data.group || '', identity: data.identity || '',
-        hp: data.hp || 0, maxHp: data.maxHp || 0, human: !!data.human, chosen: !!data.chosen, auto: !!data.auto, quitting: !!data.quitting,
+        hp: data.hp || 0, maxHp: data.maxHp || 0, human: !!data.human, chosen: !!data.chosen, auto: !!data.auto, wary: !!data.wary, quitting: !!data.quitting,
         skills: (data.skills || []).map((name) => skillInfo.get(name)),
         hand, cargo: pile(data.cargo), judge: pile(data.judge), fields: pile(data.fields), wounds: pile(data.wounds),
         masks: typeof data.masks === 'number' ? Array(data.masks).fill('') : data.masks || [], morph: data.morph || null,
@@ -284,6 +284,7 @@ export function createDuelPanel({
     const at = (i) => room.players[i]
     const { seq, phase, identity, round, turn, playPhase, ended, result } = game
     Object.assign(room, { phase, identity, round, turn, playPhase, ended, result })
+    syncAsk()
     room.pile.length = game.pile
     room.discard.length = game.discard
     room.action = game.action && { from: at(game.action.from), targets: game.action.targets.map(at) }
@@ -431,6 +432,15 @@ export function createDuelPanel({
       warn(error.message)
     }
   }
+  // 稳赚的技能默认自动发动。关掉后每次先问，记在这台设备上，每局开打时告诉规则。
+  const askFirst = () => Boolean(recall('duel-ask', {}).on)
+  function syncAsk() {
+    const me_ = hero()
+    const on = askFirst()
+    if (!me_ || room.phase !== 'play' || room.ended || me_.dead || me_.wary === on || room.asked === on) return
+    room.asked = on
+    void room.link.ask(on)
+  }
   // ---- 单机：规则就在本页跑，规则和联机是同一份。
   let solo = null
   const quick = { get on() { try { return localStorage.getItem('duel-quick') === '1' } catch { return false } }, set on(v) { try { localStorage.setItem('duel-quick', v ? '1' : '0') } catch {} } }
@@ -457,6 +467,7 @@ export function createDuelPanel({
       say: (text) => duel.heckle(0, text),
       quit: () => duel.quit(duel.room.players[0]),
       auto: (on) => duel.setAuto(duel.room.players[0], on),
+      ask: async (on) => duel.setWary(duel.room.players[0], on),
       stop: () => duel.inner.stop(),
       show() {
         room = table
@@ -565,6 +576,7 @@ export function createDuelPanel({
       quit: () => command(id, { do: 'quit' }),
       auto: (on) => command(id, { do: 'auto', on }).catch((error) => toast(error.message, 'err')),
       dress: (skin) => command(id, { do: 'skin', skin }).catch(() => {}),
+      ask: (on) => command(id, { do: 'ask', on }).catch(() => {}),
       show() {
         view = net?.frame?.game ? 'table' : 'seat'
         refresh()
@@ -970,6 +982,12 @@ export function createDuelPanel({
       add(me_.auto ? '自己来，不要托管' : '托管，让电脑替我打', () => link.auto(!me_.auto))
       add('投降', () => confirmBox('投降后你会在这个回合结束时离场，算输。' + (me_.identity === '主公' ? '你是主公，离场后这局直接结束。' : ''), '投降', () => attempt(async () => link.quit())))
     }
+    if (me_)
+      add(askFirst() ? '奸雄、英姿这类技能：每次先问我，点一下改成自动' : '奸雄、英姿这类技能：自动发动，点一下改成每次先问我', () => {
+        store('duel-ask', { on: !askFirst() })
+        syncAsk()
+        toast(askFirst() ? '之后这类技能发动前都会先问你' : '之后这类技能会自动发动')
+      })
     if (link?.kind === 'solo') {
       add('电脑出牌：' + (quick.on ? '快' : '正常') + '，点一下切换', () => (quick.on = !quick.on))
       add('重新开一桌', () => setupRoom(link.setup))
@@ -2247,7 +2265,7 @@ export function createDuelPanel({
     const { pending } = room
     const held = handOf(player)
     if (pending?.kind === 'cards') {
-      const own = [...ownOf(player), ...player.fields]
+      const own = [...usable(player), ...player.fields]
       if (pending.choices.length && !pending.choices.some((c) => own.includes(c))) return pending.choices
       return [...held, ...pending.choices.filter((c) => !held.includes(c))]
     }
