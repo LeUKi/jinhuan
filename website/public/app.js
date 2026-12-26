@@ -79,6 +79,7 @@ import { normalizeAnimationFile } from '/animation-loop.js?v=472f7fbf'
 import {avatarImage,refreshAvatar} from '/avatar-view.js?v=472f7fbf'
 import { stickerPreviews } from '/sticker-preview.js?v=472f7fbf'
 import { createEmojiUsage, readTabOrder, saveTabOrder, orderTabs } from '/emoji-usage.js?v=472f7fbf'
+import { RANDOM_KINDS, cleanDecoRandom, dailyRollDue, ownedForRandom, randomDay, rollDeco } from '/deco-random.js?v=472f7fbf'
 import { onRemoval, windowContent, wakeWindowContent, observeResourceDocument } from '/resource-memory.js?v=472f7fbf'
 import {focusChatBottom,focusChatMessage,focusChatRow,captureChatScroll} from '/chat-scroll-anchor.js?v=472f7fbf'
 import {refreshMessageReference} from '/message-reference.js?v=472f7fbf'
@@ -2297,7 +2298,7 @@ function decoEditor(initialTrial=null, initialCategory, initialCommunitySkin) {
   const preview = h('div', { class: 'deco-preview' })
   const snapshot=value=>JSON.stringify(Object.fromEntries(Object.entries({...value,t:(value.t||'').trim()}).filter(([,v])=>v!==undefined).sort(([a],[b])=>a.localeCompare(b))))
   let savedSnapshot=snapshot(d),saveBusy=false,syncSaved=()=>{}
-  let refreshGuess=()=>{},refreshDisplay=()=>{}
+  let refreshGuess=()=>{},refreshDisplay=()=>{},refreshRandom=()=>{}
   const draw = () => {
     refreshGuess();refreshDisplay();syncSaved()
     const bn = d.bd ? S.me.badges?.find((x) => x.id === d.bd)?.n || 1 : undefined
@@ -2361,6 +2362,7 @@ function decoEditor(initialTrial=null, initialCategory, initialCommunitySkin) {
     drawOwned();drawOfficial();drawReward();draw()
   }
   const drawOwned=()=>{
+    refreshRandom()
     if(!ownedItems){ownedBox.replaceChildren(h('span',{class:'muted'},ownedError||'正在读取已拥有的套装…'),ownedError&&h('button',{class:'btn btn-ghost sm',type:'button',onclick:loadOwned},'重试'));return}
     ownedBox.replaceChildren(...nodes(h('button',{class:'btn btn-ghost sm',type:'button','data-owned-raffle':'','aria-pressed':String(!d.ft&&!d.pt&&!d.gr),onclick:()=>{delete d.gr; delete d.ft;delete d.fn;delete d.fl;delete d.fp;delete d.fxp;delete d.pt;drawOwned();draw()}},'不佩戴套装'),
       ...(personalItems.some(x=>isOwner52Suit(x.id))?['SSR','normal']:['normal','SSR']).map(rarity=>{
@@ -2453,6 +2455,7 @@ function decoEditor(initialTrial=null, initialCategory, initialCommunitySkin) {
   const canWear=(x,kind)=>!!x.components?.[kind]&&(kind!=='bubble'||allCosmetics||communityOwned.has(x.id))
   const setCommunity=next=>{if(next.bubble){delete d.bb;curatedBubbleSelect.value=''}if(next.badge&&d.badge_mode==='none')d.badge_mode='set';if(Object.keys(next).length)d.community=next;else delete d.community;draw();drawCommunity(communityEntries)}
   const drawCommunity=entries=>{communityEntries=entries
+    refreshRandom()
     const cur=d.community||{}
     const suites=entries.filter(x=>!x.archived||Object.values(cur).includes(x.id)).map(x=>{
       const parts=COMMUNITY_PARTS.filter(([k])=>x.components?.[k]),wearable=parts.filter(([k])=>canWear(x,k)),worn=wearable.length>0&&wearable.every(([k])=>cur[k]===x.id)
@@ -2490,6 +2493,63 @@ function decoEditor(initialTrial=null, initialCategory, initialCommunitySkin) {
   }
   const getCommunity=()=>Promise.all([loadCommunitySkins(true),api('/community-bubbles/owned')]).then(([entries,rights])=>{communityOwned=new Set(rights.owned||[]);drawCommunity([...entries.filter(x=>x.id!=='aurora-preset'),{id:'aurora-preset',name:'极光流转',author:'qwddkxs',components:{title:true,badge:true,reply:true}}])}).catch(()=>{communityState.textContent='读取失败，请稍后重试。';communityPicker.replaceChildren(h('button',{type:'button',class:'btn btn-ghost sm',onclick:getCommunity},'重新读取'))})
   void getCommunity()
+  // 随机装扮：选哪几类参与、每类里哪些进随机池。设置存在自己的账号上；换装仍走「保存装扮」那条接口，由服务端校验是否拥有
+  const rnd={daily:S.me.deco_random?.daily===true,day:S.me.deco_random?.day,kinds:Object.fromEntries(Object.entries(S.me.deco_random?.kinds||{}).map(([k,v])=>[k,[...v]]))}
+  const randomBox=h('div',{class:'deco-random'}),randomState=h('span',{class:'muted sm',role:'status'})
+  let randomBusy=false,randomSaved=JSON.stringify(cleanDecoRandom(rnd))
+  const randomOwned=()=>ownedForRandom({raffle:ownedItems||[],personal:personalItems,
+    official:(allCosmetics?S.officialTitles||[]:S.me.official_titles||[]).map(o=>officialById(o.id)).filter(Boolean),unlocks:S.me.unlocks||[],
+    badges:(allCosmetics?Object.keys(BADGES).map(id=>({id,n:1})):S.me.badges||[]).filter(b=>BADGES[b.id]).map(b=>({...b,name:BADGES[b.id].name})),
+    skins:communityEntries,bubbles:[...communityOwned],all:allCosmetics})
+  const randomConfig=()=>cleanDecoRandom(rnd)||{}
+  const drawRandom=()=>{
+    const owned=randomOwned(),ready=!!ownedItems
+    const rows=RANDOM_KINDS.map(([kind,label])=>{
+      const items=owned[kind]||[],on=Array.isArray(rnd.kinds[kind]),chosen=on?rnd.kinds[kind]:[]
+      const picked=item=>on&&(!chosen.length||chosen.includes(item.key))
+      const toggle=item=>{
+        let next=(chosen.length?chosen:items.map(x=>x.key)).filter(key=>items.some(x=>x.key===key))
+        next=next.includes(item.key)?next.filter(key=>key!==item.key):[...next,item.key]
+        if(!next.length)delete rnd.kinds[kind];else rnd.kinds[kind]=next.length===items.length?[]:next
+        drawRandom()
+      }
+      return h('fieldset',{class:'deco-random-kind'+(on?' on':''),'data-random-kind':kind},
+        h('legend',null,h('label',null,h('input',{type:'checkbox',checked:on,disabled:!items.length,'aria-label':label+'参与随机',onchange:e=>{if(e.target.checked)rnd.kinds[kind]=[];else delete rnd.kinds[kind];drawRandom()}}),
+          h('span',null,label),h('small',{class:'muted'},!items.length?(ready?'还没有可用的':'读取中…'):on?`${items.filter(picked).length} / ${items.length} 件参与`:`${items.length} 件可选`))),
+        on&&h('div',{class:'deco-random-pool'},items.map(item=>h('button',{type:'button',class:'chip'+(picked(item)?' on':''),'aria-pressed':String(picked(item)),'data-random-item':item.key,onclick:()=>toggle(item)},item.name||item.key))))
+    })
+    const dirty=JSON.stringify(randomConfig())!==randomSaved,any=Object.keys(rnd.kinds).length>0
+    randomState.textContent=randomBusy?'正在保存…':dirty?'随机设置有未保存的修改':rnd.daily&&any?'已开启：每天第一次打开站点时自动换一次':''
+    randomBox.replaceChildren(
+      h('p',{class:'muted sm'},'勾选参与随机的分类，再点掉不想抽到的装扮。只会在你已经拥有的装扮里抽，没勾选的分类保持不变。'),
+      ...rows,
+      h('label',{class:'deco-random-daily'},h('input',{type:'checkbox',checked:rnd.daily,onchange:e=>{rnd.daily=e.target.checked;drawRandom()}}),h('span',null,'每天自动换一次'),h('small',{class:'muted'},'按北京时间，每天第一次打开站点时换')),
+      h('div',{class:'row deco-random-actions'},
+        h('button',{type:'button',class:'btn btn-primary sm','data-random-roll':'',disabled:randomBusy||!any||!ready,onclick:()=>rollNow()},icon('sparkle','i tiny'),'随机一次'),
+        h('button',{type:'button',class:'btn btn-ghost sm','data-random-save':'',disabled:randomBusy||!dirty,onclick:()=>saveRandom()},'保存随机设置'),randomState))
+  }
+  const sendRandom=async body=>{
+    if(randomBusy||saveBusy)return null
+    randomBusy=saveBusy=true;syncSaved();drawRandom()
+    try{
+      const r=await api('/me/profile',{method:'PATCH',body})
+      S.me.deco=r.deco;S.me.deco_random=r.deco_random;USERS.delete(S.me.username)
+      rnd.day=r.deco_random?.day;randomSaved=JSON.stringify(randomConfig())
+      return r
+    }catch(e){toast(e.message,'err');return null}
+    finally{randomBusy=saveBusy=false;syncSaved();drawRandom()}
+  }
+  // 存设置时记上今天：刚开启「每天自动换」不会马上再换一次，从明天开始
+  const saveRandom=async()=>{if(await sendRandom({deco_random:{...randomConfig(),day:randomDay()}}))toast('随机设置已保存','ok')}
+  const rollNow=async()=>{
+    const {deco,changed}=rollDeco({...d,t:(d.t||'').trim()},randomConfig(),randomOwned())
+    if(!changed.length)return toast('没有可换的：参与随机的分类里只有正在戴的这一件')
+    if(!await sendRandom({deco,deco_random:{...randomConfig(),day:randomDay()}}))return
+    toast('已换上：'+RANDOM_KINDS.filter(([k])=>changed.includes(k)).map(([,l])=>l).join('、'),'ok')
+    meSettings('deco',null,'random')
+  }
+  refreshRandom=drawRandom
+  drawRandom()
   const categories=settingsSections({h,label:'装扮分类',initial:initialCategory,sections:[
     {id:'outfits',label:'我的套装',keywords:'已拥有 收藏 普通 SSR 官方 邀请 佩戴 摘下',nodes:[
       field(allCosmetics?'全部可用套装':'已拥有的套装',ownedBox,allCosmetics?'站长可自由使用当前启用的套装，不增加获奖记录。选择后点击保存。':'中奖只增加收藏，不自动换装。选择后点击保存；重复获得的等级永久保留。'),displayControl,gunControl,
@@ -2510,6 +2570,7 @@ function decoEditor(initialTrial=null, initialCategory, initialCommunitySkin) {
     ]},
 
     {id:'community',label:'社区装扮',keywords:'投稿 作者 气泡 称号 徽章 回应',nodes:[field('精选气泡',curatedBubbleSelect),communityState,communityPicker,h('button',{class:'btn btn-ghost sm',type:'button',onclick:e=>instantCardDialog(e.currentTarget,'bubbles')},'限定气泡池'),h('button',{class:'btn btn-ghost sm',type:'button',onclick:getCommunity},'刷新已获得')]},
+    {id:'random',label:'随机装扮',keywords:'随机 每天 自动 换装 抽 气泡 称号 头像框',nodes:[randomBox]},
     {id:'growth',label:'成长奖励',keywords:'猜词 红包 手气王 手气亡 日榜 总榜 农场 升级 解锁',nodes:[growthHub,h('p',{class:'hint'},'选择套装后点击保存装扮。称号、徽章与气泡成套佩戴；已有等级和获奖记录永久保留。')]},
     {id:'visibility',label:'显示偏好',keywords:'范围 全站 群聊 帖子 别人 隐藏 屏蔽 动图 暂停',nodes:[
       field('我的装扮在哪儿生效',seg('sc',[['all','全站'],['chat','只在群聊'],['post','只在帖子和评论']]),'点击保存装扮后生效。'),
@@ -17008,6 +17069,25 @@ if (location.pathname === '/gallery' && !S.skin && !SEEN.local.size) {
     START_DAYS = { query, promise: api('/days?' + query + (first ? '&first=1' : '')).catch(() => null) }
   }
 }
+// 随机装扮「每天自动换一次」：当天第一次打开站点时换。抽出来的装扮走原来的保存接口，服务端照常校验是否拥有；
+// 保存不成功（比如某件装扮资格没了）就只记下今天，不反复重试
+async function dailyDecoRoll() {
+  const username=S.me?.username,config=S.me?.deco_random
+  if(!username||!dailyRollDue(config))return
+  const stamp={...config,day:randomDay()},apply=r=>{if(S.me?.username!==username)return;S.me.deco=r.deco;S.me.deco_random=r.deco_random;USERS.delete(username)}
+  try{
+    const [raffle,personal,skins,rights]=await Promise.all([api('/me/raffle-titles'),api('/me/personal-titles'),loadCommunitySkins(true),api('/community-bubbles/owned')])
+    if(S.me?.username!==username||!dailyRollDue(S.me.deco_random))return
+    const all=S.me.cosmetic_access==='all'
+    const owned=ownedForRandom({raffle:raffle.titles||[],personal:personal.titles||[],official:(all?S.officialTitles||[]:S.me.official_titles||[]).map(o=>officialById(o.id)).filter(Boolean),unlocks:S.me.unlocks||[],
+      badges:(all?Object.keys(BADGES).map(id=>({id,n:1})):S.me.badges||[]).filter(b=>BADGES[b.id]),
+      skins:[...skins.filter(x=>x.id!=='aurora-preset'),{id:'aurora-preset',components:{title:true,badge:true,reply:true}}],bubbles:rights.owned||[],all})
+    const {deco,changed}=rollDeco(S.me.deco||{},config,owned)
+    apply(await api('/me/profile',{method:'PATCH',body:changed.length?{deco,deco_random:stamp}:{deco_random:stamp}}))
+  }catch{
+    try{apply(await api('/me/profile',{method:'PATCH',body:{deco_random:stamp}}))}catch{/* 下次打开再试 */}
+  }
+}
 async function bootApplication() {
   main.replaceChildren(h('div',{class:'empty','data-boot-pending':''},h('p',{role:'status'},'正在恢复当前页面…')))
   try {
@@ -17024,6 +17104,7 @@ async function bootApplication() {
       if (SEEN.queue.size) flushSeen().catch(() => {})
     }
     S.officialTitles = me.official_titles || []
+    if (dailyRollDue(S.me?.deco_random)) setTimeout(() => void dailyDecoRoll(), 4000)
     if (S.me?.miss_gifts && !me.newbie) setTimeout(() => toast(`你不在的时候，收到了 ${S.me.miss_gifts} 份想念，在「我的 · 账号与服务」里看`, 'ok'), 1500)
     S.guessRewards = me.guess_rewards || []
     S.luckRewards = me.luck_rewards || []
