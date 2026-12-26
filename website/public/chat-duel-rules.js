@@ -1623,13 +1623,16 @@ export function createDuel({ seats = [], identity = false, mode = '', roles = []
     await pause(700)
     for (const p of order) {
       if (room.ended || p.dead || (await nullified(player, play, p))) continue
-      const card = await pickCard(p, '五谷丰登 · 挑一张归你', [['亮出的牌', table]], '获得', null, () => cheapest(table, table.length).at(-1))
+      // 只剩一张时没得挑，直接归他。
+      const only = table.length === 1
+      const card = only ? table[0] : await pickCard(p, '五谷丰登 · 挑一张归你', [['亮出的牌', table]], '获得', null, () => cheapest(table, table.length).at(-1))
       table.splice(table.indexOf(card), 1)
       p.hand.push(card)
       spread.find((slot) => slot.card === card).by = p
       fly(card, null, p, true)
       note(p.name + ' 获得【' + names[card.name] + '】')
-      await pause(520)
+      // 自动拿的那张多停一会儿，让全桌看清是谁拿了什么。
+      await pause(only ? 1200 : 520)
     }
     room.spread = null
     room.discard.push(...table)
@@ -2393,7 +2396,8 @@ export function createDuel({ seats = [], identity = false, mode = '', roles = []
         const prey = (t) => others(t).filter((q) => inReach(t, q))
         const to = await choosePlayer(p, {
           label: '驱虎 · 与谁拼点？', options: pool, skip: '取消',
-          ai: () => p.hand.some((c) => c.rank > 10) && pool.find((t) => bestFoe(p, prey(t).filter((q) => q !== p))),
+          // 能用来打到对手的人里随机挑，不总是找座位靠前的。
+          ai: () => p.hand.some((c) => c.rank > 10) && sample(pool.filter((t) => bestFoe(p, prey(t).filter((q) => q !== p)))),
         })
         if (!to) return false
         p.used.quhu = true
