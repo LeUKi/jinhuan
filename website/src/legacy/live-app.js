@@ -12,6 +12,7 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { cleanExternalPacket, packetReferenceUrl, packetText, sharedPacket } from '../../public/redpacket-reference.js'
 import { canSocialPost, socialCaption, socialLinks } from '../../public/social-links.js'
+import { cleanDecoRandom } from '../../public/deco-random.js'
 import { aiAlerts } from '../ai/alerts'
 import { AiError } from '../ai/errors'
 import { runImageCron } from '../ai/image-cron'
@@ -10354,6 +10355,7 @@ app.get("/api/me", async (c) => {
 			nick: u.nick ?? null,
 			bio: u.bio ?? null,
 			deco: decoOf(u.deco),
+			deco_random: decoRandomOf(u.deco),
 			role: u.role ?? null,
 			owner: isOwner(c, u),
 			cosmetic_access: isOwner(c, u) ? "all" : null,
@@ -10376,6 +10378,15 @@ app.get("/api/me", async (c) => {
 		min_post_trust_level: intIn(c.env.MIN_POST_TRUST_LEVEL, 0, 4, 1)
 	});
 });
+// 随机装扮的设置放在 users.deco 的 rnd 字段里：decoOf 不认识它，所以只有本人能读到
+const decoRandomOf = (raw) => {
+	if (!raw || typeof raw !== "string") return null;
+	try {
+		return cleanDecoRandom(JSON.parse(raw).rnd);
+	} catch {
+		return null;
+	}
+};
 app.patch("/api/me/profile", async (c) => {
 	const u = needUser(c);
 	const allCosmetics = isOwner(c, u);
@@ -10449,7 +10460,15 @@ app.patch("/api/me/profile", async (c) => {
 			expression = `json_set(${expression}, '$.pt', ?)`;
 			args.push(personal);
 		}
+		// 保存装扮不动随机设置：把库里原有的 rnd 带过去（没有就不留这个字段）
+		if (b.deco_random === void 0) expression = `json_patch(${expression}, json_object('rnd', json(COALESCE(CASE WHEN json_valid(users.deco) THEN json_extract(users.deco,'$.rnd') END,'null'))))`;
 		sets.push(`deco = ${expression}`);
+	}
+	if (b.deco_random !== void 0) {
+		const random = cleanDecoRandom(b.deco_random);
+		const base = b.deco !== void 0 ? sets.pop().slice("deco = ".length) : "CASE WHEN json_valid(users.deco) THEN users.deco ELSE '{}' END";
+		sets.push(random ? `deco = json_set(json_remove(${base},'$.rnd'),'$.rnd',json(?))` : `deco = json_remove(${base},'$.rnd')`);
+		if (random) args.push(JSON.stringify(random));
 	}
 	if (b.nick !== void 0) {
 		const nick = String(b.nick ?? "").replace(/\s+/g, " ").trim().slice(0, 20);
@@ -10474,7 +10493,8 @@ app.patch("/api/me/profile", async (c) => {
 	return c.json({
 		ok: true,
 		...r,
-		deco: decoOf(r?.deco)
+		deco: decoOf(r?.deco),
+		deco_random: decoRandomOf(r?.deco)
 	});
 });
 app.get("/api/users/:username", async (c) => {

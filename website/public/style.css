@@ -1719,6 +1719,17 @@ html[data-page-hidden="true"] :is(.nh-tip, .nh-arrow) { animation-play-state: pa
 .dp-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .deco-grid { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .deco-colors { display: flex; gap: 12px; flex-wrap: wrap; }
+/* 随机装扮 */
+.deco-random { display: grid; gap: 10px; }
+.deco-random-kind { min-width: 0; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.deco-random-kind.on { border-color: var(--primary); }
+.deco-random-kind legend { padding: 0 4px; font-size: 14px; }
+.deco-random-kind legend label, .deco-random-daily { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+.deco-random-kind legend span, .deco-random-daily span { font-weight: 600; }
+.deco-random-pool { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; max-height: 220px; overflow-y: auto; }
+.deco-random-pool .chip { cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deco-random-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.deco-random-daily { flex-wrap: wrap; }
 .deco-color { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text-2); cursor: pointer; }
 .deco-color input, .deco-own input { width: 30px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
 .deco-fancy { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
