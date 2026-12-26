@@ -55,7 +55,7 @@ export function createDuelPanel({
   const panel = h('section', {
     class: 'cm-duel',
     hidden: true,
-    'aria-label': '群聊牌局',
+    'aria-label': '闺me 杀',
   })
   // Only static markup here. Names and messages are always inserted as text.
   panel.innerHTML = `
@@ -417,7 +417,7 @@ export function createDuelPanel({
   function nudge() {
     if (room.link.kind !== 'online' || Date.now() - nudged < 15000 || destroyed) return
     nudged = Date.now()
-    toast(room.pending?.kind === 'hero' ? '群聊牌局开打了，来选武将' : '群聊牌局：轮到你了')
+    toast(room.pending?.kind === 'hero' ? '「闺me 杀」开打了，来选武将' : '闺me 杀：轮到你了')
   }
   function perform(entry, at, real) {
     const player = at(entry.player)
@@ -2820,7 +2820,7 @@ export function createDuelPanel({
     el('fx').replaceChildren()
     panel.classList.remove('my-turn', 'danger', 'identity')
     const f = view === 'seat' && net?.frame
-    el('title').textContent = f ? modeName(f.options) + ' · 等人' : view === 'seat' ? '进桌' : '群聊牌局'
+    el('title').textContent = f ? modeName(f.options) + ' · 等人' : view === 'seat' ? '进桌' : '闺me 杀'
     const host = el('lobby')
     const top = host.scrollTop
     // 重画时留住焦点，键盘操作才不会跳回开头。

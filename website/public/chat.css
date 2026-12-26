@@ -3237,7 +3237,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-intro.foot { position: sticky; bottom: -18px; z-index: 1; margin: 0; padding: 10px 0 18px; background: var(--surface); }
 .cm-duel .foot .duel-peek:not(.cm-ibtn) { width: 88px; }
 .cm-duel .foot p { max-height: 156px; overflow-y: auto; }
-.cm-tools-menu:has([title="群聊牌局"]) { max-height: min(60dvh,420px); overflow-y: auto; }
+.cm-tools-menu:has([title="闺me 杀"]) { max-height: min(60dvh,420px); overflow-y: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .cm-duel button, .cm-duel .seat-face, .cm-duel .duel-played { transition: translate .22s cubic-bezier(.2,.8,.2,1), rotate .22s cubic-bezier(.2,.8,.2,1), scale .16s ease-out, opacity .2s, box-shadow .2s, margin .25s cubic-bezier(.2,.8,.2,1); }
   .cm-duel [data-part=log]:not(.pulling) { transition: height .36s cubic-bezier(.22,.9,.24,1), bottom .36s cubic-bezier(.22,.9,.24,1), background-color .3s, box-shadow .3s; }

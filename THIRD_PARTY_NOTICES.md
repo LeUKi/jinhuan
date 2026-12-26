@@ -8,7 +8,7 @@
 - 平台表情包（B站、贴吧、QQ、微博等）、壁纸、宠物动画和小说数据的版权不属于本项目，不随仓库分发，对应目录为空。
 - npm 依赖的版本和许可见项目清单、锁文件及各依赖随附的许可。鱼鱼谷小程序构建使用构建者自行提供的平台 SDK。
 
-## 群聊牌局
+## 闺me 杀
 
 - [牌局界面](website/public/chat-duel.js)、[结算规则](website/public/chat-duel-rules.js)和[牌堆](website/public/chat-duel-standard.js)采用 [GPL-3.0](website/public/chat-duel/GPL.txt)。[音效](website/public/chat-duel-sound.js)和[背景音乐](website/public/chat-duel-music.js)由代码合成，没有录音或第三方素材。联机时服务器也会加载结算规则。规则改编自 [libnoname/noname 标准包](https://github.com/libnoname/noname/blob/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core/card/standard.js)，保留部分牌堆和结算逻辑。武将、图鉴和扩展牌的适配来源见[无名杀标准包、神华、一将成名与军争](https://github.com/libnoname/noname/tree/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core)。
 - [图标](website/public/chat-duel/icons)由本仓库贡献者用代码绘制，随本仓库代码许可提供。
