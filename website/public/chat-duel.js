@@ -1757,11 +1757,14 @@ export function createDuelPanel({
   })()
   const loaded = new Set()
   const roleOf = (who) => (typeof who === 'string' ? who : who.role)
-  // 传武将名时按自己选的卡面；传座位上的人时，别人用别人选的那张。
+  // 按武将记住自己选的卡面，谁用这名武将都换成它，只影响这台设备。没选过时，别人用别人选的那张。
   function skinOf(who) {
     const role = roleOf(who)
     const list = skins[role]
-    if (typeof who !== 'string' && who !== hero()) return list?.find((skin) => skin[1] === who.skin) || list?.[0]
+    if (typeof who !== 'string' && who !== hero()) {
+      const mine = [].concat(worn[role] || [])[1]
+      return list?.find((skin) => skin[1] === mine) || list?.find((skin) => skin[1] === who.skin) || list?.[0]
+    }
     // 选过的那张被撤下时，先找同一个人的，再退回第一张。没选过就先用自己报名的那张。
     const [by, file] = [].concat(worn[role] || [])
     return list?.find((skin) => skin[1] === file) || list?.find((skin) => skin[0] === (by || myName)) || list?.[0]
@@ -1818,15 +1821,21 @@ export function createDuelPanel({
     return kept.item
   }
   function wear(role, skin) {
-    worn[role] = skin.slice(0, 2)
+    if (skin) worn[role] = skin.slice(0, 2)
+    else delete worn[role]
     try {
       localStorage.setItem('duel-skin', JSON.stringify(worn))
     } catch {}
     preload(role)
-    if (room?.link.dress && hero()?.role === role) room.link.dress(skin[1])
+    if (skin && room?.link.dress && hero()?.role === role) room.link.dress(skin[1])
+    // 记录里已经说过的话，头像也一起换。
+    const old = skins[role].map((one) => artUrl(one, '-face'))
+    const next = facePic(room?.players.find((p) => p.role === role) || role).style.backgroundImage
+    for (const item of el('lines').querySelectorAll('.duel-face'))
+      if (old.some((url) => item.style.backgroundImage.includes(url))) item.style.backgroundImage = next
     refresh()
   }
-  // 整张原画，下面一排可以换卡面。看别人时只能看，不能替人换。
+  // 整张原画，下面一排可以换卡面。别人的武将也能换，只在自己这边变。
   function artBoard(host, who, changed) {
     const role = roleOf(who)
     const theirs = typeof who !== 'string' && who !== hero()
@@ -1838,13 +1847,15 @@ export function createDuelPanel({
     const img = h('img', { src: artUrl(skin), alt: role + '原画' })
     frame.append(back, img)
     const row = node('div', '', 'duel-skins')
-    for (const other of theirs ? [skin] : skins[role]) {
+    const swap = (next) => {
+      wear(role, next)
+      artBoard(host, who, changed)
+      animate(host.querySelector('img'), [{ opacity: 0, transform: 'scale(1.04)' }, { opacity: 1, transform: 'none' }], 320)
+      changed?.()
+    }
+    for (const other of skins[role]) {
       const item = button('', () => {
-        if (theirs || other === skinOf(role)) return
-        wear(role, other)
-        artBoard(host, who, changed)
-        animate(host.querySelector('img'), [{ opacity: 0, transform: 'scale(1.04)' }, { opacity: 1, transform: 'none' }], 320)
-        changed?.()
+        if (other !== skin) swap(other)
       })
       const face = node('span', '', 'duel-face')
       face.style.backgroundImage = `url("${artUrl(other, '-face')}")`
@@ -1852,9 +1863,14 @@ export function createDuelPanel({
       item.setAttribute('aria-pressed', other === skin)
       row.append(item)
     }
-    row.hidden = theirs || skins[role].length < 2
+    row.hidden = skins[role].length < 2
     const left = host.querySelector('.duel-skins')?.scrollLeft || 0
     host.replaceChildren(frame, row)
+    if (theirs && !row.hidden) {
+      const note = node('p', '只在你的屏幕上换，以后见到' + role + '都用这张。', 'duel-skin-note')
+      if (worn[role]) note.append(button('改回原样', () => swap(null)))
+      host.append(note)
+    }
     row.scrollLeft = left
   }
   function artButton(role, changed) {
