@@ -95,6 +95,7 @@ import { gameBoard } from '../routes/chat-game-board'
 import { chatPolls } from '../routes/chat-polls'
 import { chatExile } from '../routes/chat-exile'
 import { roulette, pendingRouletteCrowns } from '../routes/abyss-roulette'
+import { chatDuel } from '../routes/chat-duel'
 import { pendingRouletteInvitations } from '../services/abyss-roulette-invitations'
 import { chatExileViews, exileMutedText, requireGroupSpeaking } from '../services/chat-exile'
 import { rouletteProbation, settleRouletteProbation } from '../services/abyss-roulette-probation'
@@ -14943,6 +14944,7 @@ app.route("/", chatPolls);
 app.route("/", gameBoard);
 app.route("/", chatExile);
 app.route("/", roulette);
+app.route("/", chatDuel);
 app.route("/", chatRollcalls);
 app.route("/", draw);
 app.route("/", heroes);

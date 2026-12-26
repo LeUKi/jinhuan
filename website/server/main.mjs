@@ -54,13 +54,15 @@ const env = {
 }
 
 const app = await import(pathToApp())
-const { default: worker, createChatRealtime, attachChatRealtime, CHAT_RPC_REPLAY_ENDPOINT, createChatRpcReplay } = app
+const { default: worker, createChatRealtime, attachChatRealtime, CHAT_RPC_REPLAY_ENDPOINT, createChatRpcReplay, createDuelHub, createDuelStore } = app
 function pathToApp() { return new URL('./dist/app.mjs', import.meta.url).href }
 const dispatchWorker = (request, bindings, context) => worker.fetch(request, bindings, context)
 
 const realtime = createChatRealtime(process.env.CHAT_REALTIME_GROUPS ?? secrets.CHAT_REALTIME_GROUPS,
   () => new D1Database(db.file, { readonly: true }))
 if (realtime.groups.size) env.CHAT_REALTIME = realtime
+// 群聊牌局：牌桌在本进程内存里，停机时存盘，启动后接着打
+env.DUEL = createDuelHub({ store: createDuelStore(db) })
 const replayChatRpc = createChatRpcReplay(env, app, dispatchWorker)
 
 // ---------- 后台任务（ctx.waitUntil） ----------
@@ -144,6 +146,7 @@ const shutdown = async (sig) => {
   console.info('shutdown', sig)
   clearTimeout(cronTimer); clearInterval(slowTimer); clearInterval(optimizeTimer)
   try { dumpSlowQueries(SLOW_FILE) } catch {}
+  await env.DUEL.stop().catch((e) => console.error('duel_stop_failed', e?.message))
   const drained = new Promise(resolve => server.close(resolve))
   await Promise.race([Promise.allSettled([drained, stopRealtime?.(), ...pending]), new Promise((r) => setTimeout(r, 10000))])
   db.close(); env.MINIAPP_SANDBOX_DB?.close()
