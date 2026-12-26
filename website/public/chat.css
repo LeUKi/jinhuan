@@ -3699,6 +3699,12 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-head [data-part=sideOpen].fresh { color: #ffd98a; font-weight: 700; }
 .cm-duel .duel-head [data-part=sideOpen][aria-expanded=true] { color: #f3dfae; background: #ffffff14; }
 
+/* 打牌时手牌在屏幕底部，提示改到顶上。手机上靠左，让开右上角的 ♪ 和菜单。 */
+body:has(.cm-duel:not([hidden], .in-lobby, .duel-side)) > .toast { top: calc(env(safe-area-inset-top) + 5px); bottom: auto; }
+@media (max-width: 640px), (max-height: 500px) {
+  body:has(.cm-duel:not([hidden], .in-lobby, .duel-side)) > .toast { left: calc(env(safe-area-inset-left) + 8px); max-width: calc(100vw - 150px); padding: 6px 14px; translate: 50% 0; font-size: 13px; }
+}
+
 /* 手机横屏：只有三百多像素高，上下叠不下，改成左右两栏，最下面一行是自己、手牌和结束按钮。 */
 .cm-duel.sideways { --right: clamp(180px, 29%, 270px); padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 .cm-duel.sideways .duel-head { min-height: 38px; padding-block: 0; }
