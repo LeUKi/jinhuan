@@ -6,14 +6,14 @@ const tick = () => new Promise((done) => setImmediate(done))
 let D, script = [], labels = []
 const C = (suit, rank, name) => ({ suit: { s: 'spade', h: 'heart', d: 'diamond', c: 'club' }[suit], rank, name })
 // 除 0 号位外都是电脑。script 依次回答 0 号位遇到的询问，没写的按超时处理。
-async function setup(heroes, { five = false, role = '主公' } = {}) {
+async function setup(heroes, { five = false, role = '主公', mode = '', teams = [] } = {}) {
   D?.stop()
   setting = true
   script = []
   labels = []
   const g = R.createDuel({
-    identity: five, roles: [role], sleep: tick, random: R.seeded(++seed),
-    seats: heroes.map((name, i) => ({ name: 'P' + i, role: name, human: i === 0 })),
+    identity: five, mode, roles: [role], sleep: tick, random: R.seeded(++seed),
+    seats: heroes.map((name, i) => ({ name: 'P' + i, role: name, human: i === 0, team: teams[i] })),
   })
   D = { ...g, ...g.inner, heroByName: R.heroByName, room: g.room }
   if (five) g.room.next = 0
@@ -24,7 +24,7 @@ async function setup(heroes, { five = false, role = '主公' } = {}) {
     await tick()
     const P = r.players[0].pending
     if (P && P.kind !== 'play') g.expire(r.players[0])
-    if (r.ended) return setup(heroes, { five, role })
+    if (r.ended) return setup(heroes, { five, role, mode, teams })
   }
   // 出牌阶段的询问一直挂着，由测试直接调用结算函数。
   const hold = r.players[0].pending
@@ -300,6 +300,18 @@ const T = {
       p=await ask(['关羽','孙尚香','赵云'],async(a,b)=>{a.weapon=C('s',2,'cixiong');a.hand=[sha];await go(a,sha,b)},'雌雄双股剑');eq(p[0].hand.length,0,'雌雄')
     },
     async 自动发动默认不问(){const[a,b]=await setup(['曹操','张飞','赵云']);labels=[];const s=C('s',7,'sha');await D.hurt(a,{source:b,card:D.make(b,[s])});eq([a.hand.length,labels.length],[1,0])},
+    async 斗地主开局(){const[a,b,c]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'地主'});eq([a.identity,b.identity,c.identity,a.maxHp,b.maxHp],['地主','农民','农民',5,4]);eq([D.has(a,'飞扬'),D.has(a,'跋扈'),D.has(b,'跋扈'),D.shaLimit(a),D.shaLimit(c)],[true,true,false,2,1]);eq([D.hostility(b,c)<0,D.hostility(b,a)>0,D.hostility(a,c)>0],[true,true,true]);eq(D.view(1).players.map(p=>p.identity),['地主','农民','农民'],'身份公开');eq(D.view(null).mode,'landlord')},
+    async 斗地主点名当农民(){for(let i=0;i<6;i++){const[a]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'农民'});eq(a.identity,'农民')}},
+    async 跋扈多摸飞扬弃判定区(){const[a]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'地主'});a.judge=[C('s',3,'lebu'),C('c',3,'bingliang')];a.hand=[C('s',2,'shan'),C('s',4,'shan'),C('h',4,'tao')];script=[P=>P.choices.slice(0,2)];const state=await D.begin(a);eq([state,a.judge.length,a.hand.length],['play',0,4],'留一张，跋扈一张，摸牌两张');eq(labels.some(l=>l.includes('飞扬')),true)},
+    async 飞扬可以不发动(){const[a]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'地主'});a.judge=[C('c',3,'bingliang')];a.hand=[C('s',2,'shan'),C('s',4,'shan')];top(C('h',2,'shan'),C('s',9,'sha'));script=[()=>null];await D.begin(a);eq([a.judge.length,a.hand.length],[0,3],'兵粮生效不摸牌，只有跋扈的一张')},
+    async 断肠夺不走地主技能(){const[a,b]=await setup(['关羽','蔡文姬','马超'],{mode:'landlord',role:'地主'});b.hp=1;await D.hurt(b,{source:a});eq([b.dead,a.skills.map(s=>s.name)],[true,['飞扬','跋扈']])},
+    async 农民离场同伴补牌或回血(){
+      let[a,b,c]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'地主'});b.hp=1;c.hp=2;await D.hurt(b,{source:a});eq([b.dead,c.hp,c.hand.length,D.room.ended],[true,3,0,false],'残血回血')
+      c.hp=1;await D.hurt(c,{source:a});eq([D.room.ended,D.room.result.winners,D.room.result.text],[true,[0],'地主获胜'])
+      ;[a,b,c]=await setup(['关羽','张飞','马超'],{mode:'landlord',role:'地主'});b.hp=1;await D.hurt(b,{source:a});eq([c.hp,c.hand.length],[4,2],'满血摸牌')
+      a.hp=1;await D.hurt(a,{source:c});eq([D.room.result.winners,D.room.result.text],[[1,2],'农民获胜'],'离场的农民也算赢')
+    },
+    async 组队打到只剩一队(){const p=await setup(['关羽','张飞','马超','赵云','许褚'],{mode:'team',teams:[0,1,0,1,2]});eq(p.map(x=>x.identity),['红队','蓝队','红队','蓝队','绿队']);eq([D.hostility(p[0],p[2])<0,D.hostility(p[0],p[1])>0],[true,true]);eq(D.view(null).players.map(x=>x.identity),['红队','蓝队','红队','蓝队','绿队'],'队伍公开');for(const i of [1,4,2]){p[i].hp=1;await D.hurt(p[i],{source:p[0]})}eq(D.room.ended,false);p[3].hp=1;await D.hurt(p[3],{source:p[0]});eq([D.room.result.winners,D.room.result.text],[[0,2],'红队获胜'],'离场的队友也算赢')},
 }
 answering()
 for (const [name, run] of Object.entries(T)) test(name, run)
