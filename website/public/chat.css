@@ -2106,6 +2106,10 @@ html[data-bubble-motion=pause] .guess-frame::before,html[data-page-hidden=true] 
 .cm-more.open .cm-more-menu{display:flex}
 .cm-more-menu>button{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:38px;margin:0;padding:0 28px 0 10px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--text);font:500 13.5px var(--font);text-align:left;white-space:nowrap;cursor:pointer}
 .cm-more-menu>button[hidden]{display:none}
+@container chat-pane (max-width: 210px) {
+ .cm-more-menu { box-sizing:border-box;min-width:0;width:calc(100cqi - 20px); }
+ .cm-more-menu>button { white-space:normal;overflow-wrap:anywhere;padding:4px 20px 4px 6px; }
+}
 .cm-more-menu>button:hover,.cm-more-menu>button:focus-visible{background:var(--surface-2);outline:none}
 .cm-more-menu>button>.i{width:18px;height:18px;flex:none;color:var(--text-2)}
 .cm-more-menu>button>b{width:18px;flex:none;text-align:center;color:var(--text-2)}

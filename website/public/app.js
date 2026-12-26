@@ -11897,7 +11897,8 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
     const rows = [...moreMenu.children].filter(b => !b.hidden)
     if (!rows.length) return
     e.preventDefault()
-    const at = rows.indexOf(more.ownerDocument.activeElement)
+    const current = rows.indexOf(more.ownerDocument.activeElement)
+    const at = current < 0 && e.key === 'ArrowUp' ? 0 : current
     rows[e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].focus()
   }
   function setMoreOpen(v) {
