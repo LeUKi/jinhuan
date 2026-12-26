@@ -3213,6 +3213,8 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-skins .duel-face { width: 44px; height: 44px; margin: 0 auto 4px; border-radius: 10px; }
 .cm-duel .duel-skins small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-2); }
 .cm-duel [data-part=look] { width: min(440px, 94vw); max-height: 94dvh; padding: 10px; text-align: center; }
+.cm-duel .duel-skin-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 0; font-size: 13px; color: var(--text-2); }
+.cm-duel .duel-skin-note button:not(.cm-ibtn) { flex: none; min-height: 36px; padding: 0 12px; font-size: 13px; }
 .cm-duel [data-part=look] .duel-whole { margin: 0; }
 .cm-duel [data-part=look] .duel-whole img { width: 100%; height: auto; max-height: calc(94dvh - 160px); }
 .cm-duel [data-part=lookClose]:not(.cm-ibtn) { width: 100%; min-height: 42px; margin-top: 6px; }
