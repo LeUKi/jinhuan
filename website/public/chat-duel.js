@@ -104,6 +104,7 @@ export function createDuelPanel({
      <div data-part="me"></div>
      <button type="button" data-part="pass"></button>
    </div>
+   <div data-part="worn" role="group" aria-label="我的装备"></div>
    <div data-part="timer" role="timer" hidden>
      <span><i data-part="remaining"></i></span><b data-part="seconds"></b>
    </div>
@@ -1962,15 +1963,21 @@ export function createDuelPanel({
     if (p.maxHp > 6) life.append(node('i', '', 'on'), node('b', Math.max(0, p.hp) + '/' + p.maxHp))
     else for (let i = 0; i < p.maxHp; i++) life.append(node('i', '', i < p.hp ? 'on' : ''))
     const gear = node('span', '', 'seat-gear')
-    for (const card of equipment(p)) gear.append(gearChip(card))
-    if (p.judge.length) {
-      // 判定区单独挂在头像边上，和装备分开。
-      const fates = node('span', '', 'seat-fates')
+    // 自己的装备单独一排，在头像下面。
+    if (!mine) for (const card of equipment(p)) gear.append(gearChip(card))
+    const fates = node('span', '', 'seat-fates')
+    if (p.judge.length || p.linked || p.facedown) {
+      // 判定区、横置和翻面最容易忘，都做成圆章挂在头像边上，和装备分开。
       for (const card of p.judge) fates.append(tagged(node('b', marks[kindOf(card)], 'fate ' + kindOf(card)), card, names[kindOf(card)]))
-      portrait.append(fates)
+      for (const [on, mark, kind, title] of [[p.linked, '连', 'chained', '铁索横置'], [p.facedown, '翻', 'flipped', '武将牌翻面']])
+        if (on) fates.append(h('b', { class: 'fate ' + kind, title, 'aria-label': title }, mark))
+      fates.dataset.n = fates.childElementCount
+      if (p.linked) portrait.append(node('span', '', 'seat-chain'))
+      if (!mine) portrait.append(fates)
     }
-    gearNews(p, gear, portrait)
+    gearNews(p, [mine ? el('worn') : gear, mine ? fates : portrait], portrait)
     for (const [title, text] of states(p)) {
+      if (text === '连' || text === '翻面') continue
       const tag = node('b', text)
       tag.title = title
       gear.append(tag)
@@ -1981,7 +1988,7 @@ export function createDuelPanel({
       distanceTo(hero(), p) > 1
     const text = node('span', '', 'seat-text')
     const label = node('small', p.dying ? '濒死' : p.dead ? '已离场' : far ? '够不着' : mine ? p.skills.map((skill) => skill.name).join(' ') : p.name)
-    if (mine) text.append(node('b', p.role), label, life, gear)
+    if (mine) text.append(node('b', p.role), fates, label, life, gear)
     else {
       const plate = node('span', '', 'seat-plate')
       plate.append(node('b', p.role), life)
@@ -2015,9 +2022,10 @@ export function createDuelPanel({
     cardAt.set(item, card)
     return item
   }
-  function gearChip(card) {
+  function gearChip(card, item = node('b')) {
     const slot = slots[card.name]
-    const item = node('b', brief[card.name] || '', 'gear ' + slot)
+    item.className = 'gear ' + slot
+    item.append(brief[card.name] || '')
     if (slot === 'weapon') item.append(node('i', String(weaponRange[card.name])))
     else if (!brief[card.name]) item.append(node('i', marks[card.name]), '马')
     return tagged(item, card, names[card.name] + (slot === 'weapon' ? '，攻击范围 ' + weaponRange[card.name] : ''))
@@ -2025,7 +2033,7 @@ export function createDuelPanel({
   const cardAt = new WeakMap()
   // 装上、换下、失去时，在座位上短短提示一下。
   const dressed = new WeakMap()
-  function gearNews(p, gear, portrait) {
+  function gearNews(p, boxes, portrait) {
     const now = new Map([...equipment(p).map((card) => [card, brief[card.name] || marks[card.name] + ' 马']), ...p.judge.map((card) => [card, names[kindOf(card)]])].map(([card, name]) => [card.no, { card, name }]))
     const before = dressed.get(p)
     dressed.set(p, now)
@@ -2035,11 +2043,11 @@ export function createDuelPanel({
     if (!fresh.length && !lost.length) return
     queueMicrotask(() => {
       for (const no of fresh) {
-        const item = [gear, portrait].map((box) => box.querySelector('[data-card="' + no + '"]')).find(Boolean)
+        const item = boxes.map((box) => box.querySelector('[data-card="' + no + '"]')).find(Boolean)
         animate(item, [{ transform: 'scale(1.9)', opacity: 0 }, { transform: 'scale(1)', opacity: 1, offset: 0.4 }, { transform: 'scale(1.16)', offset: 0.6 }, { transform: 'none' }], 620)
       }
       if (!lost.length || calm.matches) return
-      const at = boxOf(gear.childElementCount ? gear : portrait)
+      const at = boxOf(boxes[0].childElementCount ? boxes[0] : portrait)
       if (!at) return
       const item = float('失去 ' + lost.join('、'), at, 'fx-lost')
       const move = animate(item, [{ opacity: 0, transform: 'translate(-50%,-20%)' }, { opacity: 1, transform: 'translate(-50%,-50%)', offset: 0.15 }, { opacity: 1, transform: 'translate(-50%,-60%)', offset: 0.7 }, { opacity: 0, transform: 'translate(-50%,-110%)' }], 1300)
@@ -2108,6 +2116,8 @@ export function createDuelPanel({
   panel.addEventListener('click', (event) => {
     const item = peeked(event)
     const held = performance.now() - pressed < 400
+    // 自己能用的装备，点一下就是用它，长按才看牌。
+    if (!held && item?.classList.contains('ready')) return
     // 正在选目标时，点到牌条也算点这个人；平时点一下就看牌。
     if (!held && (!item || !event.detail || isAiming())) return
     event.preventDefault()
@@ -2606,6 +2616,7 @@ export function createDuelPanel({
     const { card, item, id } = drag
     const at = boxOf(item)
     if (!at) return false
+    clearTimeout(press)
     drag.at = at
     drag.reason = blocked(card)
     if (!drag.reason && !room.pending && room.inspect !== card) {
@@ -2920,6 +2931,22 @@ export function createDuelPanel({
     tick()
   }
   // 手牌区要显示的牌：手牌、木牛下的牌，以及眼下能选的装备、田或亮出的牌。
+  // 自己的装备固定在头像下面，不混进手牌。能用、能弃的亮起来，点它或拖它就行。
+  function renderWorn(gear, row, myTurn) {
+    sync(el('worn'), gear.map((card) => {
+      let item = cardEls.get(card)
+      if (!item?.dataset.card) {
+        item = gearChip(card, button('', () => (item.classList.contains('ready') ? select(card) : peek([card], item, 'tap'))))
+        item.prepend(node('small', face(card), color(card) === 'red' ? 'red' : ''))
+        item.onpointerdown = (event) => item.classList.contains('ready') && dragStart(card, item, event)
+        cardEls.set(card, item)
+      }
+      const ready = row.includes(card) && !blocked(card) && (!!room.pending || myTurn)
+      item.classList.toggle('ready', ready)
+      item.setAttribute('aria-pressed', card === room.inspect || !!room.pending?.picked.includes(card))
+      return item
+    }))
+  }
   function handRow() {
     const player = hero()
     if (!player) return []
@@ -2965,9 +2992,12 @@ export function createDuelPanel({
     pass.hidden = pass.disabled
     pass.textContent = room.ended ? '再来一局' : resume ? '自己来' : pending?.skip || '结束回合'
     updateTimer()
-    renderHand(handRow().map((card) => {
+    const row = handRow()
+    const gear = equipment(me_)
+    renderWorn(gear, row, myTurn)
+    renderHand(row.filter((card) => !gear.includes(card)).map((card) => {
       let item = cardEls.get(card)
-      if (!item) {
+      if (!item || item.dataset.card) {
         item = button('', () => select(card))
         item.append(cardFace(card))
         item.title = help[card.name]
@@ -2976,7 +3006,7 @@ export function createDuelPanel({
       }
       const zone = zoneOf(me_, card)
       const order = pending?.picked.indexOf(card) ?? -1
-      item.dataset.from = { hand: '', cargo: '木牛', fields: '田' }[zone] ?? (zone ? '装备' : '')
+      item.dataset.from = { cargo: '木牛', fields: '田' }[zone] || ''
       // 别人的回合里不压暗，免得一直是灰的。
       const off = !!blocked(card)
       item.classList.toggle('dim', off && (!!pending || myTurn))
