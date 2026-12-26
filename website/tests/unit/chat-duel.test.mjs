@@ -312,6 +312,8 @@ const T = {
       a.hp=1;await D.hurt(a,{source:c});eq([D.room.result.winners,D.room.result.text],[[1,2],'农民获胜'],'离场的农民也算赢')
     },
     async 组队打到只剩一队(){const p=await setup(['关羽','张飞','马超','赵云','许褚'],{mode:'team',teams:[0,1,0,1,2]});eq(p.map(x=>x.identity),['红队','蓝队','红队','蓝队','绿队']);eq([D.hostility(p[0],p[2])<0,D.hostility(p[0],p[1])>0],[true,true]);eq(D.view(null).players.map(x=>x.identity),['红队','蓝队','红队','蓝队','绿队'],'队伍公开');for(const i of [1,4,2]){p[i].hp=1;await D.hurt(p[i],{source:p[0]})}eq(D.room.ended,false);p[3].hp=1;await D.hurt(p[3],{source:p[0]});eq([D.room.result.winners,D.room.result.text],[[0,2],'红队获胜'],'离场的队友也算赢')},
+    async 新手助手给出能照做的建议(){const[a,b,c]=await setup(['关羽','张飞','马超']);const s=C('s',7,'sha');a.hand=[s];let plan=D.advise(a);eq([plan.play.name,plan.play.raws[0]===s,[b,c].includes(plan.target)],['sha',true,true]);eq(D.legal(a,plan.play,plan.target),true,'建议的出法合法');a.hand=[C('h',2,'shan')];eq(D.advise(a),null,'没牌可出就不建议');a.hp=3;a.hand=[C('h',3,'tao')];plan=D.advise(a);eq([plan.play.name,plan.target],['tao',null]);eq(typeof D.view(0).stance,'object');eq(D.leaning(a,a)<0,true)},
+    async 新手助手不看别人的手牌和身份(){const p=await setup(['曹操','张辽','马超','张飞','赵云'],{five:true});const s=C('s',7,'sha');p[0].hand=[s];const seen=[];for(const q of p.slice(1)){q.hand=new Proxy([C('h',2,'shan')],{get(t,k){if(k!=='length'&&k!=='filter'&&k!=='some'&&typeof k==='string'&&/^\d+$/.test(k))seen.push(k);return t[k]}})}const ids=p.map(q=>q.identity);for(const q of p.slice(1))q.identity='';const plan=D.advise(p[0]);p.forEach((q,i)=>q.identity=ids[i]);eq([!!plan,seen.length],[true,0],'只数张数，不翻牌')},
 }
 answering()
 for (const [name, run] of Object.entries(T)) test(name, run)

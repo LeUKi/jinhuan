@@ -93,6 +93,7 @@ export function createDuelPanel({
    <div class="duel-tray">
      <div data-part="tip" hidden><span data-part="tipText"></span><button type="button" data-part="tipOk">知道了</button></div>
      <p data-part="hint" aria-live="polite"></p>
+     <div data-part="coach" hidden><span data-part="coachText"></span><button type="button" data-part="coachDo">照做</button><button type="button" data-part="coachOff" aria-label="关掉新手助手">关</button></div>
      <div data-part="ways"></div>
      <div class="duel-options">
        <div data-part="targets"></div>
@@ -327,8 +328,8 @@ export function createDuelPanel({
       for (const slot of equipmentSlots) p[slot] = real(data[slot])
     })
     const at = (i) => room.players[i]
-    const { seq, phase, identity, mode = '', round, turn, playPhase, ended, result } = game
-    Object.assign(room, { phase, identity, mode, round, turn, playPhase, ended, result })
+    const { seq, phase, identity, mode = '', round, turn, playPhase, ended, result, stance = {} } = game
+    Object.assign(room, { phase, identity, mode, round, turn, playPhase, ended, result, stance })
     syncAsk()
     room.pile.length = game.pile
     room.discard.length = game.discard
@@ -882,6 +883,79 @@ export function createDuelPanel({
     // 选过一次就算看过了。
     room.taught = key
   }
+  // ---- 新手助手：轮到自己时说一句现在出什么、打谁、为什么；别人对自己用牌时说一句怎么应对。
+  // 只在自己屏幕上算，用的是自己本来就看得到的局面。没玩过的人默认开，菜单里随时能关。
+  const coachOn = () => {
+    let { on } = recall('duel-coach', {})
+    // 第一次来时定下来：还没看过任何新手提示的人默认开，之后只听开关的。
+    if (on === undefined) store('duel-coach', { on: (on = !Object.keys(recall('duel-seen', {})).length) })
+    return !!on
+  }
+  const setCoach = (on) => { store('duel-coach', { on }); if (room) render() }
+  const why = {
+    sha: '每回合一般只能出一张，先打威胁大、血少的对手', huosha: '每回合一般只能出一张，先打威胁大、血少的对手', leisha: '每回合一般只能出一张，先打威胁大、血少的对手',
+    jiu: '先喝酒，接下来这张【杀】多打 1 点', tao: '你受伤了，回 1 点体力', wuzhong: '白摸两张牌，有就先用',
+    shunshou: '拿走对手一张牌', guohe: '拆掉对手一张牌，优先拆装备', juedou: '你手里【杀】多，拼得过他', huogong: '你手牌多，容易凑出同花色打出伤害',
+    nanman: '对手比队友多，每人不出【杀】就掉血', wanjian: '对手比队友多，每人不出【闪】就掉血', taoyuan: '自己人受伤的多，大家一起回血', wugu: '每人拿一张牌，你先挑',
+    lebu: '让他下回合出不了牌', bingliang: '让他下回合摸不了牌', shandian: '赌一把：闪电转到谁头上谁可能掉 3 点血', tiesuo: '把对手连起来，之后的火、雷伤害会一起吃', jiedao: '借他的刀去打别人',
+  }
+  function advice() {
+    const me_ = hero()
+    const { pending } = room
+    if (!me_ || me_.dead || me_.auto || room.ended) return null
+    if (pending) {
+      const got = pending.choices?.length
+      // 激将、护驾是主公请别人替他出牌，出不出都不伤到自己。
+      if (/^(激将|护驾)/.test(pending.label)) return { text: '这是主公请人替他出牌。你和他是一边的就帮，不是就点「放弃」，不帮你也不会掉血。' }
+      if (pending.respond === 'shan') return { text: got ? '打出【闪】就不掉血。你现在 ' + me_.hp + ' 点体力，一般都该躲。' : '你没有【闪】，只能挨这一下。' }
+      if (pending.respond === 'sha') return { text: got ? '打出【杀】应付过去，不出会掉 1 点体力。' : '你没有【杀】，只能认了。' }
+      if (pending.respond === 'tao') {
+        const sick = room.players.find((p) => p.dying)
+        if (!sick || sick === me_) return { text: '你的体力到 0 了。有【桃】或【酒】就用，不然这局就出局了。' }
+        const lean = probe.leaning(me_, sick)
+        const known = room.mode || sick.identity || me_.identity === '主公'
+        return { text: sick.name + ' 快出局了。' + (lean < 0 ? '他是自己人，有【桃】建议救。' : known && lean > 0 ? '他是对手，不用救，点「放弃」。' : '还看不出他是哪边的，【桃】留给自己更稳。') }
+      }
+      if (pending.respond === 'wuxie') return { text: '【无懈可击】很少，留给要紧的时候：这张锦囊在害你或自己人就挡，否则点「不出」。' }
+      if (/手牌超过上限/.test(pending.label)) return { text: '先弃多余的【杀】和用不上的装备，尽量留【闪】【桃】【无懈可击】。' }
+      return null
+    }
+    if (room.busy || !room.playPhase || !room.playId) return null
+    // 同一步里只算一次，免得每次重画都换说法。
+    if (room.coach?.id !== room.playId) {
+      const plan = probe.advise(me_)
+      let out
+      if (!plan) {
+        const over = handOf(me_).length - probe.inner.handLimit(me_)
+        out = { text: '没有值得出的牌了，可以点「结束回合」。' + (over > 0 ? '结束时要弃 ' + over + ' 张，先弃多余的【杀】，留【闪】和【桃】。' : '') }
+      } else if (plan.recast) out = { text: '【' + names[plan.recast.name] + '】现在用不上，可以重铸：弃掉它换一张新牌。', move: { card: plan.recast.no, recast: true } }
+      else {
+        const { play, target } = plan
+        const card = play.raws[0]
+        const title = '【' + names[play.name] + '】'
+        const how = play.skill ? '用「' + play.skill + '」把【' + names[card.name] + '】当' + title : title
+        const reason = slots[play.name] ? '装备先穿上，不占手牌' : why[play.name] || help[play.name] || ''
+        out = {
+          text: (target ? '对 ' + target.name + (target.role ? '（' + target.role + '）' : '') + ' 出' + how : '出' + how) + (reason ? '：' + reason.replace(/。$/, '') + '。' : '。'),
+          move: { card: card.no, name: play.name, ...(target ? { target: target.playerid } : {}) },
+        }
+      }
+      room.coach = { id: room.playId, out }
+    }
+    return room.coach.out
+  }
+  function coach() {
+    const tip = coachOn() && view === 'table' && room ? advice() : null
+    el('coach').hidden = !tip
+    // 建议出的那张牌在手牌里描一圈，方便对上。
+    for (const item of panel.querySelectorAll('.coach-pick')) item.classList.remove('coach-pick')
+    if (tip?.move) cardEls.get(room.cards.get(tip.move.card))?.classList.add('coach-pick')
+    if (!tip) return
+    el('coachText').textContent = '助手：' + tip.text
+    el('coachDo').hidden = !tip.move
+    el('coachDo').onclick = () => { if (room.playId && tip.move) submit({ id: room.playId, ...tip.move }) }
+    el('coachOff').onclick = () => { setCoach(false); toast('新手助手关掉了，想再打开在「菜单」里') }
+  }
   // ---- 声音：用代码现算，不用下载文件。默认关，牌桌右上角可以开。
   let audio = null
   let speaker = null
@@ -1131,6 +1205,7 @@ export function createDuelPanel({
       add(me_.auto ? '自己来，不要托管' : '托管，让电脑替我打', () => link.auto(!me_.auto))
       add('投降', () => confirmBox('投降后你会在这个回合结束时离场，算输。' + (me_.identity === '主公' ? '你是主公，离场后这局直接结束。' : ''), '投降', () => attempt(async () => link.quit())))
     }
+    if (me_) add('新手助手：' + (coachOn() ? '开着，点一下关掉' : '关着，点一下打开，轮到你时告诉你出什么'), () => setCoach(!coachOn()))
     if (me_)
       add(askFirst() ? '奸雄、英姿这类技能：每次先问我，点一下改成自动' : '奸雄、英姿这类技能：自动发动，点一下改成每次先问我', () => {
         store('duel-ask', { on: !askFirst() })
@@ -2865,6 +2940,7 @@ export function createDuelPanel({
     el('draft').placeholder = room.link.kind === 'online' ? '说一句，群里也看得到' : '说点什么…'
     controls()
     teach()
+    coach()
     keepFocus()
   }
   // 用键盘玩时，弹窗关掉或按钮被换掉后焦点会掉回页面开头，这里接住它。
