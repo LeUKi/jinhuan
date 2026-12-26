@@ -3106,6 +3106,8 @@ export function createDuel({ seats = [], identity = false, mode = '', roles = []
       players,
       waiting,
       hush: room.players.some((p) => p.pending?.quiet),
+      // 只由公开行为算出来的倾向，新手助手判断敌友时用。
+      stance: room.stance,
       pending: seat === null ? null : room.players[seat] ? wirePending(room.players[seat]) : null,
       log: room.log.filter((entry) => entry.seq > after && (!entry.only || entry.only.includes(seat))).map((entry) => wireLog(entry, seat)),
     }
@@ -3171,6 +3173,9 @@ export function createDuel({ seats = [], identity = false, mode = '', roles = []
       return room
     },
     attach, start, view, act, expire, setAuto, setWary, quit, dress, createPlayer, alive, others, has, handOf, ownOf, usable, zoneOf, suitOf, forms, uses, shaLimit, legal,
+    // 新手助手：按电脑玩家的思路给这名玩家出主意。界面拿自己看得到的局面来问，所以用不到别人的手牌和没亮的身份。
+    advise: (player) => { room.stance ||= {}; try { return botPlan(player) } catch { return null } },
+    leaning: (player, target) => { room.stance ||= {}; try { return hostility(player, target) } catch { return 0 } },
     distanceTo, canTarget, canSkill, bladeVictims, skills, heckle,
     // 供测试直接摆局面用。
     inner: {
