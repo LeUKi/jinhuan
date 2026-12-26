@@ -1516,7 +1516,6 @@ export function createDuelPanel({
     item.onclick = action
     return item
   }
-  const illustrated = { sha: 'sha', huosha: 'sha', leisha: 'sha', shan: 'shan', tao: 'ju' }
   // 装备和延时锦囊直接写字：武器写攻击范围，坐骑写加减，不用图标让人猜。
   const brief = {
     zhuge: '连弩', qinggang: '青釭', cixiong: '雌雄', hanbing: '寒冰', guding: '古锭', qinglong: '青龙', zhangba: '蛇矛', guanshi: '贯石',
@@ -1525,20 +1524,25 @@ export function createDuelPanel({
   const marks = { muniu: '宝', lebu: '乐', bingliang: '兵', shandian: '电' }
   for (const [name, slot] of Object.entries(slots))
     marks[name] ||= { weapon: String(weaponRange[name]), armor: '防', defense: '+1', offense: '-1' }[slot]
-  function icon(name) {
+  // 每种牌的代表图：牌堆里的第一张。
+  const prints = {}
+  deck.forEach(([, , name], i) => (prints[name] ||= cards[i + 1]))
+  // 实体牌用自己那张图；没有编号，或被当成别的牌用时，用那种牌的代表图。
+  function print(card, shown = kindOf(card)) {
     const img = node('img')
     img.draggable = false
     img.alt = ''
-    img.src = illustrated[name]
-      ? '/chat-duel/art/' + illustrated[name] + '.png'
-      : '/chat-duel/icons/' + name + '.svg'
-    img.onerror = () => img.replaceWith(node('i', names[name][0], 'duel-fallback'))
+    img.decoding = 'async'
+    img.src = '/chat-duel/cards/' + ((shown === card.name && cards[card.no]) || prints[shown]) + '.webp'
+    img.onerror = () => img.replaceWith(node('i', names[shown][0], 'duel-fallback'))
     return img
   }
+  const sortOf = (name) => (name in slots ? 'gear' : isTrick({ name }) ? 'trick' : 'basic')
+  // 聊天里的小牌：底色分基本、锦囊、装备，旁边写着花色和牌名。
   function stamp(card) {
     const shown = kindOf(card)
-    const item = node('span', '', illustrated[shown] ? 'stamp illustrated' : 'stamp')
-    item.append(node('small', face(card), card.suit ? color(card) : ''), icon(shown), node('b', names[shown]))
+    const item = node('span', '', 'stamp ' + sortOf(shown) + ' ' + shown)
+    item.append(node('small', face(card), card.suit ? color(card) : ''), print(card), node('b', names[shown]))
     return item
   }
   function cardFace(card) {
@@ -1549,31 +1553,15 @@ export function createDuelPanel({
       return back
     }
     const shown = kindOf(card)
-    const item = node('span', '', 'duel-card ' + (shown in slots ? 'gear ' : isTrick({ name: shown }) ? 'trick ' : 'basic ') + shown)
+    const item = node('span', '', 'duel-card ' + sortOf(shown) + ' ' + shown)
     const corner = node('span', '', 'corner')
     const name = node('b', names[shown])
     name.style.setProperty('--n', [0, 34, 28, 23, 18][names[shown].length] || 14.5)
     corner.append(node('small', face(card), card.suit ? color(card) : ''), name)
-    item.append(corner, cardArt(card, shown))
+    item.append(corner, print(card))
     // 装备在右上角写明攻击范围、防具或坐骑加减。
     if (shown in slots) item.append(node('i', marks[shown], 'rank ' + slots[shown]))
     return item
-  }
-  // 每张实体牌按编号取自己的图。没有图，或被当成别的牌用时，用牌名的图标顶上。
-  function cardArt(card, shown) {
-    const plain = () => {
-      const img = icon(shown)
-      img.classList.add(illustrated[shown] ? 'sketch' : 'glyph')
-      return img
-    }
-    const file = shown === card.name && cards[card.no]
-    if (!file) return plain()
-    const img = node('img', '', 'own')
-    img.draggable = false
-    img.alt = ''
-    img.src = '/chat-duel/cards/' + file + '.webp'
-    img.onerror = () => img.replaceWith(plain())
-    return img
   }
   function hearts(p, hp = p.hp) {
     const now = Math.max(0, hp)
@@ -3085,17 +3073,27 @@ export function createDuelPanel({
     if (tab === 'cards') {
       el('counts').textContent = '牌库图鉴 · ' + Object.keys(names).length + ' 种 ' + deck.length + ' 张' +
         (room ? ' · 待摸 ' + room.pile.length + ' · 弃牌 ' + room.discard.length : '')
-      for (const [key, name] of Object.entries(names)) {
-        const item = button(
-          name + ' ×' + deck.filter((c) => c[2] === key).length,
-          () => {
-            el('detail').textContent = name + ' · ' + help[key]
-            for (const other of catalog.children)
-              other.setAttribute('aria-pressed', item === other)
-          },
-        )
-        item.prepend(icon(key))
-        catalog.append(item)
+      // 编号就是在牌堆里的次序，和牌局里发到的是同一张图。
+      const all = deck.map(([suit, rank, name], i) => ({ suit, rank, name, no: i + 1 }))
+      const where = { weapon: '武器', armor: '防具', defense: '防御坐骑', offense: '进攻坐骑', treasure: '宝物' }
+      for (const [sort, title] of [['basic', '基本牌'], ['trick', '锦囊牌'], ['gear', '装备牌']]) {
+        const kinds = Object.keys(names).filter((key) => sortOf(key) === sort)
+        catalog.append(node('h4', title + ' · ' + all.filter((card) => sortOf(card.name) === sort).length + ' 张'))
+        for (const key of kinds) {
+          const copies = all.filter((card) => card.name === key)
+          const item = button('', () => {
+            const note = sort === 'gear' ? where[slots[key]] : delayed.includes(key) ? '延时锦囊' : title.slice(0, 2)
+            el('detail').textContent = names[key] + ' · ' + note + ' · 共 ' + copies.length + ' 张\n' + help[key].replace(/^(武器|防具|宝物|防御坐骑|进攻坐骑) · /, '')
+            const row = node('div', '', 'duel-copies')
+            row.append(...copies.map(cardFace))
+            el('detailArt').replaceChildren(row)
+            for (const other of catalog.querySelectorAll('button')) other.setAttribute('aria-pressed', item === other)
+          })
+          item.className = 'kind'
+          item.append(cardFace(copies[0]), node('span', names[key] + (copies.length > 1 ? ' ×' + copies.length : '')))
+          for (const img of item.querySelectorAll('img')) img.loading = 'lazy'
+          catalog.append(item)
+        }
       }
     } else {
       const seated = new Set(room?.players.map((p) => p.role))
