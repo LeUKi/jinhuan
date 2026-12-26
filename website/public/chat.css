@@ -3354,6 +3354,11 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .peek-text b { margin-right: 7px; font-size: 16px; }
 .cm-duel .peek-text small { font-size: 13px; color: #d8c79c; }
 .cm-duel .peek-text p { margin: 3px 0 0; }
+.cm-duel .card-tip[popover] { position: fixed; inset: auto; margin: 0; border: 0; z-index: auto; width: min(320px, calc(100vw - 16px)); }
+.cm-duel .card-tip:not([popover]):has(.peek-text:only-child) { width: min(320px, calc(100% - 16px)); }
+.cm-duel .peek-text p > b { font-size: 15px; color: #ffe0a0; }
+.cm-duel .peek-text p + p { margin-top: 6px; }
+@media (hover: hover) { .cm-duel [data-part=me] .seat-text [data-hold]:hover { color: #ffe0a0; text-decoration: underline; text-underline-offset: 3px; } }
 .cm-duel .fx-lost { position: absolute; padding: 2px 8px; border-radius: 8px; background: #2a1512eb; color: #ffb7a6; font-size: 13px; white-space: nowrap; }
 .cm-duel .active .seat-face { box-shadow: 0 0 0 1px #0009, 0 0 0 3px #ffe9a8, 0 0 18px 5px #ffce6abf; }
 .cm-duel .hit .seat-face { box-shadow: 0 0 0 1px #0009, 0 0 0 3px #ff7a5e, 0 0 18px 5px #f0452abf; }

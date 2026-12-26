@@ -1476,7 +1476,8 @@ export function createDuelPanel({
     const lord = room.players.find((p) => p.identity === '主公')
     el('prompt').textContent = me_.identity ? '你是' + me_.identity : '选一名武将'
     el('choiceNote').hidden = !me_.identity
-    el('choiceNote').textContent = me_.identity ? goals[me_.identity] + (lord && lord !== me_ && lord.role ? '。主公 ' + lord.name + ' 选了 ' + lord.role : '') : ''
+    el('choiceNote').textContent = me_.identity ? goals[me_.identity] + (lord && lord !== me_ && lord.role ? '。主公 ' + lord.name + ' 选了 ' : '') : ''
+    if (me_.identity && lord && lord !== me_ && lord.role) el('choiceNote').append(withHero(node('b', lord.role), lord.role))
     if (!recall('duel-seen', {}).hero) {
       el('choiceNote').hidden = false
       el('choiceNote').append(node('em', lessons.hero))
@@ -1562,6 +1563,7 @@ export function createDuelPanel({
           const item = pill(info.name, chosen[seat] === info.name, () => choose(info.name))
           item.prepend(facePic(info.name), node('b', info.group, 'duel-group ' + info.group))
           item.append(node('small', playable.includes(info) ? info.skills.map((skill) => skill.name).join(' ') : '技能未开放'))
+          withHero(item, info.name)
           item.disabled = !playable.includes(info) || (taken.includes(info.name) && chosen[seat] !== info.name)
           return item
         }),
@@ -2119,6 +2121,8 @@ export function createDuelPanel({
     const mine = p === hero()
     const portrait = node('span', '', 'seat-face ' + p.group)
     portrait.append(seatArt(p, mine))
+    const idle = p.identity !== '主公'
+    if (p.role) withSkills(portrait, 'seat:' + p.playerid + p.skills.map((skill) => skill.name).join(), p.role, p.name + ' · ' + p.group, p.skills, idle)
     if (!mine) portrait.append(node('b', String(p.hand.length), 'seat-count'))
     portrait.append(node('b', p.group, 'seat-group'))
     const role = lord ? '主公' : (revealed || room.mode) && p.identity
@@ -2169,8 +2173,9 @@ export function createDuelPanel({
       portrait.append(bar)
     }
     if (p.auto && !p.dead) portrait.append(node('b', p.quitting ? '投降' : '托管', 'seat-auto'))
+    // 自己的每个技能名都能单独看说明。
+    if (mine && !p.dying && !p.dead) label.replaceChildren(...p.skills.flatMap((skill) => [withSkill(node('span', skill.name), skill, idle), ' ']))
     seat.replaceChildren(portrait, text)
-    seat.title = p.name + ' · ' + p.role
     const { action } = room
     seat.classList.toggle('active', p.playerid === room.turn && !room.ended)
     seat.classList.toggle('gone', p.dead)
@@ -2223,53 +2228,125 @@ export function createDuelPanel({
   // 看牌：鼠标停在装备或判定牌上、手机点一下或按住、键盘停在座位上，都亮出完整的牌。
   let peeking = null
   function peek(cards, anchor, how) {
-    if (drag?.ghost || !cards.length) return
-    unpeek()
-    const box = node('div', '', 'card-tip')
-    box.setAttribute('role', 'tooltip')
-    for (const card of cards) {
+    if (!cards.length) return
+    openTip(cards.map((card) => {
       const kind = kindOf(card)
       const row = node('div')
       const text = node('div', '', 'peek-text')
       text.append(node('b', names[kind]), node('small', face(card) + (kind !== card.name ? ' · 原牌【' + names[card.name] + '】' : '')), node('p', help[kind]))
       row.append(cardFace(card), text)
-      box.append(row)
+      return row
+    }), cards[0], anchor, how)
+  }
+  // 技能说明和看牌用同一个框。skillAt 记着每个技能名、头像或武将格子该显示什么。
+  const skillAt = new WeakMap()
+  function withSkills(item, key, title, sub, list, idle = false) {
+    item.dataset.skills = key
+    skillAt.set(item, { key, title, sub, list, idle })
+    return item
+  }
+  // 单个技能，手机上可以按住看。
+  function withSkill(item, skill, idle = false) {
+    if (!skill?.info) return item
+    item.dataset.hold = ''
+    return withSkills(item, 'skill:' + skill.name, '', '', [skill], idle)
+  }
+  function withHero(item, role) {
+    const info = heroByName(role)
+    return info ? withSkills(item, 'hero:' + role, role, info.group + ' · ' + info.hp + ' 体力', info.skills) : item
+  }
+  function peekSkills({ key, title, sub, list, idle }, anchor, how) {
+    const text = node('div', '', 'peek-text')
+    if (title) text.append(node('b', title), node('small', sub))
+    for (const skill of list) {
+      const line = node('p')
+      line.append(node('b', skill.name), idle && lordSkills.has(skill.name) ? '（非主公，不生效）' : '', skill.info)
+      text.append(line)
     }
-    panel.append(box)
-    const outer = panel.getBoundingClientRect()
+    if (!list.length) text.append(node('p', '没有技能'))
+    const row = node('div')
+    row.append(text)
+    openTip([row], key, anchor, how)
+  }
+  function openTip(rows, key, anchor, how) {
+    if (drag?.ghost) return
+    unpeek()
+    const box = node('div', '', 'card-tip')
+    box.setAttribute('role', 'tooltip')
+    box.append(...rows)
+    // 弹窗开着时要浮在弹窗上面。
+    const dialog = anchor.closest('dialog')
+    ;(dialog || panel).append(box)
+    if (dialog && box.showPopover) {
+      box.popover = 'manual'
+      box.showPopover()
+    }
+    const floating = !!box.popover
+    const view_ = pane.ownerDocument.defaultView
+    const outer = floating ? { left: 0, top: 0, width: view_.innerWidth, height: view_.innerHeight } : panel.getBoundingClientRect()
     const r = anchor.getBoundingClientRect()
     const x = Math.max(8, Math.min(r.left - outer.left + r.width / 2 - box.offsetWidth / 2, outer.width - box.offsetWidth - 8))
     const under = r.bottom - outer.top + 8
-    const y = under + box.offsetHeight < outer.height - 8 ? under : Math.max(8, r.top - outer.top - box.offsetHeight - 8)
+    const over = r.top - outer.top - box.offsetHeight - 8
+    // 下半屏的往上弹，不挡手牌和按钮。
+    const low = r.top - outer.top > outer.height * 0.55 && over > 8
+    const y = !low && under + box.offsetHeight < outer.height - 8 ? under : Math.max(8, over)
     box.style.left = x + 'px'
     box.style.top = y + 'px'
     animate(box, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], 120)
-    peeking = { box, how, card: cards[0] }
+    peeking = { box, how, key }
   }
   function unpeek() {
+    clearTimeout(resting?.timer)
+    resting = null
     peeking?.box.remove()
     peeking = null
   }
   const peeked = (event) => event.target.closest?.('[data-card]')
+  // 座位随时会重画，原来那格不在了就找同一张牌或同一个技能的新格子。
+  function current(item) {
+    if (item.isConnected) return item
+    const { card, skills: key } = item.dataset
+    return [...panel.querySelectorAll('[data-card],[data-skills]')].find((other) => (card ? other.dataset.card === card : other.dataset.skills === key && other.tagName === item.tagName)) || panel
+  }
+  // 鼠标停在头像或武将格子上，稍等一下再出，免得划过就闪。
+  let resting = null
+  function rest(item) {
+    const skills_ = skillAt.get(item)
+    const key = skills_ ? skills_.key : cardAt.get(item)
+    if (peeking?.how === 'hover' && peeking.key === key) return
+    if (resting?.key === key) return void (resting.item = item)
+    unpeek()
+    const open = () => {
+      const at = current(resting.item)
+      if (at === panel) return unpeek()
+      if (skills_) peekSkills(skills_, at, 'hover')
+      else peek([key], at, 'hover')
+    }
+    resting = { key, item }
+    if (!skills_ || 'hold' in item.dataset) open()
+    else resting.timer = setTimeout(open, 300)
+  }
   panel.addEventListener('pointerover', (event) => {
     if (event.pointerType !== 'mouse') return
-    const item = peeked(event)
-    if (item) {
-      if (peeking?.how !== 'hover' || peeking.card !== cardAt.get(item)) peek([cardAt.get(item)], item, 'hover')
-    } else if (peeking?.how === 'hover') unpeek()
+    const item = event.target.closest?.('[data-card],[data-skills]')
+    if (item) rest(item)
+    else if (resting || peeking?.how === 'hover') unpeek()
   })
-  panel.addEventListener('pointerleave', () => peeking?.how === 'hover' && unpeek())
+  panel.addEventListener('pointerleave', () => (resting || peeking?.how === 'hover') && unpeek())
   let press = 0
   let pressed = -1e3
   panel.addEventListener('pointerdown', (event) => {
     clearTimeout(press)
-    if (peeking) unpeek()
-    const item = peeked(event)
+    if (peeking || resting) unpeek()
+    const item = event.target.closest?.('[data-card],[data-hold]')
     if (!item || event.pointerType === 'mouse') return
     const card = cardAt.get(item)
     press = setTimeout(() => {
       pressed = performance.now()
-      peek([card], item.isConnected ? item : panel, 'press')
+      const at = current(item)
+      if (card) peek([card], at, 'press')
+      else peekSkills(skillAt.get(item), at, 'press')
     }, 320)
   })
   for (const type of ['pointerup', 'pointercancel'])
@@ -2290,7 +2367,7 @@ export function createDuelPanel({
     event.stopPropagation()
     if (!held) peek([cardAt.get(item)], item, 'tap')
   }, true)
-  panel.addEventListener('contextmenu', (event) => peeked(event) && event.preventDefault())
+  panel.addEventListener('contextmenu', (event) => event.target.closest?.('[data-card],[data-hold]') && event.preventDefault())
   panel.addEventListener('focusin', (event) => {
     if (!event.target.matches('[data-part=roster] button,[data-part=me] button') || !event.target.matches(':focus-visible')) return
     peek([...event.target.querySelectorAll('[data-card]')].map((item) => cardAt.get(item)), event.target, 'focus')
@@ -3213,7 +3290,7 @@ export function createDuelPanel({
     else if (pending?.extras) options.push(...pending.extras.map(([, label], i) => button(label, () => submit({ id: pending.id, extra: i }))))
     else if (myTurn && !inspect)
       for (const key of Object.keys(skills))
-        if (canSkill(me_, key)) options.push(button(skills[key].name, () => submit({ id: room.playId, skill: key })))
+        if (canSkill(me_, key)) options.push(withSkill(button(skills[key].name, () => submit({ id: room.playId, skill: key })), skillInfo.get(skills[key].name)))
     if (pending?.kind === 'options') for (const option of options) option.classList.add('aim')
     el('targets').replaceChildren(...options)
     el('targets').classList.toggle('people', aiming)
@@ -3333,6 +3410,7 @@ export function createDuelPanel({
         )
         item.prepend(facePic(hero.name), node('b', hero.group, 'duel-group ' + hero.group))
         item.append(node('small', hero.skills.map((sk) => sk.name).join(' ')))
+        withHero(item, hero.name)
         if (seated.has(hero.name)) item.setAttribute('data-seated', 'true')
         catalog.append(item)
       }
