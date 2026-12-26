@@ -2087,20 +2087,31 @@ html[data-bubble-motion=pause] .guess-frame::before,html[data-page-hidden=true] 
 
 .gr-letter-correct{color:#176b38;background:#d5edce;text-decoration:underline;text-underline-offset:3px;border-radius:2px}.gr-letter-present{color:#805200;background:#fff0ad;text-decoration:underline dotted;text-underline-offset:3px;border-radius:2px}
 
-/* Group actions follow their actual pane width, including the desktop dock. */
+/* 群功能一排：按实际宽度摆，放不下的进「更多」菜单，不横向滚动（public/app.js fitBar）。 */
 .cm-pane{min-width:0;container:chat-pane / inline-size}
-.cm-guess-bar{box-sizing:border-box;max-width:100%;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain}
+.cm-guess-bar{box-sizing:border-box;max-width:100%;flex-wrap:nowrap;position:relative;z-index:6}
 .cm-guess-bar>button{flex:0 0 auto;white-space:nowrap}
-/* Keep the first tool reachable when the toolbar overflows. */
-.cm-pane > .cm-guess-bar { justify-content:safe flex-end; }
 .cm-guess-bar .cm-guess-label{white-space:nowrap}
-@container chat-pane (max-width:560px){
- .cm-guess-bar{justify-content:flex-end;gap:8px;padding:5px 8px}
- .cm-guess-bar>button{flex:0 0 36px;min-width:36px;min-height:36px;justify-content:center;padding:4px!important;border-radius:8px}
- .cm-guess-bar>button>span:not(.i){display:none!important}
- .cm-guess-bar>button>.i{display:inline-flex;flex:none;width:20px;height:20px}
- .cm-guess-bar .cm-guess-icon{width:24px;height:24px}
-}
+.cm-more{position:relative;flex:none}
+.cm-more[hidden]{display:none}
+.cm-more-btn{position:relative;display:flex;align-items:center;gap:5px;min-height:36px;padding:4px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text-2);font:600 13px var(--font);white-space:nowrap;cursor:pointer}
+.cm-more-btn:hover,.cm-more.open .cm-more-btn{background:var(--primary-soft);color:var(--primary);border-color:color-mix(in srgb,var(--primary) 35%,var(--line))}
+.cm-more-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.cm-more-btn>.i{width:16px;height:16px;flex:none}
+.cm-more-btn>.cm-tools-chev{width:12px;height:12px;opacity:.6;transition:transform .15s}
+.cm-more.open .cm-more-btn>.cm-tools-chev{transform:rotate(180deg)}
+.cm-more-btn.has-dot::after{content:'';position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:#d95642;box-shadow:0 0 0 2px var(--surface)}
+.cm-more.open .cm-more-btn::after{display:none}
+.cm-more-menu{display:none;position:absolute;top:calc(100% + 6px);right:0;flex-direction:column;gap:2px;min-width:168px;max-height:min(60dvh,420px);overflow-y:auto;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 8px 24px #0002}
+.cm-more.open .cm-more-menu{display:flex}
+.cm-more-menu>button{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:38px;margin:0;padding:0 28px 0 10px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--text);font:500 13.5px var(--font);text-align:left;white-space:nowrap;cursor:pointer}
+.cm-more-menu>button[hidden]{display:none}
+.cm-more-menu>button:hover,.cm-more-menu>button:focus-visible{background:var(--surface-2);outline:none}
+.cm-more-menu>button>.i{width:18px;height:18px;flex:none;color:var(--text-2)}
+.cm-more-menu>button>b{width:18px;flex:none;text-align:center;color:var(--text-2)}
+.cm-more-menu .cm-bag-alert,.cm-more-menu .cm-bot-open>span[aria-hidden]:not(.i){display:none!important}
+.cm-more-menu>:is(.has-packet,.has-bot-news,.has-news)::after{content:'';position:absolute;top:50%;right:10px;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#d95642}
+@media(prefers-reduced-motion:reduce){.cm-more-btn>.cm-tools-chev{transition:none}}
 
 /* ---------- 极光流转：全光谱边框与八芒星装饰 ---------- */
 .cm-text.bb-aurora {
@@ -2702,7 +2713,7 @@ button.notify-trigger { display: inline-flex; align-items: center; justify-conte
  .cm-toolbox .cm-tools-menu > button > .i { width:18px;height:18px;flex:none;color:var(--text-2); }
  .cm-toolbox .cm-tools-menu > button > span { display:inline; }
  .cm-tools-menu .cm-bag-alert,.cm-tools-menu .cm-bot-open > span[aria-hidden]:not(.i) { display:none !important; }
- .cm-toolbox .cm-tools-menu > .cm-bag-open.has-packet::after,.cm-toolbox .cm-tools-menu > .cm-bot-open.has-bot-news::after { content:'';position:absolute;top:50%;right:10px;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#d95642; }
+ .cm-toolbox .cm-tools-menu > .cm-bag-open.has-packet::after,.cm-toolbox .cm-tools-menu > .cm-bot-open.has-bot-news::after,.cm-toolbox .cm-tools-menu > .has-news::after { content:'';position:absolute;top:50%;right:10px;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#d95642; }
  /* 收起的「公告」排在「工具」左边 */
  .cm-pane:not(.gr-open,.gp-open) .cm-notice-mini { right:calc(10px + var(--cm-tools-w) + 6px); }
 }

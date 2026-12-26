@@ -9780,6 +9780,7 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
     imagePanel?.close()
     if(sideMode==='bot')botPanel?.close()
     sideMode=kind;huancaiPanel?.close();gamePanel?.close()
+    seeActivity?.(kind)
     try {
       activityLoading ||= import('/chat-activities.js?v=da0a7368').then(({createChatActivities})=>{
         if(!st.destroyed)activityPanel=createChatActivities({pane:el,chat:chatColumn,scroller,openers:{polls:pollsOpen,rollcalls:rollcallsOpen},group:g,h,icon,api,toast,confirm:window.siteConfirm,onSent:()=>{poll();loadNotifs()}})
@@ -9813,6 +9814,7 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
   let histView = null
   let histMotion = null
   const viewOf = (node) => VIEWS.get(node?.closest?.('.cm-list, .cm-hist-rows, .bs-list'))
+  let noteActivity = null, seeActivity = null // 工具栏建好后赋值：新投票 / 接龙的提示
   const mainView = { box: list, scrollRoot: scroller, get items() { return st.items }, rows, pane: null, unreadAt: () => st.unreadAt, find: (id) => st.items.find((x) => x.id === id) }
   VIEWS.set(list, mainView)
   const pendingSlot = () => scroller.append(pending)
@@ -10367,6 +10369,7 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
   const add = (items, where, advance = true, fresh = null, absoluteReplies = false) => {
     // 只保留本次入群以后的消息（移植自 kourou25/jinhuan#7）
     items = items.filter(m => m.created_at >= historySince && m.id >= historyFloor)
+    noteActivity?.(items, where)
     const last = st.last
     if (where === 'live' && advance && items.length) st.last = Math.max(last, ...items.map(m => m.id))
     items = items.filter((m) => !rows.has(m.id) && !(where === 'live' && m.id < st.first && m.id <= last))
@@ -11727,6 +11730,7 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
     setToolsOpen(false)
     toolsWatch.disconnect()
     toolsMq.removeEventListener('change', placeTools)
+    barWatch.disconnect(); setMoreOpen(false)
   }
 
   // 群公告：顶上一条，点 × 收起（记住这一版），右上角留个小「公告」随时再打开；公告改了会重新弹出来
@@ -11877,22 +11881,107 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
     targetDocument[v ? 'addEventListener' : 'removeEventListener']('keydown', toolsKey, true)
   }
   toolsMenu.addEventListener('click', (e) => { if (e.target.closest('button')) setToolsOpen(false) })
-  // 收起时把原有的红点（红包袋还有红包、人生得意需尽欢有新动态）挂到「工具」按钮上
+  // 电脑上的一排：红包袋、接龙、投票固定收在「更多」里，其余按宽度从左到右放，放不下的也进「更多」，任何宽度都不横向滚动。
+  // 以后新加按钮只要放进 toolItems 就自动参与，不用再改这里。
+  const moreAlways = new Set([bagOpen, rollcallsOpen, pollsOpen])
+  const moreBtn = h('button', { type: 'button', class: 'cm-more-btn', title: '更多功能', 'aria-label': '更多功能', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: () => setMoreOpen(!moreOpen) },
+    icon('apps', 'i tiny'), h('span', null, '更多'), icon('chevD', 'i tiny cm-tools-chev'))
+  const moreMenu = h('div', { class: 'cm-more-menu', role: 'group', 'aria-label': '更多群功能' })
+  const more = h('div', { class: 'cm-more' }, moreBtn, moreMenu)
+  let moreOpen = false
+  const moreOutside = (e) => { if (!more.contains(e.target)) setMoreOpen(false) }
+  const moreKey = (e) => {
+    if (more.closest('[inert]') || more.ownerDocument.querySelector('dialog:modal')) return
+    if (e.key === 'Escape') { e.preventDefault(); setMoreOpen(false); moreBtn.focus(); return }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || !more.contains(e.target)) return
+    const rows = [...moreMenu.children].filter(b => !b.hidden)
+    if (!rows.length) return
+    e.preventDefault()
+    const at = rows.indexOf(more.ownerDocument.activeElement)
+    rows[e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].focus()
+  }
+  function setMoreOpen(v) {
+    if (v === moreOpen) return
+    moreOpen = v
+    more.classList.toggle('open', v)
+    moreBtn.setAttribute('aria-expanded', String(v))
+    targetDocument[v ? 'addEventListener' : 'removeEventListener']('pointerdown', moreOutside, true)
+    targetDocument[v ? 'addEventListener' : 'removeEventListener']('keydown', moreKey, true)
+  }
+  moreMenu.addEventListener('click', (e) => { if (e.target.closest('button')) setMoreOpen(false) })
+  // 新动静：红包袋还有红包、人生得意需尽欢有新消息、有新的投票 / 接龙。按钮收起来时挂到「更多」（手机是「工具」）上
+  const NEWS = '.has-packet, .has-bot-news, .has-news'
+  const newsLabel = (box) => [...box.children].filter(b => b.matches(NEWS)).map(b => b.title).join('、')
   const syncToolsDot = () => {
-    const packet = bagOpen.classList.contains('has-packet'), bot = botOpen.classList.contains('has-bot-news')
-    toolsBtn.classList.toggle('has-dot', packet || bot)
-    toolsBtn.setAttribute('aria-label', packet ? '工具，群红包袋里还有红包' : bot ? '工具，人生得意需尽欢有新动态' : '工具')
+    const tool = newsLabel(toolsMenu), extra = newsLabel(moreMenu)
+    toolsBtn.classList.toggle('has-dot', !!tool)
+    toolsBtn.setAttribute('aria-label', tool ? '工具，有新动态：' + tool : '工具')
+    moreBtn.classList.toggle('has-dot', !!extra)
+    moreBtn.setAttribute('aria-label', extra ? '更多功能，有新动态：' + extra : '更多功能')
   }
-  const toolsWatch = new MutationObserver(syncToolsDot)
-  for (const b of [bagOpen, botOpen]) toolsWatch.observe(b, { attributes: true, attributeFilter: ['class'] })
   const toolsMq = targetDocument.defaultView.matchMedia('(max-width: 760px)')
-  const placeTools = () => {
-    const box = toolsMq.matches ? toolsMenu : guessBar
-    if (toolItems.length && toolItems[0].parentNode !== box) box.append(...toolItems)
-    if (!toolsMq.matches) setToolsOpen(false)
+  const fitBar = () => {
+    if (toolsMq.matches || !toolItems.length) return
+    const flexible = toolItems.filter(b => !moreAlways.has(b))
+    // 先全部摆上去量宽度，同一帧内再把放不下的挪进菜单，不会闪。
+    guessBar.append(...flexible, more)
+    more.hidden = false
+    const style = targetDocument.defaultView.getComputedStyle(guessBar)
+    const room = guessBar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight), gap = parseFloat(style.columnGap) || 0
+    if (room <= 0) return // 分屏打开时这一排是隐藏的，等它回来再排
+    let used = more.offsetWidth
+    const keep = new Set()
+    for (const b of flexible) {
+      if (b.hidden) continue
+      const w = b.offsetWidth + gap
+      if (used + w > room) break
+      used += w; keep.add(b)
+    }
+    const rest = toolItems.filter(b => !keep.has(b))
+    moreMenu.replaceChildren(...rest)
+    more.hidden = !rest.some(b => !b.hidden)
+    if (more.hidden) setMoreOpen(false)
+    syncToolsDot()
   }
+  const placeTools = () => {
+    if (toolsMq.matches) {
+      setMoreOpen(false)
+      if (toolItems.length && toolItems[0].parentNode !== toolsMenu) toolsMenu.append(...toolItems)
+      syncToolsDot()
+    } else { setToolsOpen(false); fitBar() }
+  }
+  const toolsWatch = new MutationObserver(records => { if (records.some(r => r.attributeName === 'hidden')) placeTools(); else syncToolsDot() })
+  for (const b of toolItems) toolsWatch.observe(b, { attributes: true, attributeFilter: ['class', 'hidden'] })
+  const barWatch = new ResizeObserver(() => { if (!toolsMq.matches) fitBar() })
+  barWatch.observe(guessBar)
   placeTools()
   toolsMq.addEventListener('change', placeTools)
+  // 新的投票 / 接龙：群里出现比上次看过的更新的投票、接龙消息（别人发的）时点亮，打开对应面板后熄灭。只记在本机
+  const activityOpeners = { chat_poll: ['polls', pollsOpen], chat_rollcall: ['rollcalls', rollcallsOpen] }
+  const activityLatest = { polls: 0, rollcalls: 0 }
+  const activitySeenKey = (kind) => `chatActivitySeen:${userId}:${g.id}:${kind}`
+  const readActivitySeen = (kind) => { try { return Number(localStorage.getItem(activitySeenKey(kind))) || 0 } catch { return 0 } }
+  const writeActivitySeen = (kind, id) => { try { localStorage.setItem(activitySeenKey(kind), String(id)) } catch { /* 只影响提示 */ } }
+  if (userId && !g.abyss) {
+    noteActivity = (items, where) => {
+      for (const m of items) { const hit = activityOpeners[m.system_kind]; if (hit && !m.deleted && m.id > activityLatest[hit[0]]) activityLatest[hit[0]] = m.id }
+      for (const m of items) {
+        const hit = activityOpeners[m.system_kind]
+        if (!hit || m.deleted) continue
+        const [kind, button] = hit
+        const seen = readActivitySeen(kind)
+        // 第一次用：翻出来的历史消息不算新的，只当作起点
+        if (!seen && where !== 'live') { writeActivitySeen(kind, activityLatest[kind]); continue }
+        if (!m.mine && m.id > seen && button.getAttribute('aria-expanded') !== 'true') { button.classList.add('has-news'); button.title = (kind === 'polls' ? '投票' : '接龙') + '，有新的' }
+      }
+    }
+    seeActivity = (kind) => {
+      const button = kind === 'polls' ? pollsOpen : kind === 'rollcalls' ? rollcallsOpen : null
+      if (!button) return
+      writeActivitySeen(kind, Math.max(activityLatest[kind], readActivitySeen(kind), 1))
+      button.classList.remove('has-news'); button.title = kind === 'polls' ? '投票' : '接龙'
+    }
+  }
   const stopGameBoard=userId&&mountGameBoard({stage,h,api,gid:g.id,viewer:userId,active,doc:targetDocument,
     openTable:(id,table)=>openRoulette(id,table,true),
     // 播报不再触发群消息更新，个人翻盘期限变化时单独刷新提醒。
