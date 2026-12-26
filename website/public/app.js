@@ -11738,9 +11738,9 @@ function chatPane(g, { onHead, onDestroy, targetDocument = document, topBarsTogg
     if(active())openShipIt(targetDocument,gameReporter(api,g.id,userId,()=>S.me?.id===userId,targetDocument.defaultView,'ship-it'))
   }},h('b',{'aria-hidden':'true'},'●'),h('span',null,'SHIP IT! 弹球'))
   const duelOpen = S.me && !g.abyss && h('button', {
-    type: 'button', class: 'cm-bag-open', title: '群聊牌局', 'aria-expanded': 'false',
+    type: 'button', class: 'cm-bag-open', title: '闺me 杀', 'aria-expanded': 'false',
     onclick: () => openDuel(),
-  }, h('b', { 'aria-hidden': 'true' }, '♣'), h('span', null, '群聊牌局'))
+  }, h('b', { 'aria-hidden': 'true' }, '♣'), h('span', null, '闺me 杀'))
   // id：从群消息里的「加入牌局」进来时直接去那一桌
   async function openDuel(id) {
       if (!active() || !duelOpen) return
@@ -12154,7 +12154,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
   }
   if(['duel_open','duel_result'].includes(m.system_kind)) {
     const open=m.system_kind==='duel_open'
-    return h('div',{class:'ca-message',role:'note'},h('div',{class:'ca-message-body'},h('b',{'aria-hidden':'true'},'♣'),h('div',null,h('small',null,'群聊牌局'),h('strong',null,m.deleted?'播报已撤回':m.body))),
+    return h('div',{class:'ca-message',role:'note'},h('div',{class:'ca-message-body'},h('b',{'aria-hidden':'true'},'♣'),h('div',null,h('small',null,'闺me 杀'),h('strong',null,m.deleted?'播报已撤回':m.body))),
       !m.deleted&&pane?.openDuel&&h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>pane.openDuel(open?m.system_ref?.split(':',1)[0]:'')},open?'加入牌局':'我也开一桌'))
   }
   if(m.system_kind==='title_raffle_open')return h('div',{class:'cm-welcome cm-title-raffle',role:'note'},

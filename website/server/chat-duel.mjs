@@ -602,13 +602,13 @@ export function createDuelStore(db) {
     save: (id, gid, data) => db.prepare(`INSERT INTO chat_duel_tables(id,group_id,data,updated_at) VALUES(?1,?2,?3,?4)
       ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`).bind(id, gid, data, now()).run(),
     remove: (id) => db.prepare('DELETE FROM chat_duel_tables WHERE id=?').bind(id).run(),
-    call: ({ id, gid, uid, name, options, open, fresh }) => post(gid, uid, fresh ? `${name} 开了一桌牌局，玩法和三国杀一样，来坐` : `${name} 邀请群友来打牌，${duelMode(options)}，${open ? '还差 ' + open + ' 人' : '人齐了，可以来旁观'}`, 'duel_open', fresh ? id : `${id}:${Date.now()}`).run(),
+    call: ({ id, gid, uid, name, options, open, fresh }) => post(gid, uid, fresh ? `${name} 开了一桌「闺me 杀」，玩法和三国杀一样，来坐` : `${name} 邀请群友来玩「闺me 杀」，${duelMode(options)}，${open ? '还差 ' + open + ' 人' : '人齐了，可以来旁观'}`, 'duel_open', fresh ? id : `${id}:${Date.now()}`).run(),
     async result({ table, rows, text, winners }) {
       const at = now()
       const list = rows.map((r) => db.prepare(`INSERT OR IGNORE INTO chat_duel_results(match_id,group_id,user_id,hero,identity,players,humans,won,finished_at)
         VALUES(?,?,?,?,?,?,?,?,?)`).bind(table.match, table.gid, r.uid, r.hero, r.identity, table.seats.length, rows.length, r.won ? 1 : 0, at))
       // 只和电脑打的局不往群里报。
-      if (rows.length > 1) list.push(post(table.gid, table.host, `群聊牌局打完了：${duelMode(table.options)}，${text}${winners.length ? '（' + winners.map((p) => p.name + '·' + p.role).join('、') + '）' : ''}`, 'duel_result', table.match))
+      if (rows.length > 1) list.push(post(table.gid, table.host, `「闺me 杀」打完了：${duelMode(table.options)}，${text}${winners.length ? '（' + winners.map((p) => p.name + '·' + p.role).join('、') + '）' : ''}`, 'duel_result', table.match))
       await db.batch(list)
     },
   }
