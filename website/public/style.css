@@ -931,6 +931,22 @@ textarea.input { resize: vertical; line-height: 1.55; }
 .eb-tab { flex: none; height: 26px; padding: 0 9px; border-radius: 7px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
 .eb-tab:hover { color: var(--text); background: var(--surface-2); }
 .eb-tab.on { color: var(--primary); background: var(--primary-soft); font-weight: 700; }
+.eb-sort { flex: none; min-height: 32px; padding: 0 8px; border-radius: 7px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.eb-sort:hover, .eb-sort[aria-pressed="true"] { color: var(--primary); background: var(--primary-soft); }
+.eb-sortbar, .eb-actions { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text-2); flex: none; }
+.eb-sortbar[hidden], .eb-actions[hidden] { display: none; }
+.eb-sortbar span { flex: 1; min-width: 0; }
+.eb-sortbar button { flex: none; color: var(--primary); text-decoration: underline; min-height: 32px; }
+.eb-tabs.sorting .eb-tab { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; height: 32px; padding: 0 11px; outline: 1px dashed var(--line); outline-offset: -1px; }
+.eb-tabs.sorting .eb-tab.dragging { cursor: grabbing; color: var(--primary); background: var(--primary-soft); outline-style: solid; outline-color: var(--primary); }
+.eb-tabs.sorting .eb-tab:focus-visible { outline: 2px solid var(--primary); }
+.eb-actions .eb-act-emo { flex: none; display: grid; place-items: center; width: 32px; height: 32px; }
+.eb-actions .eb-act-emo .emo { font-size: 22px; line-height: 1; }
+.eb-actions .eb-act-emo .stk.emo { width: 28px; height: 28px; }
+.eb-act { flex: none; min-height: 32px; padding: 0 10px; border-radius: 8px; color: var(--primary); background: var(--primary-soft); font-size: 13px; white-space: nowrap; }
+.eb-actions .btn-icon { margin-left: auto; }
+.eb-btn.pinned::after { content: ''; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--primary); }
+.eb-btn { -webkit-touch-callout: none; }
 .eb-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 8px; height: 236px; min-height: 72px; overflow-y: auto; align-content: start; overscroll-behavior: contain; }
 .eb-grid.searching { grid-template-columns: repeat(6, 1fr); height: 280px; }
 .eb-grid.searching .eb-btn { height: 48px; }
