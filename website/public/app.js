@@ -78,6 +78,7 @@ import {badgeArt} from '/badge-art.js?v=472f7fbf'
 import { normalizeAnimationFile } from '/animation-loop.js?v=472f7fbf'
 import {avatarImage,refreshAvatar} from '/avatar-view.js?v=472f7fbf'
 import { stickerPreviews } from '/sticker-preview.js?v=472f7fbf'
+import { createEmojiUsage, readTabOrder, saveTabOrder, orderTabs } from '/emoji-usage.js?v=472f7fbf'
 import { onRemoval, windowContent, wakeWindowContent, observeResourceDocument } from '/resource-memory.js?v=472f7fbf'
 import {focusChatBottom,focusChatMessage,focusChatRow,captureChatScroll} from '/chat-scroll-anchor.js?v=472f7fbf'
 import {refreshMessageReference} from '/message-reference.js?v=472f7fbf'
@@ -418,7 +419,9 @@ const loadPacks = () => (packsP ||= Promise.all([
 }).catch(e => { packsP = null; throw e }))
 
 // ---------- 表情面板 ----------
-// 常用（最近用过 + 精选）/ Unicode 分组 / 各平台表情包；表情回应和输入框共用
+// 常用（置顶 + 按使用次数和远近自动排）/ Unicode 分组 / 各平台表情包；表情回应和输入框共用
+// 常用和分类顺序只存本机，见 emoji-usage.js；emo-recent 继续写，旧版本页面仍能读到
+const emojiUsage = createEmojiUsage(localStorage)
 const recentEmos = () => { try { return JSON.parse(localStorage.getItem('emo-recent')) || [] } catch { return [] } }
 const pushRecent = (k) => localStorage.setItem('emo-recent', JSON.stringify([k, ...recentEmos().filter((x) => x !== k)].slice(0, 24)))
 
@@ -436,7 +439,10 @@ function emojiBoard(onPick, { mine = new Set(), counts = {}, foot = null, onMedi
   const search = h('input', { type: 'search', class: 'eb-search', 'aria-label': '搜索表情', placeholder: '搜索表情', autocomplete: 'off' })
   const clear = h('button', { type: 'button', class: 'btn-icon', 'aria-label': '清空表情搜索', hidden: true, onclick: () => { search.value = ''; search.dispatchEvent(new Event('input')); search.focus() } }, icon('close'))
   const notice = h('div', { class: 'eb-notice', role: 'status', hidden: true })
-  const board = h('div', { class: 'eb' }, h('div', { class: 'eb-search-row' }, icon('search'), search, clear), notice, tabs, grid, foot)
+  const sortBtn = h('button', { type: 'button', class: 'eb-sort', 'aria-pressed': 'false', title: '调整分类顺序' }, '排序')
+  const sortBar = h('div', { class: 'eb-sortbar', hidden: true })
+  const actions = h('div', { class: 'eb-actions', role: 'group', 'aria-label': '表情操作', hidden: true })
+  const board = h('div', { class: 'eb' }, h('div', { class: 'eb-search-row' }, icon('search'), search, clear, sortBtn), notice, tabs, sortBar, actions, grid, foot)
   const previews = stickerPreviews(grid)
   let removed = false
   onRemoval(board, () => { removed = true; previews.dispose() })
@@ -453,13 +459,14 @@ function emojiBoard(onPick, { mine = new Set(), counts = {}, foot = null, onMedi
     const words = wordResult.status === 'fulfilled' ? wordResult.value : {}
     notice.hidden = packResult.status === 'fulfilled' && wordResult.status === 'fulfilled'
     notice.replaceChildren(...(notice.hidden ? [] : [h('span', null, '部分表情未加载'), h('button', { type: 'button', onclick: () => { notice.hidden = true; load() } }, '重试')]))
-    const pages = [
-      // 常用：最近用过的在前，后面固定跟上下左右箭头和精选
-      { key: 'fav', label: '常用', items: () => [...new Set([...recentEmos(), ...ARROWS, ...pickedEmos()])] },
+    const defaultPages = [
+      // 常用：置顶的在前，再按使用次数和远近自动排，后面固定跟上下左右箭头和精选
+      { key: 'fav', label: '常用', items: () => [...new Set([...emojiUsage.frequent(), ...ARROWS, ...pickedEmos()])] },
       { key: 'pick', label: '精选', items: pickedEmos },
       ...(S.emojiGroups || []).map((g) => ({ key: 'u:' + g.label, label: g.label, items: () => g.items })),
       ...packTabs(packs),
     ]
+    let pages = orderTabs(defaultPages, readTabOrder(localStorage)), sorting = false
     let cur = localStorage.getItem('eb-tab') || (recentEmos().length ? 'fav' : 'pick')
     if (!pages.some((p) => p.key === cur)) cur = 'fav'
     const all = new Map()
@@ -472,17 +479,20 @@ function emojiBoard(onPick, { mine = new Set(), counts = {}, foot = null, onMedi
     const show = () => {
       const tokens = emojiSearchKey(search.value.trim()).split(/\s+/).filter(Boolean)
       clear.hidden = !search.value
-      tabs.hidden = !!tokens.length
-      const tab = (p) => h('button', { type: 'button', class: 'eb-tab' + (p.key === cur ? ' on' : ''),
-        onclick: () => { cur = p.key; localStorage.setItem('eb-tab', cur); show() } }, p.label)
+      tabs.hidden = !!tokens.length && !sorting
+      tabs.classList.toggle('sorting', sorting)
+      const tab = (p) => h('button', { type: 'button', class: 'eb-tab' + (p.key === cur ? ' on' : ''), 'data-tab': p.key,
+        ...(sorting ? { 'aria-label': p.label + '，拖动或按左右方向键调整顺序' } : {}),
+        onclick: () => { if (sorting) return; cur = p.key; localStorage.setItem('eb-tab', cur); show() } }, p.label)
       uniTabs.replaceChildren(h('span', { class: 'eb-cap' }, '表情'), h('div', { class: 'eb-list' }, ...pages.filter((p) => !p.big).map(tab)))
       pakTabs.replaceChildren(h('span', { class: 'eb-cap' }, '表情包'), h('div', { class: 'eb-list' }, ...pages.filter((p) => p.big).map(tab)))
       const pg = pages.find((p) => p.key === cur)
       const matches = tokens.length ? [...all.values()].filter(item => tokens.every(t => /^[a-z0-9]+$/.test(t) ? new RegExp('(^|[^a-z0-9])' + t).test(item.search) : item.search.includes(t))).map(item => item.key) : pg.items()
       const keys = tokens.length ? matches.slice(0, limit) : matches
       grid.className = 'eb-grid' + (tokens.length ? ' searching' : pg.big ? ' big' : '')
-      grid.replaceChildren(...keys.map((k) => h('button', { type: 'button', class: 'eb-btn' + (mine.has(k) ? ' on' : ''), title: all.get(k)?.label || emoLabel(k), 'aria-label': emoLabel(k), 'data-emoji': k,
-        onclick: () => { pushRecent(k); onPick(k) } }, emo(k, true), counts[k] ? h('span', { class: 'n' }, counts[k]) : null)))
+      const pins = new Set(!tokens.length && pg.key === 'fav' ? emojiUsage.pins() : [])
+      grid.replaceChildren(...keys.map((k) => h('button', { type: 'button', class: 'eb-btn' + (mine.has(k) ? ' on' : '') + (pins.has(k) ? ' pinned' : ''), title: all.get(k)?.label || emoLabel(k), 'aria-label': emoLabel(k) + (pins.has(k) ? '，已置顶' : ''), 'data-emoji': k,
+        onclick: () => { emojiUsage.hit(k); pushRecent(k); onPick(k) } }, emo(k, true), counts[k] ? h('span', { class: 'n' }, counts[k]) : null)))
       if(!tokens.length&&pg.key==='p:💗'&&onMediaPick&&S.me){
         grid.append(h('p',{class:'eb-empty'},'右键或长按群聊图片可添加表情，最多 100 张；右键或长按已添加的表情可移除。来源撤回后不再显示。'))
         if(favorites===null&&!favoritesLoading&&!favoritesError){
@@ -529,6 +539,69 @@ function emojiBoard(onPick, { mine = new Set(), counts = {}, foot = null, onMedi
       previews.reset()
     }
     search.oninput = () => { limit = 80; show() }
+    // 右键、长按或键盘菜单键：置顶到常用 / 取消置顶 / 从常用拿掉
+    const closeActions = () => { actions.hidden = true; actions.replaceChildren() }
+    const openActions = (k) => {
+      const pinned = emojiUsage.pinned(k), act = (label, run, done) => h('button', { type: 'button', class: 'eb-act', onclick: () => { run(); closeActions(); show(); toast(done) } }, label)
+      actions.replaceChildren(h('span', { class: 'eb-act-emo' }, emo(k, true)),
+        pinned ? act('取消置顶', () => emojiUsage.unpin(k), '已取消置顶') : act('置顶到常用', () => emojiUsage.pin(k), '已置顶到常用'),
+        (pinned || emojiUsage.tracked(k)) && act('从常用拿掉', () => emojiUsage.forget(k), '已从常用拿掉'),
+        h('button', { type: 'button', class: 'btn-icon', 'aria-label': '关闭表情操作', onclick: closeActions }, icon('close')))
+      actions.hidden = false
+      actions.querySelector('.eb-act')?.focus({ preventScroll: true })
+    }
+    let holdT = 0, held = false, holdAt = null
+    const stopHold = () => { clearTimeout(holdT); holdT = 0 }
+    grid.oncontextmenu = (e) => { const b = e.target.closest?.('.eb-btn[data-emoji]'); if (!b) return; e.preventDefault(); stopHold(); if (!held) openActions(b.dataset.emoji) }
+    grid.onpointerdown = (e) => {
+      held = false; stopHold()
+      const b = e.target.closest?.('.eb-btn[data-emoji]'); if (!b || e.pointerType === 'mouse') return
+      holdAt = [e.clientX, e.clientY]
+      holdT = setTimeout(() => { held = true; openActions(b.dataset.emoji) }, 500)
+    }
+    grid.onpointermove = (e) => { if (holdT && holdAt && Math.abs(e.clientX - holdAt[0]) + Math.abs(e.clientY - holdAt[1]) > 8) stopHold() }
+    grid.onpointerup = grid.onpointercancel = grid.onpointerleave = stopHold
+    grid.addEventListener('scroll', stopHold, { passive: true })
+    // 长按弹出操作后，松手那一下不当成点选
+    grid.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); e.stopPropagation() } }, true)
+    // 调整分类顺序：拖动（手机、鼠标）或左右方向键，松手即保存到本机
+    const saveOrder = () => {
+      const keys = [...tabs.querySelectorAll('.eb-tab[data-tab]')].map(b => b.dataset.tab)
+      saveTabOrder(localStorage, keys); pages = orderTabs(defaultPages, keys)
+    }
+    const setSorting = (on) => {
+      sorting = on; sortBtn.setAttribute('aria-pressed', String(on)); sortBtn.textContent = on ? '完成' : '排序'
+      sortBar.hidden = !on; closeActions()
+      sortBar.replaceChildren(...(on ? [h('span', null, '拖动分类调整顺序，键盘用左右方向键'),
+        h('button', { type: 'button', onclick: () => { saveTabOrder(localStorage, []); pages = orderTabs(defaultPages, []); show() } }, '恢复默认')] : []))
+      show()
+    }
+    sortBtn.onclick = () => setSorting(!sorting)
+    let drag = null
+    tabs.onpointerdown = (e) => {
+      const b = sorting && e.target.closest?.('.eb-tab[data-tab]'); if (!b || e.button) return
+      e.preventDefault(); b.focus({ preventScroll: true })
+      drag = { el: b, id: e.pointerId, list: b.parentElement }; b.classList.add('dragging'); b.setPointerCapture?.(e.pointerId)
+    }
+    tabs.onpointermove = (e) => {
+      if (!drag || e.pointerId !== drag.id) return
+      const over = [...drag.list.children].find(x => { if (x === drag.el) return false; const r = x.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom })
+      if (!over) return
+      const r = over.getBoundingClientRect()
+      drag.list.insertBefore(drag.el, e.clientX < r.left + r.width / 2 ? over : over.nextSibling)
+    }
+    tabs.onpointerup = tabs.onpointercancel = (e) => {
+      if (!drag || e.pointerId !== drag.id) return
+      drag.el.classList.remove('dragging'); drag = null; saveOrder()
+    }
+    tabs.onkeydown = (e) => {
+      const b = sorting && e.target.closest?.('.eb-tab[data-tab]'); if (!b || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+      e.preventDefault(); e.stopPropagation()
+      const other = e.key === 'ArrowLeft' ? b.previousElementSibling : b.nextElementSibling
+      if (!other) return
+      b.parentElement.insertBefore(b, e.key === 'ArrowLeft' ? other : other.nextSibling)
+      b.focus({ preventScroll: true }); saveOrder()
+    }
     show()
   }
   load()
