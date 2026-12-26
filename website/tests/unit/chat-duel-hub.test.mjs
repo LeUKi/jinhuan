@@ -1,7 +1,9 @@
 // 联机牌桌检查：几个人各自领自己的局面、各自提交操作，把整局打完。运行：node --test tests/unit/chat-duel-hub.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDuelHub } from '../../server/chat-duel.mjs'
+import { createDuelHub, createDuelStore } from '../../server/chat-duel.mjs'
+import { D1Database } from '../../server/d1.mjs'
+import { initializeChatRealtimeTestDb } from '../../scripts/chat-realtime-test-db.mjs'
 
 const people = Array.from({ length: 8 }, (_, i) => ({ id: 101 + i, name: '群友' + i, avatar: '' }))
 const pick = (list) => list[Math.floor(Math.random() * list.length)]
@@ -60,6 +62,82 @@ function room(hub, count, options, wants = []) {
   return id
 }
 
+test('邀请写入真实消息表，重复邀请带桌号且以实际邀请人署名', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const db = new D1Database(':memory:')
+  t.after(() => db.close())
+  initializeChatRealtimeTestDb(db.sqlite)
+  db.sqlite.exec(`INSERT INTO users(id,username,created_at,updated_at) VALUES(101,'host',1,1),(102,'guest',1,1);
+    INSERT INTO chat_groups(id,name,created_at) VALUES(8,'牌桌群',1);
+    INSERT INTO chat_members(group_id,user_id,joined_at) VALUES(8,101,1),(8,102,1)`)
+  const hub = createDuelHub({ store: createDuelStore(db) })
+  await hub.ready
+  const { id } = hub.open(8, people[0], { call: true })
+  hub.command(8, id, people[1], { do: 'sit' })
+  assert.throws(() => hub.command(8, id, people[1], { do: 'call' }), /两分钟/)
+  now += 120001
+  assert.throws(() => hub.command(8, id, people[2], { do: 'call' }), status(403))
+  hub.command(8, id, people[1], { do: 'call' })
+  const rows = db.sqlite.prepare("SELECT user_id,body,system_ref FROM chat_messages WHERE system_kind='duel_open' ORDER BY id").all()
+  assert.deepEqual(rows.map((r) => r.user_id), [101, 102])
+  assert.deepEqual(rows.map((r) => r.system_ref), [id, `${id}:${now}`])
+  assert.ok(rows[1].body.startsWith(people[1].name))
+  await hub.stop()
+})
+test('喊人冷却跨重启和换桌生效，同一人到别的群不受影响', async () => {
+  const store = memory(), first = createDuelHub({ store })
+  const { id } = first.open(2, people[0], { call: true })
+  await first.stop()
+  const next = createDuelHub({ store })
+  await next.ready
+  assert.throws(() => next.command(2, id, people[0], { do: 'call' }), /两分钟/)
+  const other = next.open(2, people[0], { call: true })
+  assert.equal(store.calls.length, 1)
+  assert.throws(() => next.command(2, other.id, people[0], { do: 'call' }), /两分钟/)
+  next.open(3, people[0], { call: true })
+  assert.deepEqual(store.calls.map((r) => r.gid), [2, 3])
+  await next.stop()
+})
+test('终局后有人离桌，原空位和离桌者的位置仍空着，其他人可以再来一局', async () => {
+  const hub = createDuelHub({ store: memory() })
+  const id = room(hub, 3, { size: 4 })
+  const table = hub.tables.get(id)
+  table.state = 'ended'
+  table.seats[1].left = true
+  hub.command(2, id, people[2], { do: 'leave' })
+  assert.throws(() => hub.command(2, id, people[1], { do: 'again' }), status(403))
+  hub.command(2, id, people[0], { do: 'again' })
+  assert.equal(table.state, 'waiting')
+  assert.deepEqual(table.seats.map((seat) => seat?.bot ? 'bot' : seat?.uid ?? null), [101, null, null, 'bot'])
+  await hub.stop()
+})
+test('巡查等待存档读取，写入或散桌清理失败后下次巡查重试', async (t) => {
+  const store = memory(), load = Promise.withResolvers()
+  store.load = () => load.promise
+  const hub = createDuelHub({ store })
+  const wait = hub.sweep()
+  let done = false
+  wait.then(() => { done = true })
+  await sleep(0)
+  assert.equal(done, false)
+  load.resolve([])
+  await wait
+  const errors = t.mock.method(console, 'error', () => {})
+  const failOnce = async () => { throw Error('暂时写入失败') }
+  t.mock.method(store, 'save').mock.mockImplementationOnce(failOnce)
+  t.mock.method(store, 'remove').mock.mockImplementationOnce(failOnce)
+  const { id } = hub.open(2, people[0])
+  await hub.sweep()
+  assert.equal(hub.tables.get(id).dirty, true)
+  await hub.sweep()
+  assert.ok(store.rows.has(id))
+  hub.command(2, id, people[0], { do: 'leave' })
+  await hub.sweep()
+  assert.ok(!store.rows.has(id))
+  assert.equal(errors.mock.callCount(), 2)
+  await hub.stop()
+})
 test('开桌规矩：坐满、准备、房主权限、踢人、换房主', async () => {
   const store = memory(), hub = createDuelHub({ store, speed: 100 })
   const { id } = hub.open(2, people[0], { options: { size: 3, identity: false }, call: true })

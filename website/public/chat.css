@@ -3581,8 +3581,8 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel.crowd.short .seat-plate { padding-top: 6px; }
 .cm-duel.crowd.short [data-part=roster] .seat-gear { gap: 1px; min-height: 17px; }
 .cm-duel.crowd.short [data-part=roster] .seat-gear > * { height: 17px; font-size: 11px; line-height: 17px; }
-.cm-duel.short .duel-tray { position: relative; }
-.cm-duel.short [data-part=tip] { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 4; }
+.cm-duel .duel-tray { position: relative; }
+.cm-duel [data-part=tip] { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 4; }
 .cm-duel.crowd.short .seat-text { font-size: 11px; line-height: 1.2; }
 .cm-duel.crowd.short .duel-centre { min-height: 64px; }
 .cm-duel.crowd.short [data-part=stage] { scale: .52; margin-block: -44px; }

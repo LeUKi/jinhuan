@@ -63,6 +63,7 @@ const realtime = createChatRealtime(process.env.CHAT_REALTIME_GROUPS ?? secrets.
 if (realtime.groups.size) env.CHAT_REALTIME = realtime
 // 群聊牌局：牌桌在本进程内存里，停机时存盘，启动后接着打
 env.DUEL = createDuelHub({ store: createDuelStore(db) })
+await env.DUEL.ready
 const replayChatRpc = createChatRpcReplay(env, app, dispatchWorker)
 
 // ---------- 后台任务（ctx.waitUntil） ----------

@@ -12152,7 +12152,7 @@ function chatMsg(m, { cont, pane, pending } = {}) {
   if(['duel_open','duel_result'].includes(m.system_kind)) {
     const open=m.system_kind==='duel_open'
     return h('div',{class:'ca-message',role:'note'},h('div',{class:'ca-message-body'},h('b',{'aria-hidden':'true'},'♣'),h('div',null,h('small',null,'群聊牌局'),h('strong',null,m.deleted?'播报已撤回':m.body))),
-      !m.deleted&&pane?.openDuel&&h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>pane.openDuel(open?m.system_ref:'')},open?'加入牌局':'我也开一桌'))
+      !m.deleted&&pane?.openDuel&&h('button',{class:'btn btn-ghost sm',type:'button',onclick:()=>pane.openDuel(open?m.system_ref?.split(':',1)[0]:'')},open?'加入牌局':'我也开一桌'))
   }
   if(m.system_kind==='title_raffle_open')return h('div',{class:'cm-welcome cm-title-raffle',role:'note'},
     h('span',{class:'cm-welcome-star','aria-hidden':'true'},icon('raffle')),

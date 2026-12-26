@@ -76,7 +76,10 @@ chatDuel.get(base + '/:id', async (c) => {
 chatDuel.post(base + '/:id', async (c) => {
   sameOrigin(c)
   const r = await enter(c), id = table(c), body = await boundedJson(c, 2000)
-  if (body.do === 'call') await requireGroupSpeaking(c, r.gid, r.user.id)
+  if (body.do === 'call') {
+    await checkPollPosting(c, r.user)
+    await requireGroupSpeaking(c, r.gid, r.user.id)
+  }
   const user = await person(r)
   return reply(c, () => r.hub.command(r.gid, id, user, body))
 })

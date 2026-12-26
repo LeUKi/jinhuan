@@ -8,6 +8,7 @@ const RULES = createHash('sha256').update(createDuel.toString()).digest('hex').s
 const HOLD_MS = 10000
 const PACE = { fast: 0.6, normal: 1, slow: 1.8 }
 const MAX_PER_GROUP = 8
+const CALL_MS = 120000
 const ONLINE_MS = 6000 // 上一个请求结束后多久没有新请求算离线
 const AWAY_PLAY_MS = 9000 // 对局中离线多久交给电脑
 const AWAY_SEAT_MS = 180000 // 没开局时离线多久让出座位
@@ -41,6 +42,8 @@ export function createDuelHub({ store, speed = 1 }) {
   const tables = new Map()
   const lobby = new Map() // 群号 -> { rev, waiters }
   const seen = new Map() // 用户 -> { polls, at }
+  const lastCalls = new Map() // 群号和邀请人 -> 上次喊人的时间，换桌也保留
+  const pendingRemovals = new Set()
   let closed = false
 
   // ---------- 等待与通知 ----------
@@ -98,12 +101,21 @@ export function createDuelHub({ store, speed = 1 }) {
     const used = new Set(table.seats.map((seat) => seat?.name))
     return { bot: true, name: botNames.find((name) => !used.has(name)) || '电脑', ready: true, team: fewer(table) }
   }
+  async function removeDropped(id) {
+    try {
+      await store.remove(id)
+      pendingRemovals.delete(id)
+    } catch (error) {
+      pendingRemovals.add(id)
+      console.error('散桌存档清理失败', error?.message)
+    }
+  }
   function drop(table) {
     clearTimers(table)
     table.gone = true
     if (table.duel) table.duel.inner.stop()
     tables.delete(table.id)
-    void store.remove(table.id)
+    void removeDropped(table.id)
     touch(table, true)
   }
   function open(gid, user, raw = {}) {
@@ -120,14 +132,21 @@ export function createDuelHub({ store, speed = 1 }) {
     tables.set(table.id, table)
     here(user.id)
     touch(table, true)
-    if (raw.call) call(table, true)
+    if (raw.call) call(table, user, true)
     return { id: table.id }
   }
-  // 在群里喊人。同一桌两分钟最多一条。
-  function call(table, fresh = false) {
-    table.called = Date.now()
-    const { name, uid } = table.seats[seatOf(table, table.host)]
-    void store.call({ id: table.id, gid: table.gid, uid, name, options: table.options, open: table.seats.filter((seat) => !seat).length, fresh })
+  // 同一桌或同一个人在同一群里，两分钟只喊一次。冷却期内仍可开桌。
+  function call(table, user, fresh = false) {
+    const now = Date.now(), key = `${table.gid}:${user.id}`
+    if (now - Math.max(table.called ?? 0, lastCalls.get(key) ?? 0) < CALL_MS) {
+      if (fresh) return
+      refuse('刚喊过人，过两分钟再喊')
+    }
+    lastCalls.set(key, now)
+    table.called = now
+    table.caller = user.id
+    table.dirty = true
+    void store.call({ id: table.id, gid: table.gid, uid: user.id, name: user.name, options: table.options, open: table.seats.filter((seat) => !seat).length, fresh })
       .catch((error) => console.error('牌局邀请没发出去', error?.message))
   }
   function sit(table, user, { seat, ...wish } = {}) {
@@ -300,12 +319,18 @@ export function createDuelHub({ store, speed = 1 }) {
   // 再来一局：还在的人留在座位上，电脑也留着。
   function again(table, uid) {
     if (table.state === 'playing') refuse('这局还没打完')
-    if (seatOf(table, uid) < 0) refuse('你不在这桌', 403)
+    const me = table.seats[seatOf(table, uid)]
+    if (!me || me.left) refuse('你不在这桌', 403)
     if (table.state === 'ended') {
       table.duel = null
       table.broken = ''
       table.state = 'waiting'
-      table.seats = table.seats.map((seat) => (seat.bot ? { bot: true, name: seat.name, ready: true, team: seat.team } : seat.left || !online(seat.uid) && seat.uid !== uid ? null : { ...seat, ready: false, missed: 0, idle: false, away: false }))
+      table.seats = table.seats.map((seat) => {
+        if (!seat) return null
+        if (seat.bot) return { bot: true, name: seat.name, ready: true, team: seat.team }
+        if (seat.left || (!online(seat.uid) && seat.uid !== uid)) return null
+        return { ...seat, ready: false, missed: 0, idle: false, away: false }
+      })
       passHost(table)
       if (table.gone) return
     }
@@ -428,6 +453,7 @@ export function createDuelHub({ store, speed = 1 }) {
         break
       case 'kick': {
         host(); waiting()
+        if (!Number.isInteger(body.seat)) refuse('座位无效', 400)
         const other = table.seats[body.seat]
         if (!other || other.bot || other.uid === user.id) refuse('座位无效', 400)
         table.kicked.add(other.uid)
@@ -454,8 +480,7 @@ export function createDuelHub({ store, speed = 1 }) {
       case 'start': start(table, user.id); break
       case 'call':
         mine(); waiting()
-        if (Date.now() - (table.called || 0) < 120000) refuse('刚喊过人，过两分钟再喊')
-        call(table)
+        call(table, user)
         break
       case 'again': again(table, user.id); break
       case 'auto':
@@ -478,7 +503,10 @@ export function createDuelHub({ store, speed = 1 }) {
 
   // ---------- 巡查：掉线、发呆、没人的桌子，顺便存盘 ----------
   async function sweep() {
+    await ready
     const now = Date.now()
+    for (const [key, at] of lastCalls) if (now - at >= CALL_MS) lastCalls.delete(key)
+    for (const id of pendingRemovals) await removeDropped(id)
     for (const table of [...tables.values()]) {
       for (const uid of table.viewers.keys()) if (!online(uid)) table.viewers.delete(uid)
       if (table.state === 'playing') {
@@ -503,13 +531,21 @@ export function createDuelHub({ store, speed = 1 }) {
   }
   async function save(table) {
     table.dirty = false
-    if (table.state === 'ended') return store.remove(table.id)
-    const { id, gid, host, state, options, seats, games, match, seed, inputs, started } = table
-    const room = table.live && table.duel?.room
-    await store.save(id, gid, JSON.stringify({
-      rules: RULES, id, gid, host, state, options, seats, games, match, seed, started, kicked: [...table.kicked],
-      ...(state === 'playing' ? { inputs, naps: table.naps, step: room.step, asked: room.asked } : {}),
-    })).catch((error) => { table.dirty = true; console.error('牌桌没存上', error?.message) })
+    try {
+      if (table.state === 'ended') {
+        await store.remove(table.id)
+        return
+      }
+      const { id, gid, host, state, options, seats, games, match, seed, inputs, started, called, caller } = table
+      const room = table.duel?.room
+      await store.save(id, gid, JSON.stringify({
+        rules: RULES, id, gid, host, state, options, seats, games, match, seed, started, called, caller, kicked: [...table.kicked],
+        ...(state === 'playing' ? { inputs, naps: table.naps, step: room.step, asked: room.asked } : {}),
+      }))
+    } catch (error) {
+      table.dirty = true
+      console.error('牌桌没存上', error?.message)
+    }
   }
   async function restore() {
     for (const { data } of await store.load()) {
@@ -517,6 +553,7 @@ export function createDuelHub({ store, speed = 1 }) {
       try {
         const saved = JSON.parse(data)
         table = { ...saved, rev: 1, dirty: true, kicked: new Set(saved.kicked), viewers: new Map(), waiters: new Set(), timers: new Map(), at: Date.now(), alone: 0, saved, live: true }
+        if (saved.caller != null && saved.called) lastCalls.set(`${table.gid}:${saved.caller}`, saved.called)
         for (const seat of table.seats) if (seat?.uid != null) seen.set(seat.uid, { polls: 0, at: Date.now() + 15000 })
         tables.set(table.id, table)
         if (saved.state !== 'playing') continue
@@ -539,7 +576,9 @@ export function createDuelHub({ store, speed = 1 }) {
 
   async function stop() {
     clearInterval(timer)
+    await ready
     await sweeping
+    for (const id of pendingRemovals) await removeDropped(id)
     // 先存盘再停，停下之后的操作都不算。
     for (const table of tables.values()) if (table.live !== false) await save(table)
     closed = true
@@ -560,7 +599,7 @@ export function createDuelStore(db) {
     save: (id, gid, data) => db.prepare(`INSERT INTO chat_duel_tables(id,group_id,data,updated_at) VALUES(?1,?2,?3,?4)
       ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`).bind(id, gid, data, now()).run(),
     remove: (id) => db.prepare('DELETE FROM chat_duel_tables WHERE id=?').bind(id).run(),
-    call: ({ id, gid, uid, name, options, open, fresh }) => post(gid, uid, fresh ? `${name} 开了一桌牌局，玩法和三国杀一样，来坐` : `${name} 的群聊牌局：${duelMode(options)}，${open ? '还差 ' + open + ' 人' : '人齐了，可以来旁观'}`, 'duel_open', id).run(),
+    call: ({ id, gid, uid, name, options, open, fresh }) => post(gid, uid, fresh ? `${name} 开了一桌牌局，玩法和三国杀一样，来坐` : `${name} 邀请群友来打牌，${duelMode(options)}，${open ? '还差 ' + open + ' 人' : '人齐了，可以来旁观'}`, 'duel_open', fresh ? id : `${id}:${Date.now()}`).run(),
     async result({ table, rows, text, winners }) {
       const at = now()
       const list = rows.map((r) => db.prepare(`INSERT OR IGNORE INTO chat_duel_results(match_id,group_id,user_id,hero,identity,players,humans,won,finished_at)
