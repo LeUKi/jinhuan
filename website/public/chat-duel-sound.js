@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 群聊牌局的音效。全部用代码现算，没有录音，也没有取自任何游戏的素材。
 const RATE = 32000
-const blank = (long) => new Float32Array(Math.ceil(RATE * long))
+export const blank = (long) => new Float32Array(Math.ceil(RATE * long))
 // 固定的噪声，同一个音效每次听起来都一样。
 function noise(seed = 1) {
   let s = seed
   return () => (s = (s * 16807) % 2147483647) / 1073741823.5 - 1
 }
-function mix(out, part, at = 0, volume = 1) {
+export function mix(out, part, at = 0, volume = 1) {
   const from = Math.round(at * RATE)
   for (let i = 0; i < part.length && from + i < out.length; i++) out[from + i] += part[i] * volume
   return out
 }
 // 拨弦：一小段噪声在环里打转，像古琴、琵琶。soft 越大越闷。
-function pluck(freq, long, soft = 0.5) {
+export function pluck(freq, long, soft = 0.5) {
   const out = blank(long)
   const size = Math.round(RATE / freq)
   const rand = noise(Math.round(freq))
@@ -31,7 +31,7 @@ function pluck(freq, long, soft = 0.5) {
   return level(out, 0.6)
 }
 // 掠过的风声：噪声过一个会移动的带通。
-function sweep(long, from, to, narrow = 0.5, peak = 0.5, seed = 7) {
+export function sweep(long, from, to, narrow = 0.5, peak = 0.5, seed = 7) {
   const out = blank(long)
   const rand = noise(seed)
   let low = 0
@@ -53,7 +53,7 @@ function metal(base, long, parts = [1, 1.51, 2.27, 2.93, 4.11]) {
   })
   return level(out, 0.6)
 }
-function drum(from, to, long) {
+export function drum(from, to, long) {
   const out = blank(long)
   let turn = 0
   for (let i = 0; i < out.length; i++) {
@@ -63,7 +63,7 @@ function drum(from, to, long) {
   }
   return level(out, 0.8)
 }
-function level(out, peak) {
+export function level(out, peak) {
   let max = 0
   for (const v of out) max = Math.max(max, Math.abs(v))
   // 头尾各留几毫秒渐变，免得“啪”一声。
