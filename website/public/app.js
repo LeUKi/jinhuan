@@ -421,7 +421,10 @@ const loadPacks = () => (packsP ||= Promise.all([
 // ---------- 表情面板 ----------
 // 常用（置顶 + 按使用次数和远近自动排）/ Unicode 分组 / 各平台表情包；表情回应和输入框共用
 // 常用和分类顺序只存本机，见 emoji-usage.js；emo-recent 继续写，旧版本页面仍能读到
-const emojiUsage = createEmojiUsage(localStorage)
+const emojiUsage = createEmojiUsage({
+  getItem: key => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+})
 const recentEmos = () => { try { return JSON.parse(localStorage.getItem('emo-recent')) || [] } catch { return [] } }
 const pushRecent = (k) => localStorage.setItem('emo-recent', JSON.stringify([k, ...recentEmos().filter((x) => x !== k)].slice(0, 24)))
 
@@ -444,6 +447,15 @@ function emojiBoard(onPick, { mine = new Set(), counts = {}, foot = null, onMedi
   const actions = h('div', { class: 'eb-actions', role: 'group', 'aria-label': '表情操作', hidden: true })
   const board = h('div', { class: 'eb' }, h('div', { class: 'eb-search-row' }, icon('search'), search, clear, sortBtn), notice, tabs, sortBar, actions, grid, foot)
   const previews = stickerPreviews(grid)
+  // 长按时操作栏会把表情推开，松手产生的点击可能落在操作栏本身。
+  let held = false
+  board.addEventListener('pointerdown', () => { held = false }, true)
+  board.addEventListener('click', e => {
+    if (!held || e.detail === 0) return
+    held = false
+    e.preventDefault()
+    e.stopPropagation()
+  }, true)
   let removed = false
   onRemoval(board, () => { removed = true; previews.dispose() })
   board.addEventListener('keydown', e => {
@@ -545,16 +557,24 @@ function emojiBoard(onPick, { mine = new Set(), counts = {}, foot = null, onMedi
       const pinned = emojiUsage.pinned(k), act = (label, run, done) => h('button', { type: 'button', class: 'eb-act', onclick: () => { run(); closeActions(); show(); toast(done) } }, label)
       actions.replaceChildren(h('span', { class: 'eb-act-emo' }, emo(k, true)),
         pinned ? act('取消置顶', () => emojiUsage.unpin(k), '已取消置顶') : act('置顶到常用', () => emojiUsage.pin(k), '已置顶到常用'),
-        (pinned || emojiUsage.tracked(k)) && act('从常用拿掉', () => emojiUsage.forget(k), '已从常用拿掉'),
+        ...((pinned || emojiUsage.tracked(k)) ? [act('从常用拿掉', () => emojiUsage.forget(k), '已从常用拿掉')] : []),
         h('button', { type: 'button', class: 'btn-icon', 'aria-label': '关闭表情操作', onclick: closeActions }, icon('close')))
       actions.hidden = false
       actions.querySelector('.eb-act')?.focus({ preventScroll: true })
     }
-    let holdT = 0, held = false, holdAt = null
+    let holdT = 0, holdAt = null
     const stopHold = () => { clearTimeout(holdT); holdT = 0 }
-    grid.oncontextmenu = (e) => { const b = e.target.closest?.('.eb-btn[data-emoji]'); if (!b) return; e.preventDefault(); stopHold(); if (!held) openActions(b.dataset.emoji) }
+    grid.oncontextmenu = (e) => {
+      const b = e.target.closest?.('.eb-btn[data-emoji]')
+      if (!b) return
+      e.preventDefault()
+      const touch = !!holdT || e.pointerType === 'touch' || e.pointerType === 'pen'
+      stopHold()
+      if (!held) openActions(b.dataset.emoji)
+      if (touch) held = true
+    }
     grid.onpointerdown = (e) => {
-      held = false; stopHold()
+      stopHold()
       const b = e.target.closest?.('.eb-btn[data-emoji]'); if (!b || e.pointerType === 'mouse') return
       holdAt = [e.clientX, e.clientY]
       holdT = setTimeout(() => { held = true; openActions(b.dataset.emoji) }, 500)
@@ -562,8 +582,6 @@ function emojiBoard(onPick, { mine = new Set(), counts = {}, foot = null, onMedi
     grid.onpointermove = (e) => { if (holdT && holdAt && Math.abs(e.clientX - holdAt[0]) + Math.abs(e.clientY - holdAt[1]) > 8) stopHold() }
     grid.onpointerup = grid.onpointercancel = grid.onpointerleave = stopHold
     grid.addEventListener('scroll', stopHold, { passive: true })
-    // 长按弹出操作后，松手那一下不当成点选
-    grid.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); e.stopPropagation() } }, true)
     // 调整分类顺序：拖动（手机、鼠标）或左右方向键，松手即保存到本机
     const saveOrder = () => {
       const keys = [...tabs.querySelectorAll('.eb-tab[data-tab]')].map(b => b.dataset.tab)
@@ -581,7 +599,9 @@ function emojiBoard(onPick, { mine = new Set(), counts = {}, foot = null, onMedi
     tabs.onpointerdown = (e) => {
       const b = sorting && e.target.closest?.('.eb-tab[data-tab]'); if (!b || e.button) return
       e.preventDefault(); b.focus({ preventScroll: true })
-      drag = { el: b, id: e.pointerId, list: b.parentElement }; b.classList.add('dragging'); b.setPointerCapture?.(e.pointerId)
+      drag = { el: b, id: e.pointerId, list: b.parentElement }; b.classList.add('dragging')
+      // 重排会移动按钮，交给固定容器捕获，拖到面板外松手也能完成排序。
+      tabs.setPointerCapture?.(e.pointerId)
     }
     tabs.onpointermove = (e) => {
       if (!drag || e.pointerId !== drag.id) return
