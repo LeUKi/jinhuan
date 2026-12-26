@@ -5,7 +5,7 @@ import {
   atlas, createDuel, color, deck, delayed, equipment, equipmentSlots, face, goals, help, heroByName, gained, identities, lordSkills, names, packs, playable, teamNames,
   shaNames, slots, targeted, tricks, weaponRange,
 } from '/chat-duel-rules.js'
-import { cards, skins } from '/chat-duel-heroes.js'
+import { cards, grades, skins } from '/chat-duel-heroes.js'
 import { musicLong, renderMusic } from '/chat-duel-music.js'
 import { rate, render as renderSound } from '/chat-duel-sound.js'
 
@@ -1769,6 +1769,36 @@ export function createDuelPanel({
     const [by, file] = [].concat(worn[role] || [])
     return list?.find((skin) => skin[1] === file) || list?.find((skin) => skin[0] === (by || myName)) || list?.[0]
   }
+  // 卡面品质：只加质感，不影响强弱。清单里按图片编号写了的听清单的；没写时默认那张高一档，主公武将再高一档。
+  function gradeOf(role, skin) {
+    const info = heroByName(role)
+    const grade = grades[skin[1]] || (info?.strong ? '传说' : skins[role]?.[0] !== skin ? '普通' : info?.lord ? '史诗' : '稀有')
+    return grade in foils ? grade : ''
+  }
+  const foils = { 稀有: 'rare', 史诗: 'epic', 传说: 'legend' }
+  function foil(role, skin) {
+    const grade = gradeOf(role, skin)
+    return grade && node('i', '', 'foil ' + foils[grade])
+  }
+  // 大图跟着手指或鼠标反光，松开后自己慢慢晃。
+  function shine(card) {
+    if (calm.matches) return
+    const move = ({ clientX, clientY }) => {
+      const box = card.parentNode.getBoundingClientRect()
+      const x = Math.max(-1, Math.min(1, ((clientX - box.left) / box.width) * 2 - 1))
+      const y = Math.max(-1, Math.min(1, ((clientY - box.top) / box.height) * 2 - 1))
+      card.classList.add('held')
+      card.style.setProperty('--x', x.toFixed(3))
+      card.style.setProperty('--y', y.toFixed(3))
+    }
+    const rest = () => {
+      card.classList.remove('held')
+      card.style.removeProperty('--x')
+      card.style.removeProperty('--y')
+    }
+    card.onpointermove = move
+    for (const type of ['pointerleave', 'pointercancel', 'pointerup']) card.addEventListener(type, rest)
+  }
   // 自己报名的那名武将。
   const myHero = () => Object.keys(skins).find((role) => playable.some((info) => info.name === role) && skins[role].some((skin) => skin[0] === myName)) || ''
   const artUrl = (skin, face = '') => '/chat-duel/heroes/' + skin[1] + face + '.webp'
@@ -1804,6 +1834,7 @@ export function createDuelPanel({
     item.style.backgroundImage = `url("${artUrl(skin)}")`
     item.style.backgroundSize = 100 / wide + '% auto'
     item.style.backgroundPosition = place(x, wide, 0.5) + '% ' + place(y, tall, high) + '%'
+    item.append(foil(roleOf(who), skin) || '')
     return item
   }
   // 座位每次刷新都会重建内容，图只在换人或换卡面时才重做，免得闪。
@@ -1845,7 +1876,14 @@ export function createDuelPanel({
     const back = node('span', '', 'duel-blur')
     back.style.backgroundImage = `url("${artUrl(skin, '-face')}")`
     const img = h('img', { src: artUrl(skin), alt: role + '原画' })
-    frame.append(back, img)
+    const card = node('div', '', 'duel-card-art')
+    const sheen = foil(role, skin)
+    card.append(img, sheen || '')
+    frame.append(back, card)
+    if (sheen) {
+      card.append(node('small', gradeOf(role, skin), 'grade ' + foils[gradeOf(role, skin)]))
+      shine(card)
+    }
     const row = node('div', '', 'duel-skins')
     const swap = (next) => {
       wear(role, next)
@@ -1859,7 +1897,10 @@ export function createDuelPanel({
       })
       const face = node('span', '', 'duel-face')
       face.style.backgroundImage = `url("${artUrl(other, '-face')}")`
-      item.append(face, node('small', other[0]))
+      const label = node('small', other[0])
+      const grade = gradeOf(role, other)
+      if (grade) label.append(node('b', grade, 'grade ' + foils[grade]))
+      item.append(face, label)
       item.setAttribute('aria-pressed', other === skin)
       row.append(item)
     }

@@ -3206,6 +3206,26 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-peek .duel-art { aspect-ratio: 2 / 3; }
 .cm-duel .duel-peek small { position: absolute; inset: auto 0 0; padding: 18px 0 6px; background: linear-gradient(transparent, #000b); color: #fff; font-size: 12px; }
 .cm-duel .duel-whole { position: relative; display: grid; place-items: center; overflow: hidden; margin-top: 10px; border-radius: 14px; background: #22262b; }
+/* 卡面品质：质感直接盖在原画上。小图是静态的，只有大图会动。 */
+.cm-duel .duel-art { position: relative; }
+.cm-duel .foil { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.cm-duel .foil::before, .cm-duel .foil::after { content: ""; position: absolute; inset: -12% -70%; transform: translate(calc(var(--x, 0) * 22%), calc(var(--y, 0) * 5%)); }
+.cm-duel .foil.rare::before { background: linear-gradient(114deg, #fff0 30%, #ffffff73 44%, #fff 50%, #ffffff73 56%, #fff0 70%); mix-blend-mode: soft-light; }
+.cm-duel .foil.rare::after { background: linear-gradient(114deg, #fff0 38%, #eaf5ff3d 50%, #fff0 62%); }
+.cm-duel .foil.epic::before { background: linear-gradient(114deg, #0000001f 31%, #ffffffd9 31.3% 39%, #0000 39.3% 40.6%, #ffffff8c 41% 43%, #0000001f 43.3% 56%, #ffffffb3 56.3% 65%, #0000001f 65.3%); mix-blend-mode: overlay; }
+.cm-duel .foil.epic::after { background: linear-gradient(114deg, #fff0 31%, #ffffff52 31.3%, #ffffff1a 39%, #fff0 39.3% 41%, #ffffff33 41.3% 43%, #fff0 43.3% 56%, #ffffff14 56.3%, #ffffff40 65%, #fff0 65.3%); }
+.cm-duel .foil.legend::before { background: repeating-linear-gradient(114deg, #0000 0, #e0245e 3%, #e08a14 6%, #1fae54 9%, #0000 12%, #0000 13%, #1487d6 16%, #6a3df0 19%, #c22bd0 22%, #0000 25%); mix-blend-mode: color-dodge; opacity: .5; }
+.cm-duel .foil.legend::after { background: linear-gradient(114deg, #fff0 34%, #ffffff59 34.3%, #ffffff14 41%, #fff0 41.3% 55%, #ffffff38 55.3% 57%, #fff0 57.3%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90' fill='%23fff' fill-opacity='.7'%3E%3Cpath d='M14 8l1.200 4.800L20 14l-4.800 1.200L14 20l-1.200-4.800L8 14l4.800-1.200zM66 38l.900 3.100L70 42l-3.100.900L66 46l-.900-3.100L62 42l3.100-.900zM34 66l1 4 4 1-4 1-1 4-1-4-4-1 4-1z'/%3E%3Ccircle cx='48' cy='16' r='.9'/%3E%3Ccircle cx='80' cy='74' r='1.100'/%3E%3Ccircle cx='10' cy='50' r='.8'/%3E%3C/svg%3E"); }
+.cm-duel .duel-card-art { position: relative; overflow: hidden; line-height: 0; touch-action: pan-y; transform: perspective(900px) rotateY(calc(var(--x, 0) * 7deg)) rotateX(calc(var(--y, 0) * -4deg)); transition: transform .35s ease-out; }
+.cm-duel .duel-card-art.held, .cm-duel .held .foil::before, .cm-duel .held .foil::after { transition: transform .08s linear; animation: none; }
+.cm-duel .duel-card-art .foil::before, .cm-duel .duel-card-art .foil::after { transition: transform .35s ease-out; animation: duel-sheen 6s ease-in-out infinite alternate; }
+@keyframes duel-sheen { from { transform: translateX(-24%); } to { transform: translateX(24%); } }
+@media (prefers-reduced-motion: reduce) { .cm-duel .duel-card-art, .cm-duel .duel-card-art .foil::before, .cm-duel .duel-card-art .foil::after { animation: none; transition: none; } }
+.cm-duel .grade { --ink: #a9d4ff; color: var(--ink); }
+.cm-duel .grade.epic { --ink: #d9b3ff; }
+.cm-duel .grade.legend { --ink: #ffd76a; }
+.cm-duel .duel-skins .grade { margin-left: 4px; font-weight: 700; }
+.cm-duel .duel-card-art .grade { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 4px; background: #000a; box-shadow: inset 0 0 0 1px var(--ink); font: 700 13px/1.4 var(--brush); }
 .cm-duel .duel-blur { position: absolute; inset: -30px; background-size: cover; background-position: center; filter: blur(24px) brightness(.6); }
 .cm-duel .duel-whole img { position: relative; display: block; height: min(46dvh, 440px); aspect-ratio: 2 / 3; object-fit: contain; }
 .cm-duel .duel-skins { display: flex; justify-content: safe center; gap: 8px; margin: 8px 0 2px; padding: 3px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -3216,7 +3236,8 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-skin-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 0; font-size: 13px; color: var(--text-2); }
 .cm-duel .duel-skin-note button:not(.cm-ibtn) { flex: none; min-height: 36px; padding: 0 12px; font-size: 13px; }
 .cm-duel [data-part=look] .duel-whole { margin: 0; }
-.cm-duel [data-part=look] .duel-whole img { width: 100%; height: auto; max-height: calc(94dvh - 160px); }
+.cm-duel [data-part=look] .duel-card-art { width: min(100%, (94dvh - 160px) * 2 / 3); }
+.cm-duel [data-part=look] .duel-whole img { width: 100%; height: auto; }
 .cm-duel [data-part=lookClose]:not(.cm-ibtn) { width: 100%; min-height: 42px; margin-top: 6px; }
 .cm-duel [data-part=generals] button { padding: 7px 8px; text-align: left; }
 .cm-duel [data-part=generals] small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--text-2); }
