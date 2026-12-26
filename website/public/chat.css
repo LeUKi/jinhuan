@@ -3058,10 +3058,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-card small { font-size: clamp(9px,var(--strip,74) * .42px,12px); font-weight: 700; line-height: 1; letter-spacing: -.5px; white-space: nowrap; }
 .cm-duel .duel-card small.red { color: #cf3a34; }
 .cm-duel .duel-card b { width: 1em; font: 900 min(var(--n) * 1px,var(--strip,74) * 1px - 7px)/1.02 "Songti SC","Noto Serif SC","Source Han Serif SC",serif; white-space: normal; word-break: break-all; }
-.cm-duel .duel-card img { position: absolute; right: 4px; bottom: 5px; width: 32px; height: 32px; object-fit: contain; }
-.cm-duel .duel-card img.own { right: 1px; bottom: 2px; width: 46px; height: 46px; opacity: .72; }
-.cm-duel .duel-card img.glyph { opacity: .9; }
-.cm-duel .duel-card img.sketch { right: -7px; bottom: -9px; width: 62px; height: 62px; opacity: .5; object-fit: cover; -webkit-mask: radial-gradient(circle at 56% 60%,#000 28%,#0000 62%); mask: radial-gradient(circle at 56% 60%,#000 28%,#0000 62%); }
+.cm-duel .duel-card img { position: absolute; width: 46px; height: 46px; object-fit: contain; }
 .cm-duel .duel-card .duel-fallback { position: absolute; right: 6px; bottom: 8px; }
 .cm-duel .duel-played .duel-card { scale: 1.3; }
 .cm-duel .duel-played > small { margin-top: 22px; }
@@ -3378,10 +3375,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-card .corner { left: 7px; top: 8px; }
 .cm-duel .duel-card b { font: 900 min(var(--n) * 1px,var(--strip,74) * 1px - 9px)/1.02 var(--brush); }
 .cm-duel .duel-card small.red { color: #c3281a; }
-.cm-duel .duel-card img.own { right: 4px; bottom: 5px; opacity: .85; }
-.cm-duel .duel-card img { right: 7px; bottom: 8px; }
-.cm-duel .duel-card img.glyph { width: 36px; height: 36px; opacity: .92; }
-.cm-duel .duel-card:is(.shandian,.juedou,.huogong) img.glyph { width: 31px; height: 31px; right: 5px; bottom: 5px; }
+.cm-duel .duel-card img { right: 4px; bottom: 5px; opacity: .85; }
 .cm-duel .duel-card .rank { position: absolute; right: 4px; top: 4px; min-width: 18px; padding: 0 4px; border-radius: 5px; background: #2a3a36; color: #ffe9b8; font: 700 12px/18px system-ui, sans-serif; text-align: center; }
 .cm-duel .duel-card .rank.defense { background: #12483d; color: #a8f5da; }
 .cm-duel .duel-card .rank.offense { background: #6b3410; color: #ffcf9f; }
@@ -3425,7 +3419,21 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .mine .cm-text, .cm-duel .open .mine .cm-text { background: #c9a35a3d; }
 .cm-duel .duel-note { color: #c4bc9f; }
 .cm-duel .duel-hp, .cm-duel .red { color: #ff8b74; }
-.cm-duel .stamp img { background: #f2e6c8; }
+.cm-duel .stamp { --k: #a33a24; --wash: #fbf0dc; }
+.cm-duel .stamp.trick { --k: #27598f; --wash: #dfe9ef; }
+.cm-duel .stamp.gear { --k: #56702c; --wash: #eeedd0; }
+.cm-duel .stamp.huosha { --k: #e0580f; --wash: #ffd2a6; }
+.cm-duel .stamp.leisha { --k: #5a49c8; --wash: #d3d3fb; }
+.cm-duel .stamp img { width: 34px; height: 34px; margin: -5px 0; border-radius: 7px; background: var(--wash); box-shadow: 0 0 0 1.5px var(--k); }
+.cm-duel [data-part=catalog] h4 { grid-column: 1 / -1; margin: 8px 0 0; color: #f3dfae; font: 700 15px/1.4 var(--brush); }
+.cm-duel [data-part=catalog] .kind:not(.cm-ibtn) { display: grid; justify-items: center; gap: 5px; padding: 7px 2px 6px; font-size: 12px; }
+.cm-duel [data-part=catalog] .kind small { display: none; }
+.cm-duel [data-part=catalog] .duel-card img { width: 46px; margin: 0; }
+.cm-duel .duel-copies { display: flex; gap: 6px; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.cm-duel .duel-copies .duel-card { flex: none; }
+.cm-duel [data-part=catalog] .kind .duel-card { isolation: isolate; }
+.cm-duel .foot:has(.duel-copies) { display: block; z-index: 3; }
+.cm-duel .foot:has(.duel-copies) p { margin: 6px 0 0; max-height: 92px; }
 
 .cm-duel dialog { background: linear-gradient(#20302f, #162122); border-radius: 14px; box-shadow: inset 0 0 0 1px #c9a35a80, inset 0 0 0 4px #0003, 0 20px 60px #000b; }
 .cm-duel dialog::backdrop { background: #050b0cb3; }
@@ -3478,7 +3486,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel.short [data-part=hand] { height: 107px; padding-top: 5px; }
 .cm-duel.short [data-part=hand] :is(button:not(.cm-ibtn),.duel-card) { height: 92px; }
 .cm-duel.short [data-part=hand] .duel-card b { font-size: min(var(--n) * .86px,var(--strip,74) * 1px - 7px); }
-.cm-duel.short [data-part=hand] .duel-card img.own { width: 40px; height: 40px; }
+.cm-duel.short [data-part=hand] .duel-card img { width: 40px; height: 40px; }
 .cm-duel.short:has(.people) [data-part=slot]:not(:has(.open)) { display: none; }
 .cm-duel.short [data-part=stage] { scale: .56; }
 .cm-duel.short .duel-mine { padding-bottom: 0; }
