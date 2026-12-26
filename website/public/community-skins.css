@@ -31,11 +31,18 @@
 .cskin-bubble::before,.cskin-bubble::after,.cskin-reply::before,.cskin-reply::after,.cskin-title::before,.cskin-title::after,.cskin-badge::before,.cskin-badge::after,.cskin-frame::before,.cskin-frame::after{pointer-events:none!important}
 
 /* 发布样式会晚于主站样式加载，也允许使用 !important。层中的 !important 优先，工坊预览文档使用自己的样式表。 */
+/* 群聊里当前看得见的消息（bubble-visibility.js 标记 data-bubble-live）按作者写的次数循环；
+   滚出视口或切到后台的消息不保留动画，和官方气泡一致，回到视口后重新播放。其他位置的装扮仍只播一轮。 */
 @layer community-skin-motion {
-  :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame),
-  :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame)::before,
-  :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame)::after {
+  :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame):not(.cm-row[data-bubble-live="true"] *),
+  :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame):not(.cm-row[data-bubble-live="true"] *)::before,
+  :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame):not(.cm-row[data-bubble-live="true"] *)::after {
     animation-iteration-count: 1 !important;
+  }
+  .cm-row:not([data-bubble-live="true"]) :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame),
+  .cm-row:not([data-bubble-live="true"]) :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame)::before,
+  .cm-row:not([data-bubble-live="true"]) :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame)::after {
+    animation-name: none !important;
   }
   html:is([data-page-hidden="true"], [data-bubble-motion="pause"]) :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame),
   html:is([data-page-hidden="true"], [data-bubble-motion="pause"]) :is(.cskin-bubble, .cskin-reply, .cskin-title, .cskin-badge, .cskin-frame)::before,
