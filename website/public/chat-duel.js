@@ -6,6 +6,7 @@ import {
   shaNames, slots, targeted, tricks, weaponRange,
 } from '/chat-duel-rules.js'
 import { cards, skins } from '/chat-duel-heroes.js'
+import { musicLong, renderMusic } from '/chat-duel-music.js'
 import { rate, render as renderSound } from '/chat-duel-sound.js'
 
 // 快捷回应。都是给这里写的闲话，不是任何游戏的台词；点了会当成一条群消息发出去。
@@ -242,6 +243,7 @@ export function createDuelPanel({
     observer.disconnect()
     for (const dialog of panel.querySelectorAll('dialog[open]')) dialog.close()
     panel.hidden = true
+    tune()
     hallWatch?.stop()
     if (net && net.frame?.seat < 0) unplug()
     el('fx').replaceChildren()
@@ -261,6 +263,7 @@ export function createDuelPanel({
   function destroy() {
     destroyed = true
     close()
+    pane.ownerDocument.removeEventListener('visibilitychange', tune)
     audio?.close().catch(() => {})
     unplug()
     solo?.stop()
@@ -709,6 +712,7 @@ export function createDuelPanel({
   const wishBody = () => ({ want: wish(), skin: wish() ? skinOf(wish())?.[1] || '' : '' })
   function showHall() {
     view = 'hall'
+    tune()
     room = null
     closeChoice()
     refresh()
@@ -879,9 +883,52 @@ export function createDuelPanel({
         speaker = audio.createDynamicsCompressor()
         speaker.connect(audio.destination)
       }
-      if (audio.state !== 'running') return audio.resume()
+      if (audio.state !== 'running') return audio.resume().then(tune)
     } catch {}
+    tune()
   }
+  // ---- 背景音乐：默认关，在菜单里开。♪ 是总开关，关掉就都不响。
+  let song = null
+  let songClip = null
+  const musicOn = () => Boolean(recall('duel-music', {}).on)
+  // 该响就响，该停就停。回大厅、收起牌桌、切到别的页面都停，回来接着放。
+  function tune() {
+    const doc = pane.ownerDocument
+    const play = loud && musicOn() && !destroyed && !panel.hidden && view === 'table' && !doc.hidden && audio?.state === 'running'
+    if (!play) {
+      if (!song) return
+      const { src, gain, from } = song
+      const at = audio.currentTime
+      song = null
+      songFrom = (at - from) % musicLong
+      gain.gain.setTargetAtTime(0, at, 0.12)
+      src.stop(at + 0.6)
+      return
+    }
+    if (song) return
+    // 第一次开要算一会儿，算好再来一次。
+    if (!songClip) {
+      songClip = renderMusic(() => new Promise((done) => setTimeout(done))).then((wave) => {
+        songClip = audio.createBuffer(1, wave.length, rate)
+        songClip.copyToChannel(wave, 0)
+        tune()
+      }).catch(() => (songClip = null))
+      return
+    }
+    if (songClip instanceof Promise) return
+    const src = audio.createBufferSource()
+    const gain = audio.createGain()
+    const now = audio.currentTime
+    src.buffer = songClip
+    src.loop = true
+    gain.gain.setValueAtTime(0, now)
+    gain.gain.linearRampToValueAtTime(0.45, now + 1.5)
+    src.connect(gain).connect(speaker)
+    src.start(now, songFrom)
+    song = { src, gain, from: now - songFrom }
+  }
+  let songFrom = 0
+  pane.ownerDocument.addEventListener('visibilitychange', tune)
   function sound(name, wait = 0) {
     // 没醒就不排队，否则一醒过来会一起响。
     if (!loud || panel.hidden || audio?.state !== 'running') return
@@ -917,6 +964,7 @@ export function createDuelPanel({
     store('duel-sound', { on: loud })
     drawSound()
     void Promise.resolve(wake()).then(() => sound('turn'))
+    tune()
   }
   for (const type of ['pointerup', 'keydown']) panel.addEventListener(type, () => void wake())
   drawSound()
@@ -1062,6 +1110,17 @@ export function createDuelPanel({
         syncAsk()
         toast(askFirst() ? '之后这类技能发动前都会先问你' : '之后这类技能会自动发动')
       })
+    add('背景音乐：' + (loud && musicOn() ? '开' : '关') + '，点一下' + (loud && musicOn() ? '关掉' : '打开'), () => {
+      const on = !(loud && musicOn())
+      store('duel-music', { on })
+      if (on && !loud) {
+        loud = true
+        store('duel-sound', { on: true })
+        drawSound()
+      }
+      void wake()
+      tune()
+    })
     add('怎么玩', () => openGuide('rules'))
     if (link?.kind === 'solo') {
       add('电脑出牌：' + (quick.on ? '快' : '正常') + '，点一下切换', () => (quick.on = !quick.on))
@@ -2724,6 +2783,7 @@ export function createDuelPanel({
     if (at >= 0) buttons()[at]?.focus({ preventScroll: true })
   }
   function render() {
+    tune()
     if (destroyed || panel.hidden || view !== 'table' || !room) return
     const me_ = hero()
     panel.classList.toggle('my-turn', !!me_ && room.turn === me_.playerid && !me_.dead && !room.ended && room.phase === 'play')
