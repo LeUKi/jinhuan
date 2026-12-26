@@ -2917,22 +2917,27 @@ export function createDuel({ seats = [], identity = false, mode = '', roles = []
     const wishes = new Map()
     for (const p of shuffle(room.players.slice()).sort((a, b) => Number(b.identity === '主公') - Number(a.identity === '主公')))
       if (!p.role && pool.includes(p.want)) wishes.set(p, take([p.want]))
-    // 开了强将，每人的候选里先放一名。
-    const elite = (wish) => (strong && !wish.some((name) => heroByName(name).strong) ? pool.filter((name) => heroByName(name).strong).slice(0, 1) : [])
+    // 先给所有人留好强将，再补齐候选，避免前排或地主额外抽走后排的保底。
+    if (strong) {
+      const isStrong = (name) => heroByName(name).strong
+      const elites = pool.filter(isStrong)
+      for (const p of room.players) {
+        const wish = wishes.get(p) || []
+        if (!p.role && !wish.some(isStrong) && elites.length) wishes.set(p, [...wish, ...take([elites.shift()])])
+      }
+    }
     const lord = room.players.find((p) => p.identity === '主公' || p.identity === '地主')
     if (lord && !lord.role) {
-      const wish = [...(wishes.get(lord) || [])]
-      wish.push(...take(elite(wish)))
+      const wish = wishes.get(lord) || []
       // 地主没有主公武将的优待，改成多看三张候选。
       const landlord = lord.identity === '地主'
-      const kings = landlord ? [] : pool.filter((name) => heroByName(name).lord).slice(0, Math.max(1, choices > 5 ? 3 : 2))
+      const kings = landlord ? [] : pool.filter((name) => heroByName(name).lord).slice(0, Math.min(choices - wish.length, choices > 5 ? 3 : 2))
       const more = pool.filter((name) => !kings.includes(name)).slice(0, Math.max(0, choices + (landlord ? 3 : 0) - kings.length - wish.length))
       await offer(lord, [...wish, ...take([...kings, ...more])])
     }
     const rest = room.players.filter((p) => !p.role)
     const hands = rest.map((p) => {
-      const wish = [...(wishes.get(p) || [])]
-      wish.push(...take(elite(wish)))
+      const wish = wishes.get(p) || []
       return [...wish, ...take(pool.slice(0, choices - wish.length))]
     })
     await Promise.all(rest.map((p, i) => offer(p, hands[i])))

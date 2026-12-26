@@ -3455,7 +3455,7 @@ export function createDuelPanel({
       panel.classList.toggle('mid', height <= 800)
       panel.classList.toggle('tiny', height <= 600)
       const short = panel.classList.contains('short')
-      if (panel.classList.toggle('short', height <= 740) !== short && room) render()
+      if (panel.classList.toggle('short', height <= 780) !== short && room) render()
       panel.style.setProperty('--dock', Math.max(74, Math.min(168, height * 0.17)) + 'px')
       body.style.height = ''
       if (isOpen()) hold()

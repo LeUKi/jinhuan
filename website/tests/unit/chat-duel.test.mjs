@@ -374,6 +374,28 @@ const T = {
       const p=await setup(['势魏延','张飞','马超']);const x=C('s',4,'sha');p[1].hp=2;p[0].hand=[x,C('s',5,'shan'),C('s',6,'shan')];p[1].hand=[C('s',9,'sha')];await go(p[0],x,p[1]);eq([p[1].hp,p[1].hand.length],[1,1],'都不满足')
     },
     async 狂骨二级(){const[a,b]=await setup(['势魏延','张飞','马超']);D.grant(a,'狂骨·二级');D.room.playPhase=true;a.hp=2;a.hand=[C('s',2,'shan')];const n=D.shaLimit(a);script=[()=>'both',first];await D.hurt(b,{source:a,num:2});eq([a.hp,a.hand.length,D.shaLimit(a)],[3,1,n+1],'每次伤害一回');D.room.playPhase=false},
+    async 主公点名与强将不超额() {
+      const seats = Array.from({length: 5}, (_, i) => ({name: 'P'+i, human: true, want: '张辽'}))
+      const g = R.createDuel({seats, identity: true, strong: true, choices: 3, random: R.seeded(3), sleep: tick})
+      try {
+        void g.start()
+        const names = g.room.players.find(p => p.identity === '主公').pending.choices
+        eq([names.length, names.includes('张辽'), names.some(n => R.heroByName(n).strong)], [3, true, true])
+      } finally { g.inner.stop() }
+    },
+    async 八人局每席预留强将() {
+      for (const choices of [3, 5, 8]) for (const want of ['', '神吕布', '张飞']) {
+        const seats = Array.from({length: 8}, (_, i) => ({name: 'P'+i, human: true, want: i ? '' : want}))
+        const g = R.createDuel({seats, strong: true, choices, random: R.seeded(5), sleep: tick})
+        try {
+          void g.start()
+          const hands = g.room.players.map(p => p.pending.choices)
+          eq(hands.every(list => list.length === choices && list.some(n => R.heroByName(n).strong)), true)
+          eq(new Set(hands.flat()).size, 8 * choices, '候选不能跨座重复')
+          if (want) eq(hands[0].includes(want), true, '保留点名武将')
+        } finally { g.inner.stop() }
+      }
+    },
     async 强将开关(){
       const names=strong=>{const g=R.createDuel({strong,random:R.seeded(5),sleep:tick,seats:Array.from({length:8},(_,i)=>({name:'P'+i,human:true,want:i?'':'神吕布'}))});g.start();const out=g.room.players.map(p=>p.pending.choices);g.inner.stop();return out}
       const isStrong=n=>R.heroByName(n).strong;await tick();eq(names(false).flat().some(isStrong),false,'默认没有，点名也没用');const on=names(true);eq([on.every(l=>l.some(isStrong)),on[0].includes('神吕布'),on.every(l=>l.length===5)],[true,true,true])
