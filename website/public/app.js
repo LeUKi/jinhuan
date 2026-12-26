@@ -324,7 +324,7 @@ const fmtN = (n) => (n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + '
 
 // ---------- 平台表情 ----------
 // 形如 [bb:doge]，图片放在 /stickers/{pack}/{name}.{ext}
-const STICKER_EXT = { bb: 'png', bm: 'png', tieba: 'png', weibo: 'png', qq: 'gif', alu: 'png', ld: 'png', muscle: 'webp', heartgif: 'webp', touhou: 'webp', nga: 'png' }
+const STICKER_EXT = { bb: 'png', bm: 'png', tieba: 'png', weibo: 'png', qq: 'gif', alu: 'png', ld: 'png', muscle: 'webp', heartgif: 'webp', touhou: 'webp', nga: 'png', paiju: 'webp', paijuka: 'webp' }
 const STICKER_RE = /\[([a-z]+):([a-z0-9_]+)\]/g
 // 首次渲染不依赖打开表情面板；自建混合格式最多尝试三个受支持后缀。
 const sticker = (pack, name, cls = 'stk') => {
@@ -408,7 +408,10 @@ let STICKER_DUPES = {}
 const loadPacks = () => (packsP ||= Promise.all([
   fetch('/stickers/packs.json').then((r) => r.json()),
   fetch('/stickers/dupes.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
-]).then(([ps, dupes]) => {
+  // 随源码走的表情包；素材清单里已经有同名的包时以素材清单为准
+  fetch('/stickers/extra-packs.json').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+]).then(([base, dupes, extra]) => {
+  const ps = [...base, ...extra.filter((p) => !base.some((b) => b.key === p.key))]
   ps.forEach((p) => { STICKER_EXT[p.key] ||= p.ext })
   STICKER_DUPES = dupes || {}
   return ps

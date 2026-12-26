@@ -25,6 +25,9 @@ public/mini-cdn/
 public/stickers/**/*.webp
 public/stickers/**/*.png
 public/stickers/**/*.gif
+# 牌局小人两组表情是自己画的，体积小，随源码走（清单在 public/stickers/extra-packs.json）
+!public/stickers/paiju/*.webp
+!public/stickers/paijuka/*.webp
 public/assets/**/*.webp
 public/assets/**/*.png
 public/assets/**/*.gif
