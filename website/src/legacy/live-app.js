@@ -174,6 +174,7 @@ import { RANK_REWARDS, rankReward } from '../shared/rank-rewards'
 import { passwordInput } from '../shared/schemas'
 import { TITLE_COLLECTION } from '../shared/title-collection'
 import { STICKERS } from '../stickers'
+import { EXTRA_STICKERS } from '../stickers-extra'
 import { titleLevelSql } from '../title-growth'
 import { drawDueTitleRaffle, raffleTitleId } from '../title-raffle'
 
@@ -379,7 +380,7 @@ var EMOJIS = [
 	["👀", "围观"],
 	["🤝", "握手"]
 ];
-var isReaction = (k) => k === "+1" || UNICODE_EMOJI.has(k) || STICKERS.has(k) || EMOJIS.some(([e]) => e === k);
+var isReaction = (k) => k === "+1" || UNICODE_EMOJI.has(k) || STICKERS.has(k) || EXTRA_STICKERS.has(k) || EMOJIS.some(([e]) => e === k);
 var SENSITIVE_TAGS = [
 	"番号/车牌",
 	"番号",
@@ -11369,7 +11370,7 @@ var STICKER_RE = /\[([a-z]+:[a-z0-9_]+)\]/g;
 function cleanReply(raw) {
 	const text = String(raw ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
 	if (!text) fail(400, "说一句吧");
-	if ([...text.replace(STICKER_RE, (m, k) => STICKERS.has(k) ? "□" : m)].length > REPLY_MAX) fail(400, `一句回应最多 ${REPLY_MAX} 个字`);
+	if ([...text.replace(STICKER_RE, (m, k) => STICKERS.has(k) || EXTRA_STICKERS.has(k) ? "□" : m)].length > REPLY_MAX) fail(400, `一句回应最多 ${REPLY_MAX} 个字`);
 	if (/https?:|www\.|[a-z0-9-]+\.(com|cn|net|org|io|top|xyz|me)\b/i.test(text)) fail(400, "一句回应里不能带链接");
 	return text;
 }
