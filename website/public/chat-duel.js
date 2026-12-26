@@ -164,7 +164,7 @@ export function createDuelPanel({
 <div class="duel-intro foot"><div data-part="detailArt"></div><p data-part="detail"></p></div>
 <p>组队时同一队的人一起赢，打到场上只剩一队为止。斗D主是一个地主打两个农民。</p>
 <p>混战里活到最后就赢。身份场里，主公和忠臣要消灭反贼和内奸；主公阵亡时，内奸独活则内奸赢，否则反贼赢。电脑只看场上公开的表现判断敌友。</p>
-<small>适配自 <a href="https://github.com/libnoname/noname/tree/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core">无名杀标准包 / 神华 / 军争</a> · <a href="/chat-duel/GPL.txt">GPL-3.0</a> · <a href="/chat-duel-rules.js">规则源码</a> · <a href="/chat-duel-standard.js">牌堆源码</a> · <a href="/chat-duel.js">界面源码</a></small>
+<small>适配自 <a href="https://github.com/libnoname/noname/tree/9fae6c85849ceecbce4716f1a101d38a8370964d/apps/core">无名杀标准包 / 神华 / 军争 / 神话再临 / 冰世</a> · <a href="/chat-duel/GPL.txt">GPL-3.0</a> · <a href="/chat-duel-rules.js">规则源码</a> · <a href="/chat-duel-standard.js">牌堆源码</a> · <a href="/chat-duel.js">界面源码</a></small>
 </dialog>
 `
   const parts = Object.fromEntries(
@@ -322,6 +322,8 @@ export function createDuelPanel({
         skills: (data.skills || []).map((name) => skillInfo.get(name)),
         hand, cargo: pile(data.cargo), judge: pile(data.judge), fields: pile(data.fields), wounds: pile(data.wounds),
         masks: typeof data.masks === 'number' ? Array(data.masks).fill('') : data.masks || [], morph: data.morph || null,
+        stars: pile(data.stars), marks: data.marks || {}, gale: Array(data.gale || 0).fill(-1), fog: Array(data.fog || 0).fill(-1), lent: data.lent || [], stripped: !!data.stripped,
+        sure: data.sure || 0, loose: data.loose || 0, extra: data.extra || 0, roomy: data.roomy || 0,
         used: data.used || {}, limited: data.limited || {}, attacks: data.attacks || 0, qimou: data.qimou || 0, tianyi: data.tianyi || '', shuangxiong: data.shuangxiong || '',
         dead: !!data.dead, dying: !!data.dying, facedown: !!data.facedown, linked: !!data.linked, drunk: !!data.drunk, luoyi: !!data.luoyi,
       })
@@ -399,6 +401,7 @@ export function createDuelPanel({
       else {
         const pending = (room.pending = { min: 1, max: 1, ...data, picked: [] })
         if (data.kind === 'cards' || data.kind === 'sort') pending.choices = data.choices.map(real)
+        if (data.looks) pending.looks = data.looks.map(([zone, list]) => [zone, list.map(real)])
         if (data.gift) pending.gift = data.gift.map(real)
         if (data.kind === 'sort') sortCards(pending)
         if (data.kind === 'players') pending.choices = data.choices.map(at)
@@ -505,7 +508,7 @@ export function createDuelPanel({
   // ---- 单机：规则就在本页跑，规则和联机是同一份。
   let solo = null
   const quick = { get on() { try { return localStorage.getItem('duel-quick') === '1' } catch { return false } }, set on(v) { try { localStorage.setItem('duel-quick', v ? '1' : '0') } catch {} } }
-  function playAlone({ identity, mode = '', size, role = '随机', picked = [] }) {
+  function playAlone({ identity, mode = '', size, role = '随机', picked = [], strong = false }) {
     solo?.stop()
     let table
     const show = () => {
@@ -515,6 +518,7 @@ export function createDuelPanel({
     const duel = createDuel({
       identity,
       mode,
+      strong,
       roles: role === '随机' ? [] : [role],
       seats: Array.from({ length: size }, (_, i) => ({ name: seats[i], human: !i, role: picked[i] === '随机' ? '' : picked[i] })),
       sleep: (ms) => new Promise((done) => setTimeout(done, quick.on ? ms / 2.5 : ms)),
@@ -522,7 +526,7 @@ export function createDuelPanel({
     })
     const link = {
       kind: 'solo',
-      setup: { identity, mode, size, role, picked },
+      setup: { identity, mode, size, role, picked, strong },
       act: async (move) => duel.act(0, move),
       again: show,
       expire: () => duel.expire(duel.room.players[0]),
@@ -712,7 +716,7 @@ export function createDuelPanel({
   // 玩法：身份场、混战、自由组队、三人斗地主。
   const modes = { identity: '身份场', melee: '混战', team: '组队', landlord: '斗D主' }
   const modeOf = (options) => (modes[options.mode] ? options.mode : options.identity === false ? 'melee' : 'identity')
-  const modeName = (options) => (modeOf(options) === 'landlord' ? '三人斗D主' : options.size + ' 人' + modes[modeOf(options)])
+  const modeName = (options) => (modeOf(options) === 'landlord' ? '三人斗D主' : options.size + ' 人' + modes[modeOf(options)]) + (options.strong ? ' · 强将' : '')
   const modeNote = (options) => ({
     identity: () => rolesText(options.size),
     melee: '谁也不帮谁，活到最后的赢。',
@@ -792,6 +796,7 @@ export function createDuelPanel({
       part('组队', '几个人都能开。开局前每人在自己的座位上选队，最多四队，怎么分自己商量，两边人数不用一样。', '队伍是公开的。打到场上只剩一队，这一队的人都算赢，先离场的也算。'),
       part('斗D主', '就是三国杀的斗地主，名字是群友起的。固定三人。开局随机一人当地主，另外两人是农民，身份公开。地主先手，多 1 点体力，选将时多看三张候选。', '地主多两个技能。飞扬：判定阶段开始时，可以弃两张牌，把自己判定区的牌全弃掉。跋扈：准备阶段多摸一张牌，出牌阶段可以多出一张【杀】。', '一个农民离场时，另一个农民可以选摸两张牌或回复 1 点体力。地主离场农民赢，两个农民都离场地主赢。'),
       part('你的回合', '先摸两张牌，再随便出牌，最后点「结束回合」。手牌比体力多的部分要弃掉。', '点一张牌会说明它的用处；要选人的牌，再点对方的武将，或者直接把牌拖过去。'),
+      part('强将', '神将和势魏延比普通武将强得多，平时不会出现。开桌时打开「强将」，每个人的候选里至少有一名。', '身份场里，选了神将的人要再选一个势力，只影响别人的主公技。'),
       part('最常用的牌', '【杀】打一个够得着的人，每回合一般只能出一张。', '【闪】别人对你出【杀】时用来躲。', '【桃】回复 1 点体力，也能救体力到 0 的人。', '【无懈可击】让一张锦囊对某个人失效。', '装备点一下就穿上，武器能让你打得更远。'),
       part('够不够得着', '座位挨着的人距离是 1，隔一个人是 2，两边取近的算。没有武器时只能打到距离 1 的人，够不着的人会变暗。'),
       part('中途有事', '超时没选，系统会替你跳过；两次没理就由电脑代打，回来点「自己来」就能接着玩。'),
@@ -1131,6 +1136,8 @@ export function createDuelPanel({
         mode !== 'landlord' && chips('人数', [2, 3, 4, 5, 6, 7, 8], f.options.size, String, 'size'),
         node('p', noteOf(f.options)),
         chips('候选武将', [3, 5, 8], f.options.choices, (v) => v + ' 选 1', 'choices'),
+        chips('强将', [false, true], !!f.options.strong, (v) => (v ? '开' : '关'), 'strong'),
+        f.options.strong && node('p', strongNote),
         chips('出牌时间', ['fast', 'normal', 'slow'], f.options.pace, (v) => paceName[v], 'pace')),
       h('section', { class: 'room-go' },
         mine && node('p', host ? (free ? '还差 ' + free + ' 人。可以等群友来，也可以现在就开。' : '人齐了。') : mine.ready ? '坐好了，等 ' + f.seats[f.host]?.name + ' 开局。' : '准备好了就点一下。', 'room-say'),
@@ -1138,6 +1145,7 @@ export function createDuelPanel({
       mine && node('p', '等人的时候可以收起牌桌去群里聊天，座位给你留着，开局会叫你。', 'hall-none'),
     ].filter(Boolean)
   }
+  const strongNote = '每个人的候选里至少有一名强将：八名神将和势魏延。比普通武将强得多。'
   const rolesText = (size) => {
     const count = {}
     for (const name of identities[size]) count[name] = (count[name] || 0) + 1
@@ -1316,6 +1324,7 @@ export function createDuelPanel({
     el('pool').replaceChildren()
     el('choiceNote').hidden = true
     confirm.disabled = true
+    confirm.hidden = false
     confirm.textContent = verb
     el('choiceSkip').hidden = !pending.skip
     el('choiceSkip').textContent = pending.skip || ''
@@ -1393,15 +1402,27 @@ export function createDuelPanel({
       gone.append(cardFace(card), node('small', who(by)))
       pool.append(gone)
     }
-    el('choiceNote').hidden = groups.some(([, list]) => list[0]?.info)
+    // 没有能选的牌时只剩「看完了」。
+    const idle = !groups.some(([, list]) => list.length)
+    el('confirm').hidden = idle
+    el('choiceNote').hidden = idle || groups.some(([, list]) => list[0]?.info)
     el('choiceNote').textContent = '把牌拖出去松手，或点一下'
+    // 只给看、不能选的牌。
+    for (const [zone, list] of pending.looks || []) {
+      pool.append(node('h4', zone + ' · ' + list.length + ' 张'))
+      for (const card of list) {
+        const shown = node('span', '', 'only-look')
+        shown.append(cardFace(card))
+        pool.append(shown)
+      }
+    }
     if (!panel.hidden) el('choice').showModal()
   }
   function outside({ clientX: x, clientY: y }) {
     const r = el('choice').getBoundingClientRect()
     return x < r.left + 8 || x > r.right - 8 || y < r.top + 8 || y > r.bottom - 8
   }
-  // 观星：上下两摞，拖着排，或点一下换到另一摞。
+  // 观星和七星：上下两摞，拖着排，或点一下换到另一摞。
   function sortCards(pending) {
     const box = openChoice(pending, '就这样放')
     const pool = el('pool')
@@ -1409,13 +1430,24 @@ export function createDuelPanel({
     el('choiceNote').hidden = false
     el('choiceNote').textContent = '拖着排，或点一下换到另一摞'
     const cardAt = new Map()
-    const [top, rest] = ['牌堆顶 · 左边的先摸到', '牌堆底'].map((title) => {
+    const { keep } = pending
+    // 七星换牌时，留下的星张数不能变。
+    const count = () => {
+      if (keep === undefined) return
+      const n = top.children.length
+      el('confirm').disabled = n !== keep
+      el('confirm').textContent = n === keep ? '就这样换' : n > keep ? '星多了 ' + (n - keep) + ' 张' : '星还差 ' + (keep - n) + ' 张'
+    }
+    const [top, rest] = (pending.piles || ['牌堆顶 · 左边的先摸到', '牌堆底']).map((title) => {
       const row = node('div', '', 'duel-pile')
       pool.append(node('h4', title), row)
       return row
     })
     for (const card of pending.choices) {
-      const item = button('', () => (item.parentNode === top ? rest : top).append(item))
+      const item = button('', () => {
+        ;(item.parentNode === top ? rest : top).append(item)
+        count()
+      })
       item.append(cardFace(card))
       cardAt.set(item, card)
       pullable(item, {
@@ -1427,11 +1459,12 @@ export function createDuelPanel({
           }) || null
           if (item.parentNode !== row || (item.nextSibling !== next && next !== item)) row.insertBefore(item, next)
         },
-        drop: () => false,
+        drop: () => (count(), false),
       })
-      top.append(item)
+      ;(top.children.length < (keep ?? Infinity) ? top : rest).append(item)
     }
     el('confirm').disabled = false
+    count()
     el('confirm').onclick = () => box.finish({ cards: [...top.children, ...rest.children].map((item) => cardAt.get(item)), top: top.children.length })
     if (!panel.hidden) el('choice').showModal()
   }
@@ -1472,13 +1505,17 @@ export function createDuelPanel({
     if (!panel.hidden) el('choice').showModal()
   }
   // 单机开局的设置。wish 为真时只点名想玩的武将，联机入座后用。
-  function setupRoom({ identity = true, mode = '', size = 5, role = '随机', picked = [], wish: only = false } = {}) {
+  function setupRoom({ identity = true, mode = '', size = 5, role = '随机', picked = [], strong = false, wish: only = false } = {}) {
+    if (only) strong = !!net?.frame?.options.strong
     // 单机不分队：和电脑没法商量。
     if (mode !== 'landlord') mode = ''
     const castOf = () => (mode ? ['地主', '农民'] : identities[size])
     if (el('menu').open) el('menu').close()
     const chosen = Array.from({ length: 8 }, (_, i) => (heroByName(picked[i]) ? picked[i] : '随机'))
     if (only) chosen[0] = wish() || '随机'
+    const allowed = (name) => strong || !heroByName(name)?.strong
+    const trim = () => chosen.forEach((name, i) => { if (!allowed(name)) chosen[i] = '随机' })
+    trim()
     let seat = 0
     let pack = heroByName(chosen[0])?.pack || '标准'
     const pill = (label, on, action) => {
@@ -1496,6 +1533,8 @@ export function createDuelPanel({
           pill('混战', !identity && !mode, () => { identity = false; mode = ''; role = '随机'; draw() }),
           pill('斗D主', !!mode, () => { identity = false; mode = 'landlord'; size = 3; seat = Math.min(seat, 2); role = '随机'; draw() })),
         ...(mode ? [] : [row('人数', ...[2, 3, 4, 5, 6, 7, 8].map((n) => pill(String(n), size === n, () => { size = n; seat = Math.min(seat, n - 1); if (!identities[n].includes(role)) role = '随机'; draw() })))]),
+        row('强将', ...[false, true].map((on) => pill(on ? '开' : '关', strong === on, () => { strong = on; trim(); pack = on ? '强将' : pack === '强将' ? '标准' : pack; draw() }))),
+        ...(strong ? [node('p', strongNote)] : []),
         ...(identity || mode ? [node('p', mode ? noteOf({ mode }) : rolesText(size))] : []),
       )
       el('rolesList').replaceChildren(
@@ -1508,14 +1547,14 @@ export function createDuelPanel({
           return item
         }),
       )
-      el('heroPacks').replaceChildren(...packs.map((name) => pill(name, pack === name, () => { pack = name; draw() })))
+      el('heroPacks').replaceChildren(...packs.filter((name) => strong || name !== '强将').map((name) => pill(name, pack === name, () => { pack = name; draw() })))
       const pool = atlas.filter((info) => info.pack === pack)
       const choose = (name) => { chosen[seat] = name; draw() }
       const current = heroByName(chosen[seat])
       el('heroArt').replaceChildren(...(current ? [artButton(current.name, draw)] : []))
       el('heroDetail').textContent = current
         ? current.name + ' · ' + current.hp + ' 体力\n' + current.skills.map((skill) => skill.name + '：' + skill.info).join('\n')
-        : only || !seat ? '开局时从几张候选里选一名' : '从 ' + playable.length + ' 名武将里随机抽一名'
+        : only || !seat ? '开局时从几张候选里选一名' : '从 ' + playable.filter((info) => allowed(info.name)).length + ' 名武将里随机抽一名'
       const taken = only ? [] : chosen.slice(0, size)
       el('generals').replaceChildren(
         pill('随机', !current, () => choose('随机')),
@@ -1535,7 +1574,7 @@ export function createDuelPanel({
       el('roles').close()
       if (!only) {
         hallWatch?.stop()
-        return playAlone({ identity, mode, size, role: identity || mode ? role : '随机', picked: chosen.slice(0, size) })
+        return playAlone({ identity, mode, size, role: identity || mode ? role : '随机', picked: chosen.slice(0, size), strong })
       }
       store('duel-want', { want: chosen[0] === '随机' ? '' : chosen[0] })
       if (net) void attempt(() => command(net.id, { do: 'want', ...wishBody() }))
@@ -1563,6 +1602,15 @@ export function createDuelPanel({
   // 座位上要让人一眼看到的状态：全称和缩写。
   function states(p) {
     return [
+      p.marks.nu && ['暴怒 ' + p.marks.nu + ' 枚', '怒' + p.marks.nu],
+      p.marks.ren && ['忍 ' + p.marks.ren + ' 枚', '忍' + p.marks.ren],
+      p.marks.yan && ['梦魇 ' + p.marks.yan + ' 枚，神关羽阵亡时会从最多的人里选一个判定', '魇' + p.marks.yan],
+      p.stars.length && ['有 ' + p.stars.length + ' 张星' + (p === hero() ? '：' + p.stars.map((card) => face(card) + names[card.name]).join('、') : ''), '星' + p.stars.length],
+      p.fog.length && ['大雾：只有雷电伤害有效', '雾'],
+      p.gale.length && ['狂风：受到的火焰伤害 +' + p.gale.length, '风'],
+      p.stripped && ['防具在这个回合无效', '破防'],
+      p.sure && ['壮誓：接下来 ' + p.sure + ' 张牌无距离限制、不能被响应', '必中' + p.sure],
+      p.loose && ['壮誓：接下来 ' + p.loose + ' 张牌不计次数', '多出' + p.loose],
       p.linked && ['铁索横置，受到属性伤害会传导', '连'],
       p.facedown && ['武将牌翻面，下个回合跳过', '翻面'],
       p.drunk && ['喝了酒，下一张杀伤害 +1', '酒'],
@@ -1834,9 +1882,11 @@ export function createDuelPanel({
   const loaded = new Set()
   const roleOf = (who) => (typeof who === 'string' ? who : who.role)
   // 按武将记住自己选的卡面，谁用这名武将都换成它，只影响这台设备。没选过时，别人用别人选的那张。
+  // 强将没有自己的原画时，先借普通版的。
+  const skinsOf = (role) => skins[role] || skins[heroByName(role)?.base]
   function skinOf(who) {
     const role = roleOf(who)
-    const list = skins[role]
+    const list = skinsOf(role)
     if (typeof who !== 'string' && who !== hero()) {
       const mine = [].concat(worn[role] || [])[1]
       return list?.find((skin) => skin[1] === mine) || list?.find((skin) => skin[1] === who.skin) || list?.[0]
@@ -1905,7 +1955,7 @@ export function createDuelPanel({
     preload(role)
     if (skin && room?.link.dress && hero()?.role === role) room.link.dress(skin[1])
     // 记录里已经说过的话，头像也一起换。
-    const old = skins[role].map((one) => artUrl(one, '-face'))
+    const old = skinsOf(role).map((one) => artUrl(one, '-face'))
     const next = facePic(room?.players.find((p) => p.role === role) || role).style.backgroundImage
     for (const item of el('lines').querySelectorAll('.duel-face'))
       if (old.some((url) => item.style.backgroundImage.includes(url))) item.style.backgroundImage = next
@@ -1929,7 +1979,7 @@ export function createDuelPanel({
       animate(host.querySelector('img'), [{ opacity: 0, transform: 'scale(1.04)' }, { opacity: 1, transform: 'none' }], 320)
       changed?.()
     }
-    for (const other of skins[role]) {
+    for (const other of skinsOf(role)) {
       const item = button('', () => {
         if (other !== skin) swap(other)
       })
@@ -1939,7 +1989,7 @@ export function createDuelPanel({
       item.setAttribute('aria-pressed', other === skin)
       row.append(item)
     }
-    row.hidden = skins[role].length < 2
+    row.hidden = skinsOf(role).length < 2
     const left = host.querySelector('.duel-skins')?.scrollLeft || 0
     host.replaceChildren(frame, row)
     if (theirs && !row.hidden) {
@@ -1955,10 +2005,10 @@ export function createDuelPanel({
       el('look').showModal()
     })
     item.className = 'duel-peek'
-    item.disabled = !skins[role]
+    item.disabled = !skinsOf(role)
     item.setAttribute('aria-label', '看' + role + '的整张原画')
     item.append(crop(role, 1.5, 3))
-    if (skins[role]) item.append(node('small', skins[role].length > 1 ? '看原画 · ' + skins[role].length + ' 款' : '看原画'))
+    if (skinsOf(role)) item.append(node('small', skinsOf(role).length > 1 ? '看原画 · ' + skinsOf(role).length + ' 款' : '看原画'))
     return item
   }
   el('look').onclick = (event) => {
@@ -3208,7 +3258,7 @@ export function createDuelPanel({
       el('counts').textContent =
         '武将图鉴 · ' +
         packs.map((name) => name + ' ' + atlas.filter((h) => h.pack === name).length).join(' · ') +
-        ' · 开新桌时可以选'
+        ' · 强将要在开桌时打开开关才会出现'
       let current
       for (const hero of atlas) {
         const item = button(
