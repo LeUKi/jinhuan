@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createDuelHub, createDuelStore } from '../../server/chat-duel.mjs'
+import { atlas } from '../../public/chat-duel-rules.js'
 import { D1Database } from '../../server/d1.mjs'
 import { initializeChatRealtimeTestDb } from '../../scripts/chat-realtime-test-db.mjs'
 
@@ -197,6 +198,28 @@ test('玩法选项：斗地主固定三人，旧的开关还认', async () => {
   assert.equal(table.options.size, 3, '斗地主改不了人数')
   hub.command(2, id, people[0], { do: 'options', options: { mode: 'team', size: 7 } })
   assert.deepEqual([table.options.mode, table.seats.length], ['team', 7])
+  await hub.stop()
+})
+test('强将开关：默认关，关着不能点名，打开后每人候选里都有', async () => {
+  const strong = (name) => atlas.find((info) => info.name === name)?.strong
+  const hub = createDuelHub({ store: memory(), speed: 100 })
+  const { id } = hub.open(2, people[0], { options: { size: 2, identity: false }, want: '神吕布' })
+  const table = hub.tables.get(id)
+  assert.deepEqual([table.options.strong, table.seats[0].want], [false, ''])
+  hub.command(2, id, people[0], { do: 'options', options: { strong: 'yes' } })
+  assert.equal(table.options.strong, false)
+  hub.command(2, id, people[1], { do: 'sit' })
+  assert.throws(() => hub.command(2, id, people[1], { do: 'options', options: { strong: true } }), /只有房主/)
+  hub.command(2, id, people[0], { do: 'options', options: { strong: true } })
+  hub.command(2, id, people[1], { do: 'want', want: '神赵云' })
+  assert.equal(table.seats[1].want, '神赵云')
+  hub.command(2, id, people[0], { do: 'options', options: { strong: false } })
+  assert.equal(table.seats[1].want, '', '关掉后点名作废')
+  hub.command(2, id, people[0], { do: 'options', options: { strong: true } })
+  hub.command(2, id, people[1], { do: 'ready', on: true })
+  hub.command(2, id, people[0], { do: 'start' })
+  await new Promise((done) => setTimeout(done, 50))
+  for (const player of table.duel.room.players) assert.ok(player.pending.choices.some(strong), '候选里有强将')
   await hub.stop()
 })
 test('三个真人打完斗地主：一个地主两个农民，身份公开，手牌不漏', { timeout: 120000 }, async () => {

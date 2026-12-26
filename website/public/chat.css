@@ -2949,6 +2949,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel :is(.plain,.fx-cut).魏 { --tone: #3b6ea5; }
 .cm-duel :is(.plain,.fx-cut).蜀 { --tone: #b84c3a; }
 .cm-duel :is(.plain,.fx-cut).吴 { --tone: #2f7d4b; }
+.cm-duel :is(.plain,.fx-cut).神 { --tone: #a87a1c; }
 .cm-duel .seat-plate { position: absolute; inset: auto 0 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 26px 2px 7px; border-radius: 0 0 14px 14px; background: linear-gradient(transparent, #000c); color: #fff; line-height: 1.15; }
 .cm-duel .seat-plate b { font-size: 14px; text-shadow: 0 1px 3px #000; }
 .cm-duel .seat-plate .seat-life i { box-shadow: inset 0 0 0 1.5px #ffffff8c; }
@@ -3018,6 +3019,8 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 @keyframes duel-fill { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
 .cm-duel .duel-pile { display: flex; gap: 5px; width: 100%; min-height: 112px; padding: 6px; border: 1.5px dashed #ffdf9d4d; border-radius: 12px; }
 .cm-duel .duel-pile button:not(.cm-ibtn) { zoom: .8; min-height: 0; background: none; }
+.cm-duel .only-look { opacity: .62; }
+.cm-duel .duel-pile { flex-wrap: wrap; }
 .cm-duel .taken { position: relative; }
 .cm-duel .taken .duel-card { filter: grayscale(.8) brightness(.5); }
 .cm-duel .taken > small { position: absolute; inset: auto 3px 5px; padding: 1px 0; border-radius: 6px; background: #0b1719e6; text-align: center; color: #ffe9b8; font-size: 13px; overflow: hidden; white-space: nowrap; }
@@ -3226,6 +3229,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .duel-group.蜀 { background: #b84c3a; }
 .cm-duel .duel-group.吴 { background: #2f7d4b; }
 .cm-duel .duel-group.群 { background: #7a5ba6; }
+.cm-duel .duel-group.神 { background: #a87a1c; }
 .cm-duel .duel-fallback { display: grid; place-items: center; width: 34px; height: 34px; margin: auto; border-radius: 6px; background: #e9e2d2; color: #26231f; font-style: normal; font-weight: 700; }
 .cm-duel [data-part=choiceSkip]:not(.cm-ibtn) { width: 100%; min-height: 44px; margin-top: 8px; }
 .cm-duel [data-part=close] { float: right; }
@@ -3272,6 +3276,7 @@ body:has(.roulette-mini:not([hidden])) .game-window-dock{bottom:calc(240px + env
 .cm-duel .seat-face.魏 { --tone: #2f5f96; --weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23fff'%3E%3Cpath d='M0 11h10V2H3v6h4V5'/%3E%3C/svg%3E"); }
 .cm-duel .seat-face.蜀 { --tone: #a83a28; --weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23fff'%3E%3Cpath d='M6 0l6 6-6 6-6-6zM6 3.500l2.500 2.500L6 8.500 3.500 6z'/%3E%3C/svg%3E"); }
 .cm-duel .seat-face.吴 { --tone: #23714a; --weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='8' fill='none' stroke='%23fff'%3E%3Ccircle cx='8' cy='8' r='7.500'/%3E%3Ccircle cx='8' cy='8' r='4.500'/%3E%3Ccircle cx='0' cy='4' r='3'/%3E%3Ccircle cx='16' cy='4' r='3'/%3E%3C/svg%3E"); }
+.cm-duel .seat-face.神 { --tone: #96690f; --weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23fff'%3E%3Cpath d='M7 0v14M0 7h14M2 2l10 10M12 2L2 12'/%3E%3C/svg%3E"); }
 .cm-duel .seat-face .duel-art, .cm-duel [data-part=me] .seat-face .duel-face { border-radius: 9px; }
 .cm-duel [data-part=me] .seat-face { width: 58px; height: 58px; }
 .cm-duel .seat-plate { inset: auto 3px 3px; padding: 15px 2px 5px; border-radius: 0 0 9px 9px; background: linear-gradient(#0000, color-mix(in srgb, var(--tone) 82%, #000) 38%, color-mix(in srgb, var(--tone) 62%, #000)); }
